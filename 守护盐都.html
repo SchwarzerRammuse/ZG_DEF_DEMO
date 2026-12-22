@@ -2731,6 +2731,9 @@ let facadeMat, roofMat, glowMats = [];
 let facadeNight = 0, lampGlowMat = null, waterMat = null;
 const LAMPS = [];          // 路灯注册表（buildScenery 填充）：{ x, z, a, hx, hz, down?, fallT?, dx?, dz?, v? }
 let lampMeshes = null;     // 路灯 InstancedMesh 引用（可被撞倒后单独更新实例矩阵）
+let lampPoolMat = null, lampPoolMesh = null;   // 夜间路灯光斑（贴地 Additive 实例化光斑）
+let headConeGeo = null, headPoolGeo = null, headConeMat = null, headPoolMat = null;  // 车灯锥 / 车头地面光斑
+const carLights = [];      // 所有车辆（停放 + 车流）的 { cone, pool }
 let bigMapCanvas, mmCtx;
 let player, camYaw = 0, camPitch = 0.34, camDist = 8.5, camShake = 0;
 const tmpV = null; // created after THREE loads (THREE is loaded as global)
@@ -3805,6 +3808,70 @@ function buildScenery() {
     scene.add(halos);
     lampMeshes = { pole: poleMesh, arm: armMesh, head: headMesh, halo: haloGeo.getAttribute('position') };
     window.__zgLamps = { count: LAMPS.length, list: LAMPS, meshes: lampMeshes, knock: knockLamp };
+    // 夜间地面光斑：每根路灯在灯头正下方一块贴地渐变光斑（白天 opacity=0，不产生明显开销）
+    const poolGeo = new THREE.PlaneGeometry(1, 1); poolGeo.rotateX(-Math.PI / 2);
+    lampPoolMat = new THREE.MeshBasicMaterial({ map: makeGlowTexture(), color: 0xffc98a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    lampPoolMesh = new THREE.InstancedMesh(poolGeo, lampPoolMat, NL);
+    lampPoolMesh.frustumCulled = false;
+    lampPoolMesh.renderOrder = 2;
+    const pd = new THREE.Object3D();
+    for (let i = 0; i < NL; i++) {
+      const L = lamps[i];
+      pd.position.set(L.hx, terrSample(L.hx, L.hz) + 0.16, L.hz);
+      pd.rotation.set(0, 0, 0);
+      pd.scale.set(11.5, 1, 11.5);
+      pd.updateMatrix(); lampPoolMesh.setMatrixAt(i, pd.matrix);
+    }
+    lampPoolMesh.instanceMatrix.needsUpdate = true;
+    scene.add(lampPoolMesh);
+  }
+}
+
+// 车灯光束贴图：顶点（车头，v=1）亮 → 远端（v=0）淡出
+function makeBeamTexture() {
+  const c = makeCanvas(32, 128), x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0, 'rgba(255,246,224,0.95)');
+  g.addColorStop(0.25, 'rgba(255,240,210,0.5)');
+  g.addColorStop(1, 'rgba(255,236,200,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 32, 128);
+  const t = new THREE.CanvasTexture(c);
+  return t;
+}
+// 车辆前照灯：锥形光束 + 车头地面光斑（Additive，夜间由 updateCarLights 点亮）
+function attachHeadlights(g, type) {
+  if (!headConeGeo) {
+    headConeGeo = new THREE.ConeGeometry(2.9, 13, 14, 1, true);
+    headConeGeo.rotateX(-Math.PI / 2);
+    headConeGeo.translate(0, 0, 6.5);
+    headConeMat = new THREE.MeshBasicMaterial({ map: makeBeamTexture(), color: 0xfff1cf, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    headPoolGeo = new THREE.PlaneGeometry(1, 1); headPoolGeo.rotateX(-Math.PI / 2);
+    headPoolMat = new THREE.MeshBasicMaterial({ map: makeGlowTexture(), color: 0xffe2b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  }
+  const cone = new THREE.Mesh(headConeGeo, headConeMat);
+  cone.position.set(0, 0.74, type.len / 2 - 0.02);
+  cone.renderOrder = 4;
+  g.add(cone);
+  const pool = new THREE.Mesh(headPoolGeo, headPoolMat);
+  pool.position.set(0, 0.17, type.len / 2 + 6.2);
+  pool.scale.set(7.2, 1, 11.5);
+  pool.renderOrder = 3;
+  g.add(pool);
+  cone.visible = false; pool.visible = false;
+  const entry = { cone, pool, model: g, always: false };
+  carLights.push(entry);
+  g.userData.lights = entry;
+}
+// 只在夜间 / 黄昏点亮：AI 车流（always）+ 玩家当前驾驶的车
+function updateCarLights() {
+  if (!carLights.length) return;
+  const T = TIME_MODES[state.timeIdx];
+  const nk = T.night >= 0.5 ? 1 : (T.night > 0.15 ? 0.5 : 0);
+  const pcModel = player && player.inCar ? player.inCar.model : null;
+  if (headConeMat) { headConeMat.opacity = 0.13 * nk; headPoolMat.opacity = 0.34 * nk; }
+  for (const cl of carLights) {
+    const on = nk > 0 && (cl.always || cl.model === pcModel);
+    if (cl.cone.visible !== on) { cl.cone.visible = on; cl.pool.visible = on; }
   }
 }
 
@@ -5199,6 +5266,7 @@ function makeCarModel(type, color) {
   g.userData.frontPivots = frontPivots;
   g.userData.tailMat = tailMat;
   g.userData.headMat = headMat;
+  attachHeadlights(g, type);
   return g;
 }
 
@@ -5252,6 +5320,7 @@ function buildTraffic() {
     const type = CAR_TYPES[ri < 0.28 ? 1 : ri < 0.42 ? 3 : ri < 0.58 ? 4 : ri < 0.76 ? 0 : 2];
     const color = type.taxi ? 0xffc43a : CAR_COLORS[Math.floor(rng() * CAR_COLORS.length)];
     const model = makeCarModel(type, color);
+    if (model.userData.lights) model.userData.lights.always = true;   // AI 车流夜间常亮前照灯
     scene.add(model);
     traffic.push({ model, type, road: r, total: L, t: 20 + rng() * (L - 40), dir: rng() < 0.5 ? 1 : -1, speed: 8.5 + rng() * 4.5, heading: 0, x: r.p[0], z: r.p[1] });
   }
@@ -5697,6 +5766,11 @@ function knockLamp(x, z, r, vx, vz, spd) {
     spawnPuff('dust', L.x, 1.0, L.z, 2.0, 0.9, { op: 0.4 });
     spawnDebrisBurst(L.x, 3.2, L.z, 5, [214, 204, 176], 3 + spd * 0.2);
     if (lampMeshes.halo) { lampMeshes.halo.setY(i, -999); lampMeshes.halo.needsUpdate = true; }
+    if (lampPoolMesh) {
+      const arr = lampPoolMesh.instanceMatrix.array, o = i * 16;
+      for (let k = 0; k < 16; k++) arr[o + k] = 0;
+      lampPoolMesh.instanceMatrix.needsUpdate = true;
+    }
   }
   if (any) {
     sfx(spd > 8 ? 'boom' : 'thud');
@@ -6958,6 +7032,11 @@ function applyTime() {
     }
   }
   if (typeof lampGlowMat !== 'undefined' && lampGlowMat) lampGlowMat.opacity = clamp((T.night - 0.15) * 1.25, 0, 0.95);
+  // 夜间照明强度：白天 0，黄昏 0.5，夜晚 1（路灯光斑 + 车辆前照灯）
+  const nightLamp = T.night >= 0.5 ? 1 : (T.night > 0.15 ? 0.5 : 0);
+  if (lampPoolMat) lampPoolMat.opacity = 0.3 * nightLamp;
+  if (lampPoolMesh) lampPoolMesh.visible = nightLamp > 0;
+  updateCarLights();
   document.body.style.background = '#' + T.fog.toString(16).padStart(6, '0');
 }
 
@@ -7485,6 +7564,7 @@ function updateAmbient(dt) {
   if (waterMat && waterMat.userData.shader) waterMat.userData.shader.uniforms.uTime.value = clock.elapsed;
   if (traffic.length) updateTraffic(dt);
   updateLamps(dt);
+  updateCarLights();
   updatePeds(dt);
   for (const p of pickups) {
     if (p.taken) continue;

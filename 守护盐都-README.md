@@ -1,9 +1,16 @@
-# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.8 交通版）
+# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.9 夜景版）
 
 致敬《守护软件园》（Wreck Chengdu）玩法的自贡版 3D 开放世界沙盒网页游戏。**单文件、纯离线**：双击 `守护盐都.html` 用 Chrome / Edge 打开即可游玩（首次点击"开始探索"后自动锁定鼠标）。
 
 **在线试玩**：<https://schwarzerrammuse.github.io/ZG_DEF_DEMO/>（GitHub Pages，由 GitHub Actions 自动构建部署）。
 
+## V2.9 夜景照明（路灯光斑 · 车流前照灯）
+
+- **路灯光斑**：2600 根路灯在灯头正下方各铺一块 11.5 m 贴地渐变光斑（`InstancedMesh` + `AdditiveBlending`，`fog:false`，1 次 draw call）；高度取 `terrSample(hx, hz) + 0.16` 贴合山城地形；强度随时段变化（白天 0 / 黄昏 0.15 / 夜晚 0.3，白天整组 `visible=false` 零开销）；被撞倒的路灯（V2.8 `knockLamp`）光斑实例矩阵清零同步熄灭。
+- **车辆前照灯**：`attachHeadlights()` 给每辆车（46 停放 + 12 车流）挂上「锥形光束（13 m，带 顶点亮→远端淡出 渐变贴图）+ 车头 7.2×11.5 m 地面光斑」；`updateCarLights()` 每帧按当前时段切换——白天全部隐藏，黄昏 0.5 倍、夜晚 1 倍；只点亮 **AI 车流（`lights.always`）+ 玩家当前驾驶的车**，停放车默认熄灭。
+- 与既有的建筑立面夜窗（`facadeNight`）、地标自发光（`glowRefs`）、路灯头光晕（`lampGlowMat` Points）叠加成完整夜景。
+- 校验：夜晚 `traffic[0].lights.cone.visible === true`、默认停放车 `false`；白天车流/停放车全部 `false`；控制台 0 报错，冒烟测试 2/2 通过。
+- 新增预览图：`preview_night_street.png`（夜晚五星街：路灯头光晕 + 地面光斑 + 亮灯楼群）、`preview_night_car.png`（夜晚出租车前照灯光束 + 车头光斑 + 路灯光斑）。
 ## V2.8 交通行为升级（车让人 · 车流互避 · 撞倒路灯）
 
 **车流前方感知（`updateTraffic`）**
