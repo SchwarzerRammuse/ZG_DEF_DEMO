@@ -1,9 +1,29 @@
-# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.7 行人版）
+# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.8 交通版）
 
 致敬《守护软件园》（Wreck Chengdu）玩法的自贡版 3D 开放世界沙盒网页游戏。**单文件、纯离线**：双击 `守护盐都.html` 用 Chrome / Edge 打开即可游玩（首次点击"开始探索"后自动锁定鼠标）。
 
 **在线试玩**：<https://schwarzerrammuse.github.io/ZG_DEF_DEMO/>（GitHub Pages，由 GitHub Actions 自动构建部署）。
 
+## V2.8 交通行为升级（车让人 · 车流互避 · 撞倒路灯）
+
+**车流前方感知（`updateTraffic`）**
+
+- 每辆 AI 车（12 辆）每帧对前方 26 m、横向 ±(半宽+1.5 m) 的锥形区扫描四类目标：玩家（步行 / 驾车）、其它 AI 车、46 辆停放车、360 个行人；
+- 跟车：动态目标给 13 m 缓冲减速（净距 < 5.5 m 时降到 3% 爬行），前车明显更慢（< 65% 车速）时借道绕行；
+- **车让人**：行人进入前方 13 m、横向 2 m 内即减速让行，并往另一侧打方向绕过；
+- 绕行保持 1.8 s（`avoidHold`）避免临界抖动；横向偏移上限 ±(路宽/2 − 1.1 m)，可临时压中线超车停放车；
+- 防堵死：低速（< 0.6 m/s）累计 4.5 s → 2.5 s「ghost」无视静态障碍通过；
+- 绕行失败蹭到停放车：把停放车顶开（kvx/kvz/kspin + 尘烟 + thud）；车速 > 2.5 m/s 撞到行人 → 撞倒（不计分）；
+- 调试：`traffic[i].curSpd / avoid / stuckT / ghostT`。
+
+**撞倒路灯（`knockLamp` / `updateLamps`）**
+
+- 2600 根路灯注册进 `LAMPS` + 3 个 InstancedMesh 引用（`lampMeshes`）；
+- 玩家车（车头 / 车身中 / 车尾三点，速度 > 4 m/s）或被撞滑行的停放车，在「0.5 m + 车宽/2」半径内命中 → 路灯绕底座倒向撞击方向（0.9 s 平滑倒伏 86°）；
+- 碰撞点尘烟 + 碎屑 + 音效（> 8 m/s 为 `boom`）+ 震屏，+150 分并提示「撞倒路灯 ×N」；倒下的路灯熄灭（光晕顶点 y 置 -999）；
+- 探针：`window.__zgLamps = { count: 2600, list, meshes, knock }`。
+
+**实测**：前方 11 m 放停放车 → 车速 10.97 → 7.86 m/s、avoid 0.68；前方 9 m 放行人 → 车速 11.98 → 7.92、avoid 1.2；`knock()` 返回 true、灯杆实例矩阵变化、光晕 y = -999、`fallT` 推进到 done。新增预览图 `preview_lamp_down.png`（被撞倒的路灯横在路边）。冒烟测试 2/2 通过，控制台 0 报错。
 ## V2.7 行人系统 + 车-车碰撞
 
 **行人（`spawnPeds` / `updatePeds` / `writePedMatrices`）**

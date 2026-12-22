@@ -2729,6 +2729,8 @@ const FILMIC_GRADE_SHADER = {
 let skyDome, skyMat, sunMesh, stars, hemi, sunLight, moonLight;
 let facadeMat, roofMat, glowMats = [];
 let facadeNight = 0, lampGlowMat = null, waterMat = null;
+const LAMPS = [];          // 路灯注册表（buildScenery 填充）：{ x, z, a, hx, hz, down?, fallT?, dx?, dz?, v? }
+let lampMeshes = null;     // 路灯 InstancedMesh 引用（可被撞倒后单独更新实例矩阵）
 let bigMapCanvas, mmCtx;
 let player, camYaw = 0, camPitch = 0.34, camDist = 8.5, camShake = 0;
 const tmpV = null; // created after THREE loads (THREE is loaded as global)
@@ -3751,7 +3753,7 @@ function buildScenery() {
   }
 
   // ---- 路灯：主干道 / 次干道两侧交替 ----
-  const lamps = [];
+  const lamps = LAMPS; lamps.length = 0;
   for (const r of DATA.roads) {
     if (r.c > 1 || r.w < 8) continue;
     const p = r.p; let acc = 0, side = 1;
@@ -3801,6 +3803,8 @@ function buildScenery() {
     const halos = new THREE.Points(haloGeo, lampGlowMat);
     halos.frustumCulled = false;
     scene.add(halos);
+    lampMeshes = { pole: poleMesh, arm: armMesh, head: headMesh, halo: haloGeo.getAttribute('position') };
+    window.__zgLamps = { count: LAMPS.length, list: LAMPS, meshes: lampMeshes, knock: knockLamp };
   }
 }
 
@@ -5269,17 +5273,68 @@ function trafficPose(tr, dist, out) {
 }
 const _tp = { x: 0, z: 0, tx: 0, tz: 1 };
 function updateTraffic(dt) {
+  const pc = player.inCar || null;
   for (const tr of traffic) {
     let spd = tr.speed;
     if (tr.stun > 0) { tr.stun -= dt; spd *= 0.1; }   // 被玩家车撞后短暂失控
-    const d = Math.hypot(tr.x - player.pos.x, tr.z - player.pos.z);
-    if (d < 13) spd *= 0.1;
+    // ---- 前方感知：减速让行 + 横向避让（V2.8）----
+    // 静态障碍（停放车 / 行人 / 步行玩家）：就近绕行并减速；动态障碍（车流 / 玩家车）：跟车减速，
+    // 前车明显更慢或停下时借道绕行。卡死超过 4.5 s 会短暂无视静态障碍（ghost），防止永久堵死。
+    if (tr.ghostT > 0) tr.ghostT -= dt;
+    const ghost = tr.ghostT > 0;
+    const hx = Math.sin(tr.heading), hz = Math.cos(tr.heading);
+    let slow = 1, avoidT = 0;
+    const scan = (ox, oz, half, dynamic, tSpd) => {
+      const rx = ox - tr.x, rz = oz - tr.z;
+      const along = rx * hx + rz * hz;
+      if (along < 1.2 || along > 26) return;
+      const lat = -rx * hz + rz * hx;               // >0：障碍在行进方向右侧
+      const lim = half + 1.5;
+      if (Math.abs(lat) > lim) return;
+      if (!dynamic && ghost) return;
+      const f = dynamic ? clamp((along - half - 5.5) / 13, 0, 1) : clamp((along - half - 2.6) / 9, 0, 1);
+      if (f < slow) slow = f;
+      if (!dynamic || tSpd < tr.speed * 0.65) {
+        const shift = (lat > 0 ? -1 : 1) * 2.8;     // 往障碍另一侧让
+        if (Math.abs(shift) > Math.abs(avoidT)) avoidT = shift;
+      }
+    };
+    if (pc) scan(pc.x, pc.z, 1.5, true, pc.vx * hx + pc.vz * hz);
+    else scan(player.pos.x, player.pos.z, 0.6, false, 0);
+    for (const o of traffic) {
+      if (o === tr) continue;
+      const rx = o.x - tr.x, rz = o.z - tr.z;
+      if (rx * rx + rz * rz > 900) continue;
+      scan(o.x, o.z, 1.5, true, o.vx * hx + o.vz * hz);
+    }
+    for (const c of cars) {
+      if (c.occupied) continue;
+      const rx = c.x - tr.x, rz = c.z - tr.z;
+      if (rx * rx + rz * rz > 676) continue;
+      scan(c.x, c.z, 1.5, false, 0);
+    }
+    for (const p of peds) {                          // 车让人
+      const rx = p.x - tr.x, rz = p.z - tr.z;
+      if (rx * rx + rz * rz > 256) continue;
+      scan(p.x, p.z, 0.45, false, 0);
+    }
+    // 绕行保持：发现障碍后锁住避让方向 1.8 s，避免在临界线上来回抖
+    if (avoidT !== 0) { tr.avoidHold = 1.8; tr.avoidDir = Math.sign(avoidT); }
+    else if ((tr.avoidHold || 0) > 0) tr.avoidHold = Math.max(0, tr.avoidHold - dt);
+    const maxShift = Math.max(0, tr.road.w / 2 - 1.1);
+    const targetAvoid = (tr.avoidHold || 0) > 0 ? clamp((tr.avoidDir || 0) * 2.8, -maxShift, maxShift) : 0;
+    tr.avoid = lerp(tr.avoid || 0, targetAvoid, Math.min(1, dt * 2.6));
+    if (Math.abs(tr.avoid - targetAvoid) < 0.02) tr.avoid = targetAvoid;
+    spd *= Math.max(0.03, slow);
+    tr.stuckT = spd < 0.6 ? (tr.stuckT || 0) + dt : 0;
+    if (tr.stuckT > 4.5) { tr.stuckT = 0; tr.ghostT = 2.5; }
+    tr.curSpd = spd;
     tr.t += spd * dt * tr.dir;
     if (tr.t > tr.total - 8) { tr.t = tr.total - 8; tr.dir = -1; }
     else if (tr.t < 8) { tr.t = 8; tr.dir = 1; }
     const pose = trafficPose(tr, tr.t, _tp);
     const dx = pose.tx * tr.dir, dz = pose.tz * tr.dir;
-    const off = tr.road.w / 2 - 1.9;
+    const off = tr.road.w / 2 - 1.9 + (tr.avoid || 0);
     // 被动偏移（车辆碰撞冲量）与偏移回正
     let ox = tr.ox || 0, oz = tr.oz || 0;
     if (tr.ovx || tr.ovz || ox || oz) {
@@ -5308,6 +5363,26 @@ function updateTraffic(dt) {
     tr.model.rotation.set(0, tr.heading, 0);
     const wheels = tr.model.userData.wheels || [];
     for (const w of wheels) w.rotation.x += spd * dt * 2.4;
+    // 绕行失败时蹭到停放车：把停放车顶开
+    for (const c of cars) {
+      if (c.occupied) continue;
+      const rx = c.x - x, rz = c.z - z;
+      const d2 = rx * rx + rz * rz;
+      const rr = (tr.type.len + c.type.len) * 0.33;
+      if (d2 > rr * rr || d2 < 1e-4) continue;
+      const d = Math.sqrt(d2), nx = rx / d, nz = rz / d;
+      const vn = (tr.vx - (c.kvx || 0)) * nx + (tr.vz - (c.kvz || 0)) * nz;
+      if (vn > 0.5) {
+        const push = Math.min(14, vn * 0.7);
+        c.kvx = (c.kvx || 0) + nx * push; c.kvz = (c.kvz || 0) + nz * push;
+        c.kspin = (c.kspin || 0) + (rand(0, 1) < 0.5 ? -1 : 1) * Math.min(1.6, push * 0.12);
+        tr.vx *= 0.6; tr.vz *= 0.6;
+        sfx('thud');
+        spawnPuff('dust', (x + c.x) / 2, groundH(x, z) + 0.8, (z + c.z) / 2, 1.6, 0.7, { op: 0.35 });
+      }
+    }
+    // 来不及避让时撞到行人（不计分，只倒地）
+    if (spd > 2.5) hitPeds(x + dx * tr.type.len * 0.4, z + dz * tr.type.len * 0.4, dx * spd, dz * spd, tr.type.len * 0.85, tr.type.w, true);
   }
 }
 // 车-车碰撞：把玩家车与车流 / 停放车的接触冲量放进统一入口
@@ -5364,6 +5439,16 @@ function collidePlayerCar(car) {
   // 3) 撞到行人
   const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
   hitPeds(car.x + fx * car.type.len * 0.4, car.z + fz * car.type.len * 0.4, car.vx, car.vz, car.type.len * 0.85, car.type.w);
+  // 4) 撞倒路灯（车头 / 车身中 / 车尾三点检测）
+  const spd4 = Math.hypot(car.vx, car.vz);
+  if (spd4 > 4 && LAMPS.length) {
+    const r = car.type.w * 0.5 + 0.5;
+    let hitLamp = false;
+    for (const s of [-0.32, 0, 0.32]) {
+      if (knockLamp(car.x + fx * car.type.len * s, car.z + fz * car.type.len * s, r, car.vx, car.vz, spd4)) { hitLamp = true; break; }
+    }
+    if (hitLamp) { car.vx *= 0.86; car.vz *= 0.86; }
+  }
 }
 function updateLooseCars(dt) {
   for (const c of cars) {
@@ -5381,8 +5466,10 @@ function updateLooseCars(dt) {
     c.heading += (c.kspin || 0) * dt;
     c.model.position.set(c.x, groundH(c.x, c.z), c.z);
     c.model.rotation.set(0, c.heading, 0);
-    // 撞到停放的其它车 / 行人
+    // 撞到停放的其它车 / 行人 / 路灯
+    const kv = Math.hypot(c.kvx || 0, c.kvz || 0);
     hitPeds(c.x, c.z, c.kvx || 0, c.kvz || 0, c.type.len, c.type.w);
+    if (kv > 4) knockLamp(c.x, c.z, c.type.w * 0.5 + 0.5, c.kvx, c.kvz, kv);
   }
 }
 
@@ -5570,7 +5657,7 @@ function panicPeds(x, z, radius) {
     p.state = 'flee'; p.timer = 3.2 + Math.random() * 2.4;
   }
 }
-function hitPeds(x, z, vx, vz, carLen, carW) {
+function hitPeds(x, z, vx, vz, carLen, carW, silent) {
   const sp = Math.hypot(vx, vz);
   if (sp < 2.5) return 0;
   const rr = Math.max(carW, 1.9) * 0.6 + carLen * 0.42 + 0.4;
@@ -5585,12 +5672,69 @@ function hitPeds(x, z, vx, vz, carLen, carW) {
     hits++;
   }
   if (hits) {
-    addScore(30 * hits);
+    if (!silent) { addScore(30 * hits); camShake = Math.max(camShake, 0.16); }
     sfx('thud');
-    camShake = Math.max(camShake, 0.16);
     spawnPuff('dust', x, groundH(x, z) + 0.6, z, 1.5, 0.7, { op: 0.35 });
   }
   return hits;
+}
+// =====================================================================
+//  V2.8 路灯可被撞倒：注册表 LAMPS + 单实例矩阵改写（绕底座倒向撞击方向）
+// =====================================================================
+const lampDummy = new THREE.Object3D();
+const _lq1 = new THREE.Quaternion(), _lq2 = new THREE.Quaternion(), _lAxis = new THREE.Vector3(), _lY = new THREE.Vector3(0, 1, 0);
+function knockLamp(x, z, r, vx, vz, spd) {
+  if (!LAMPS.length || !lampMeshes) return false;
+  let any = false;
+  const l = Math.hypot(vx, vz) || 1;
+  for (let i = 0; i < LAMPS.length; i++) {
+    const L = LAMPS[i];
+    if (L.down) continue;
+    const dx = L.x - x, dz = L.z - z;
+    if (dx * dx + dz * dz > r * r) continue;
+    L.down = true; L.fallT = 0; L.dx = vx / l; L.dz = vz / l; L.v = spd;
+    any = true;
+    spawnPuff('dust', L.x, 1.0, L.z, 2.0, 0.9, { op: 0.4 });
+    spawnDebrisBurst(L.x, 3.2, L.z, 5, [214, 204, 176], 3 + spd * 0.2);
+    if (lampMeshes.halo) { lampMeshes.halo.setY(i, -999); lampMeshes.halo.needsUpdate = true; }
+  }
+  if (any) {
+    sfx(spd > 8 ? 'boom' : 'thud');
+    camShake = Math.max(camShake, Math.min(0.45, spd * 0.03));
+    addScore(150);
+    state.lampsDown = (state.lampsDown || 0) + 1;
+    toast(`撞倒路灯 ×${state.lampsDown}`, 'gold');
+  }
+  return any;
+}
+function updateLamps(dt) {
+  if (!lampMeshes || !LAMPS.length) return;
+  let any = false;
+  for (let i = 0; i < LAMPS.length; i++) {
+    const L = LAMPS[i];
+    if (!L.down || L.done) continue;
+    L.fallT += dt * (0.62 + Math.min(1.8, L.v * 0.04));
+    const p = Math.min(1, L.fallT / 0.9);
+    const e = p * p * (3 - 2 * p);
+    const ang = 1.5 * e;
+    _lAxis.set(L.dz, 0, -L.dx);
+    _lq1.setFromAxisAngle(_lAxis, ang);
+    _lq2.setFromAxisAngle(_lY, L.a);
+    lampDummy.position.set(L.x, 0, L.z);
+    lampDummy.quaternion.copy(_lq1).multiply(_lq2);
+    lampDummy.scale.set(1, 1, 1);
+    lampDummy.updateMatrix();
+    lampMeshes.pole.setMatrixAt(i, lampDummy.matrix);
+    lampMeshes.arm.setMatrixAt(i, lampDummy.matrix);
+    lampMeshes.head.setMatrixAt(i, lampDummy.matrix);
+    any = true;
+    if (p >= 1) L.done = true;
+  }
+  if (any) {
+    lampMeshes.pole.instanceMatrix.needsUpdate = true;
+    lampMeshes.arm.instanceMatrix.needsUpdate = true;
+    lampMeshes.head.instanceMatrix.needsUpdate = true;
+  }
 }
 
 function nearestCar(maxDist) {
@@ -7340,6 +7484,7 @@ function updateAmbient(dt) {
   if (ferrisWheel) ferrisWheel.rotation.z += dt * 0.11;
   if (waterMat && waterMat.userData.shader) waterMat.userData.shader.uniforms.uTime.value = clock.elapsed;
   if (traffic.length) updateTraffic(dt);
+  updateLamps(dt);
   updatePeds(dt);
   for (const p of pickups) {
     if (p.taken) continue;
