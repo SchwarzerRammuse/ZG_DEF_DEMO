@@ -2610,9 +2610,59 @@ function buildLandmarkAiye(lm) {
       const a = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, 7.05, 12, 1, false, 0, Math.PI), lambert(0x252c33));
       a.rotation.set(Math.PI / 2, 0, Math.PI / 2); a.position.set(px, 1.9, 0); bg.add(a);
     }
+    // ---- V3.2：桥头下行石阶（与步道衔接）----
+    for (let k = 0; k < 4; k++) {
+      const top = deckY + 0.4 - (k + 1) * 0.62;
+      bg.add(box(1.55, top, 6.9, stone, 18.75 + k * 1.45, top / 2, 0));
+    }
     bg.position.set(rv.x - lm.x, 0, rv.z - lm.z);
     bg.rotation.y = Math.atan2(rv.dx, rv.dz);
     g.add(bg);
+    // ---- V3.2：古镇 → 古桥 青石板步道（沿地形采样分段贴合，地形已压平）----
+    const th = Math.atan2(rv.dx, rv.dz);
+    const ax = Math.cos(th), az = -Math.sin(th);         // 桥局部 +x 轴（桥长方向）在世界系的方向
+    const rlx = rv.x - lm.x, rlz = rv.z - lm.z;
+    const endA = [rlx + 18 * ax, rlz + 18 * az], endB = [rlx - 18 * ax, rlz - 18 * az];
+    const end = Math.hypot(endA[0], endA[1]) < Math.hypot(endB[0], endB[1]) ? endA : endB;
+    const p0 = [0, 34], pdx = end[0] - p0[0], pdz = end[1] - p0[1], plen = Math.hypot(pdx, pdz);
+    const pu = pdx / plen, pv = pdz / plen, ppu = -pv, ppv = pu;   // 路径方向 / 左侧法向
+    const pAng = Math.atan2(pdx, pdz);
+    const stoneL = lambert(0x9c968c), stoneD2 = lambert(0x847e74);
+    // 石板路面 + 两侧路缘石（每 24 m 一段，按地形微调高度）
+    const SEGS = Math.ceil(plen / 24);
+    for (let k = 0; k < SEGS; k++) {
+      const t0 = k / SEGS, t1 = (k + 1) / SEGS, tm = (t0 + t1) / 2, sl = plen / SEGS;
+      const mx = p0[0] + pdx * tm, mz = p0[1] + pdz * tm;
+      const gy = terrSample(lm.x + mx, lm.z + mz) - terrSample(lm.x, lm.z);
+      const slab = box(5.2, 0.24, sl + 0.25, stoneL, mx, gy + 0.12, mz); slab.rotation.y = pAng; g.add(slab);
+      for (const s of [-1, 1]) { const cb = box(0.42, 0.34, sl + 0.25, stoneD2, mx + ppu * s * 2.75, gy + 0.17, mz + ppv * s * 2.75); cb.rotation.y = pAng; g.add(cb); }
+    }
+    // 沿路石灯柱（每 40 m 一对，顶灯夜间发光）
+    for (let d = 22; d < plen - 10; d += 40) {
+      const t = d / plen, bx = p0[0] + pdx * t, bz = p0[1] + pdz * t;
+      for (const s of [-1, 1]) {
+        const lx = bx + ppu * s * 3.6, lz = bz + ppv * s * 3.6;
+        const gy = terrSample(lm.x + lx, lm.z + lz) - terrSample(lm.x, lm.z);
+        g.add(cyl(0.16, 0.24, 2.5, 6, stoneD, lx, gy + 1.25, lz));
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), lanternM); cap.position.set(lx, gy + 2.85, lz); g.add(cap);
+        g.add(box(0.85, 0.16, 0.85, tile, lx, gy + 3.25, lz));
+      }
+    }
+    // 桥头石牌坊「艾叶滩古桥」（跨在步道末端）
+    { const d = plen - 16, t = d / plen, gx = p0[0] + pdx * t, gz = p0[1] + pdz * t;
+      const gate = new THREE.Group();
+      gate.add(box(1.0, 0.9, 1.0, stoneD, -4.0, 0.45, 0)); gate.add(box(1.0, 0.9, 1.0, stoneD, 4.0, 0.45, 0));
+      gate.add(box(0.72, 5.2, 0.72, stone, -4.0, 3.4, 0)); gate.add(box(0.72, 5.2, 0.72, stone, 4.0, 3.4, 0));
+      gate.add(box(9.6, 0.8, 1.05, stone, 0, 5.8, 0));
+      gate.add(box(10.4, 0.36, 1.9, tile, 0, 6.45, 0)); gate.add(box(8.8, 0.5, 1.1, lambert(0x3c4044), 0, 6.9, 0));
+      const gs = signPlane('艾叶滩古桥', null, 5.2, 1.5, 'rgba(30,22,14,.95)', '#ffcf6a'); gs.position.set(0, 4.6, 0.56); gate.add(gs);
+      gate.position.set(gx, 0.2, gz); gate.rotation.y = pAng; g.add(gate);
+    }
+    // 步道两侧川南民居（古镇向桥头延伸的街巷）
+    gongjingHouse(g, 10.2, 152, 1, wallM, timber, tile, winM, lanternM);
+    gongjingHouse(g, -10.2, 122, -1, wallM, timber, tile, winM, lanternM);
+    gongjingHouse(g, 10.2, 92, 1, wallM, timber, tile, winM, lanternM);
+    gongjingHouse(g, -10.2, 60, -1, wallM, timber, tile, winM, lanternM);
   }
   const sign = makeSign('艾叶古镇', '旭水河古码头 · 盐运古道', 16, 4.6, 'rgba(26,20,12,.92)', '#ffcf6a');
   sign.position.set(0, 18, 0); g.add(sign);

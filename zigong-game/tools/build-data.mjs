@@ -255,6 +255,140 @@ for (const w of rawBuild.elements) {
   buildings.push(rec);
 }
 
+// ---- V3.2 贡井城区 + 艾叶古镇：程序化街区填充 ----
+// OSM 在贡井以西的建筑轮廓极稀（贡井老街 600 m 内仅 ~45 栋），3D 里贡井基本是空地。
+// 这里沿现有 OSM 路网两侧生成确定性的川南低层民居 / 多层住宅 / 沿街商铺轮廓，写入 buildings 数组，
+// 由游戏端既有管线统一渲染（低层 res 自动出坡屋顶）、碰撞与拆迁。所有随机数固定种子，重建结果可复现。
+const infill = (() => {
+  const mul = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const rng = mul(20261222);
+  // 地标广场禁建圆（与 game.js 的 LM 坐标一致，半径为地标底座大小）
+  const NOBUILD = [[-3772, 451, 72], [-3559, 911, 62], [-1917, -1866, 54], [2060, -4330, 96], [1864, -4866, 126], [4108, -1258, 140], [-2818, 4133, 84], [-2846, -1418, 82], [-2952, 2194, 72], [-9370, 1046, 74], [-8749, 1828, 68], [-12388, 409, 62]];
+  const polyPts = (flat) => { const out = []; for (let i = 0; i < flat.length; i += 2) out.push([flat[i], flat[i + 1]]); return out; };
+  const inPoly = (x, z, flat) => { let inside = false; for (let i = 0, j = flat.length - 2; i < flat.length; j = i, i += 2) { const xi = flat[i], zi = flat[i + 1], xj = flat[j], zj = flat[j + 1]; if (((zi > z) !== (zj > z)) && (x < ((xj - xi) * (z - zi)) / (zj - zi) + xi)) inside = !inside; } return inside; };
+  const blockers = [...water.map((w) => w.p), ...parks.map((p) => p.p), ...greens.map((g) => g.p)];
+  const blockerBB = blockers.map((p) => { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (let i = 0; i < p.length; i += 2) { a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 1]); d = Math.max(d, p[i + 1]); } return [a, c, b, d]; });
+  const inBlocked = (x, z) => { for (let k = 0; k < blockers.length; k++) { const bb = blockerBB[k]; if (x < bb[0] || x > bb[2] || z < bb[1] || z > bb[3]) continue; if (inPoly(x, z, blockers[k])) return true; } return false; };
+  // 线段空间索引（道路/铁路/河道）用于净距检查
+  const SC = 60, segGrid = new Map();
+  const addSeg = (x1, z1, x2, z2, hw) => { const c0x = Math.floor(Math.min(x1, x2) / SC), c1x = Math.floor(Math.max(x1, x2) / SC), c0z = Math.floor(Math.min(z1, z2) / SC), c1z = Math.floor(Math.max(z1, z2) / SC); const it = { x1, z1, x2, z2, hw }; for (let gx = c0x; gx <= c1x; gx++) for (let gz = c0z; gz <= c1z; gz++) { const k = gx + ',' + gz; let a = segGrid.get(k); if (!a) { a = []; segGrid.set(k, a); } a.push(it); } };
+  for (const r of roads) { if (r.w < 3.2) continue; for (let i = 0; i + 3 < r.p.length; i += 2) addSeg(r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3], r.w / 2); }
+  for (const r of rails) { for (let i = 0; i + 3 < r.p.length; i += 2) addSeg(r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3], 2.6); }
+  for (const w of waters) { for (let i = 0; i + 3 < w.p.length; i += 2) addSeg(w.p[i], w.p[i + 1], w.p[i + 2], w.p[i + 3], w.w / 2 + 3.5); }
+  const segClear = (x, z, pad) => {
+    const gx = Math.floor(x / SC), gz = Math.floor(z / SC);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const arr = segGrid.get((gx + a) + ',' + (gz + b)); if (!arr) continue;
+      for (const s of arr) {
+        const dx = s.x2 - s.x1, dz = s.z2 - s.z1, L2 = dx * dx + dz * dz || 1;
+        let t = ((x - s.x1) * dx + (z - s.z1) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        if (Math.hypot(x - (s.x1 + dx * t), z - (s.z1 + dz * t)) < s.hw + pad) return false;
+      }
+    }
+    return true;
+  };
+  // 占位索引（已有 OSM 建筑 + 本次新增）
+  const OC = 16, occList = [];
+  for (const b of buildings) { const p = b.p; let sx = 0, sz = 0; const n = p.length / 2; for (let i = 0; i < p.length; i += 2) { sx += p[i]; sz += p[i + 1]; } const cx = sx / n, cz = sz / n; let r = 0; for (let i = 0; i < p.length; i += 2) r = Math.max(r, Math.hypot(p[i] - cx, p[i + 1] - cz)); occList.push({ x: cx, z: cz, r: Math.max(2.5, Math.min(14, r)) }); }
+  const occIdx = new Map(); // cell -> indices（避免每次全表扫描）
+  occList.forEach((o, i) => { const k = Math.floor(o.x / OC) + ',' + Math.floor(o.z / OC); let a = occIdx.get(k); if (!a) { a = []; occIdx.set(k, a); } a.push(i); });
+  const occAdd2 = (x, z, r) => { const i = occList.length; occList.push({ x, z, r }); const k = Math.floor(x / OC) + ',' + Math.floor(z / OC); let a = occIdx.get(k); if (!a) { a = []; occIdx.set(k, a); } a.push(i); };
+  const occHit2 = (x, z, r) => {
+    const gx = Math.floor(x / OC), gz = Math.floor(z / OC);
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const arr = occIdx.get((gx + a) + ',' + (gz + b)); if (!arr) continue; for (const i of arr) { const o = occList[i]; if (Math.hypot(o.x - x, o.z - z) < r + o.r * 0.78 + 0.6) return true; } }
+    return false;
+  };
+  const ZONES = [
+    { name: 'gongjing', minX: -11150, maxX: -7250, minZ: -450, maxZ: 5250, target: 1550 },
+    { name: 'aiye', minX: -12950, maxX: -11850, minZ: -350, maxZ: 940, target: 220 },
+  ];
+  const distOld = (x, z) => Math.min(Math.hypot(x + 9370, z - 1046), Math.hypot(x + 8749, z - 1828), Math.hypot(x + 12388, z - 409));
+  const stats = {};
+  const line = (rec) => buildings.push(rec);
+  for (const zn of ZONES) {
+    // 候选道路：城区支路及以上，避开高速/桥隧，打乱顺序保证分布均匀
+    const cand = [];
+    for (const r of roads) {
+      if (r.c > 2 || r.w < 4 || r.b || r.tn) continue;   // w>=4：贡井老街周边多是 4 m 巷子/服务路，同样沿街布局
+      if (/高速/.test(r.n)) continue;
+      let len = 0, inside = false;
+      for (let i = 0; i + 3 < r.p.length; i += 2) {
+        const mx = (r.p[i] + r.p[i + 2]) / 2, mz = (r.p[i + 1] + r.p[i + 3]) / 2;
+        if (mx >= zn.minX && mx <= zn.maxX && mz >= zn.minZ && mz <= zn.maxZ) inside = true;
+        len += Math.hypot(r.p[i + 2] - r.p[i], r.p[i + 3] - r.p[i + 1]);
+      }
+      if (inside && len >= 16) cand.push(r);
+    }
+    for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
+    let placed = 0, tries = 0;
+    for (const r of cand) {
+      if (placed >= zn.target) break;
+      const p = r.p, hw = r.w / 2;
+      let acc = 0;
+      for (let i = 0; i + 3 < p.length && placed < zn.target; i += 2) {
+        const x1 = p[i], z1 = p[i + 1], x2 = p[i + 2], z2 = p[i + 3];
+        const segL = Math.hypot(x2 - x1, z2 - z1);
+        if (segL < 4) continue;
+        const tx = (x2 - x1) / segL, tz = (z2 - z1) / segL;
+        const nx = -tz, nz = tx;
+        for (let d = (acc % 4); d < segL && placed < zn.target; ) {
+          d += 9 + rng() * 7;
+          if (d >= segL) break;
+          const px = x1 + tx * d, pz = z1 + tz * d;
+          if (px < zn.minX || px > zn.maxX || pz < zn.minZ || pz > zn.maxZ) continue;
+          for (const side of [-1, 1]) {
+            if (placed >= zn.target) break;
+            if (rng() < 0.12) continue;
+            tries++;
+            const hx0 = (9 + rng() * 7) / 2;      // 沿街面宽的一半 4.5~8 m（保证坡屋顶判定 hx0>4.2）
+            const hz0 = (7.5 + rng() * 4) / 2;    // 进深的一半 3.75~5.75 m
+            const gap = 0.9 + rng() * 1.9;
+            const off = hw + gap + hz0;
+            const cx = px + nx * side * off, cz = pz + nz * side * off;
+            const rad = Math.hypot(hx0, hz0);
+            let no = false;
+            for (const nb of NOBUILD) if (Math.hypot(cx - nb[0], cz - nb[1]) < nb[2] + rad * 0.75) { no = true; break; }
+            if (no) continue;
+            if (!segClear(cx, cz, 0.7)) continue;
+            // 四角也各检查一次，避免斜向/交叉路口的路面切入建筑轮廓
+            let cornerHit = false;
+            for (const [cu, cv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const qx = cx + tx * hx0 * cu + nx * hz0 * cv, qz = cz + tz * hx0 * cu + nz * hz0 * cv; if (!segClear(qx, qz, 0.6)) { cornerHit = true; break; } }
+            if (cornerHit) continue;
+            if (inBlocked(cx, cz) || inBlocked(cx + hx0 * tx + hz0 * nx, cz + hx0 * tz + hz0 * nz)) continue;
+            if (occHit2(cx, cz, rad)) continue;
+            // ---- 造型：老城/古镇周边低层川南民居为主，主干道旁穿插多层住宅与商铺 ----
+            const dOld = distOld(cx, cz);
+            let t = 0, h;
+            if (zn.name === 'aiye' || dOld < 950) {
+              if (rng() < 0.84) { t = 0; h = 6.8 + rng() * 6.8; }
+              else if (rng() < 0.55) { t = 0; h = 13.5 + rng() * 4; }
+              else { t = 2; h = 9.5 + rng() * 4.5; }
+            } else {
+              const u = rng();
+              if (r.c === 0 && u < 0.26) { t = 1; h = 21 + rng() * 15; }
+              else if (u < 0.07) { t = 1; h = 17 + rng() * 8; }
+              else if (r.c <= 1 && u < 0.36) { t = 2; h = 10.5 + rng() * 8.5; }
+              else { t = 0; h = 8.5 + rng() * 10; }
+            }
+            h = Math.round(Math.max(6, Math.min(40, h)) * 10) / 10;
+            // 轮廓：A(-t,-n) B(+t,-n) C(+t,+n) D(-t,+n)
+            const pt = (su, sv) => [Math.round(cx + tx * hx0 * su + nx * hz0 * sv), Math.round(cz + tz * hx0 * su + nz * hz0 * sv)];
+            const A = pt(-1, -1), B = pt(1, -1), C = pt(1, 1), D = pt(-1, 1);
+            const rec = { p: [A[0], A[1], B[0], B[1], C[0], C[1], D[0], D[1]], h, t, n: '', r: 800000000 + buildings.length * 7 + 3 };
+            line(rec);
+            occAdd2(cx, cz, rad);
+            placed++;
+          }
+        }
+        acc += segL;
+      }
+    }
+    stats[zn.name] = { placed, tries, roads: cand.length };
+  }
+  return { stats, total: buildings.length };
+})();
+console.log('V3.2 infill', JSON.stringify(infill.stats), 'buildings total', infill.total);
+
 // ---- named POIs / polygons for landmarks ----
 const pois = [];
 for (const el of rawFeat.elements) {
