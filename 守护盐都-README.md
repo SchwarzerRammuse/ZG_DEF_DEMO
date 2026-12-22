@@ -1,8 +1,25 @@
-# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.5.1 桥梁与高架版）
+# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.6 隧道版）
 
 致敬《守护软件园》（Wreck Chengdu）玩法的自贡版 3D 开放世界沙盒网页游戏。**单文件、纯离线**：双击 `守护盐都.html` 用 Chrome / Edge 打开即可游玩（首次点击"开始探索"后自动锁定鼠标）。
 
 **在线试玩**：<https://schwarzerrammuse.github.io/ZG_DEF_DEMO/>（GitHub Pages，由 GitHub Actions 自动构建部署）。
+
+## V2.6 隧道（OSM tunnel 标签 → 隧道罩 · 洞门 · 灯带 · 洞内压暗）
+
+把 47 条 `tunnel=*` 道路里的 **27 条可通行车行隧道（约 6.86 km）** 建成真隧道：大安寨隧道（双洞 942 m / 934 m）、汇柴口隧道、富台山隧道（双洞 320 m）、方特恐龙大道隧道（双洞 360 m）、龙汇街、龙汇隧道、簸米湾隧道等。
+
+- **建模（`src/game.js` → `buildTunnels()`）**：
+  - 平面按 ≤6 m 加密采样，沿程生成「隧道罩」：内侧壁（暗灰 38,40,44）+ 洞顶棚（深灰 24,26,30，法线朝下不受日光）+ 外壁（混凝土 98,96,90）+ 覆土顶板（暗绿 100,116,92，出挑 0.3 m 盖住墙顶）；
+  - 截面：内净宽 = 车道宽 + 0.4 m，净高 5.0 / 4.6 / 4.2 m（按主干道 / 次干道 / 支路），顶板厚 0.55 m；
+  - **U 形洞门**：两端门柱 + 翼墙（外延 2.6 m）+ 门楣 + 红褐色铭牌横条，总高 = 净高 + 1.7 m；
+  - **顶灯带**：每约 22 m 一条暖白自发光条（MeshBasicMaterial，不受光照）贴顶棚中线，共 314 条；
+  - **洞内压暗层**：沿隧道罩内铺一层半透明黑（opacity 0.46，depthWrite=false），让洞内的路面/标线明显变暗，与洞外阳光形成对比。
+- **配套**：
+  - `buildRoads` 对隧道段只画路面（不再铺人行道）；隧道罩内的绿化/林地由 `drapeCut`/覆盖遮挡；`buildScenery` 用 `inTunnel()`（TN_SEGS 原始折线段判定）在隧道范围内不种树；
+  - 双洞隧道（如大安寨、富台山、方特恐龙大道）顶板按奇偶错开 7 cm、洞门错开 9 cm，避免双洞重叠面共面闪烁；
+  - `window.__zgTunnels = { ways, len, lamps }`（27 / 6857 m / 314）。
+- **新增预览图**：`preview_tunnel_entry.png`（大安寨隧道双洞入口）、`preview_tunnel_inside.png`（洞内视角：暗顶棚 + 灯带 + 压暗路面）、`preview_tunnel_fangte.png`（方特恐龙大道隧道 + 城市路口）、`preview_tunnel_aerial.png`（大安寨隧道与山体远景）。
+- 冒烟测试 2/2 通过，控制台 0 报错。
 
 ## V2.5.1 桥梁细节修订（桥面人行道 · 桥头穿插清理 · 双幅合缝）
 

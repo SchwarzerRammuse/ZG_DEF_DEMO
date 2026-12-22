@@ -785,7 +785,10 @@ function buildRoads() {
   for (const r of DATA.roads) {
     // 可通行桥梁由 buildBridges 单独绘制（桥面、护墙、桥墩），这里跳过
     if (r.b && r.c <= 2 && r.w >= 6) continue;
+    // 隧道段只保留路面（隧道罩自带宽高截面，不再另铺人行道）
+    const inTun = r.tn && r.c <= 2 && r.w >= 6;
     groups[r.c].push({ p: r.p, w: r.w, col: ROAD_COL[r.c], y: 0.09 - r.c * 0.006 });
+    if (inTun) continue;
     if (r.c <= 1 && r.w >= 6) walks.push({ p: r.p, w: r.w + (r.c === 0 ? 3.4 : 2.6), col: [70, 70, 67], y: 0.052 });
     else if (r.c === 2 && r.w >= 4.5) walks.push({ p: r.p, w: r.w + 1.8, col: [64, 64, 61], y: 0.052 });
   }
@@ -949,6 +952,140 @@ function buildBridges() {
   window.__zgBridges = { ways: nBridge, segs: BR_SEGS.length };
 }
 
+// =====================================================================
+//  TUNNELS：把 OSM tunnel=* 的车行道建成真隧道
+//  隧道罩 = 两侧内壁（暗） + 洞顶棚（暗） + 外壁/覆土顶板（浅混凝土/绿化）
+//         + 两端 U 形洞门（门柱/门楣/翼墙/铭牌） + 洞顶自发光灯带 + 洞内路面压暗层
+//  洞口两端地形沿路已压平为 0，路网原路面照常绘制（隧道只是给路加了个“罩子”）
+// =====================================================================
+const TN_SEGS = []; // { x1, z1, x2, z2, hw } 原始折线段（树木避让用）
+function inTunnel(x, z) {
+  for (let i = 0; i < TN_SEGS.length; i++) {
+    const s = TN_SEGS[i], dx = s.x2 - s.x1, dz = s.z2 - s.z1, L2 = dx * dx + dz * dz;
+    let t = L2 > 0 ? ((x - s.x1) * dx + (z - s.z1) * dz) / L2 : 0;
+    if (t < 0 || t > 1) continue;
+    const px = s.x1 + dx * t, pz = s.z1 + dz * t;
+    if ((x - px) * (x - px) + (z - pz) * (z - pz) <= s.hw * s.hw) return true;
+  }
+  return false;
+}
+function buildTunnels() {
+  TN_SEGS.length = 0;
+  const pos = [], nor = [], col = [], idx = [];  // 隧道结构（Lambert + 顶点色）
+  const ovP = [], ovI = [];                      // 洞内路面压暗层（半透明黑）
+  const lp = [];                                 // 顶灯发光条（Basic 自发光）
+  const quad = (w0, w1, w2, w3, nx, ny, nz, r, g, b) => {
+    const b0 = pos.length / 3;
+    for (const w of [w0, w1, w2, w3]) { pos.push(w[0], w[1], w[2]); nor.push(nx, ny, nz); col.push(r / 255, g / 255, b / 255); }
+    idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+  };
+  let nTun = 0, totalLen = 0, lampN = 0;
+  for (const r of DATA.roads) {
+    if (!r.tn || r.b || r.c > 2 || r.w < 6) continue;
+    const p = r.p, n = p.length >> 1;
+    if (n < 2) continue;
+    const cum = new Float32Array(n);
+    for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
+    const L = cum[n - 1];
+    if (L < 16) continue;
+    // 加密 ≤6 m 采样
+    const q = [];
+    for (let i = 0; i < n - 1; i++) {
+      const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
+      const segL = cum[i + 1] - cum[i], k = Math.max(1, Math.ceil(segL / 6));
+      for (let m = 0; m < k; m++) q.push([x1 + ((x2 - x1) * m) / k, z1 + ((z2 - z1) * m) / k, cum[i] + (segL * m) / k]);
+    }
+    q.push([p[(n - 1) * 2], p[(n - 1) * 2 + 1], L]);
+    const hw = r.w / 2;
+    const hwIn = hw + 0.2, WT = 0.45, hwOut = hwIn + WT, hwR = hwOut + 0.3; // hwR：顶板出挑 0.3 m 盖住外壁顶边
+    const H = r.c === 0 ? 5.0 : r.c === 1 ? 4.6 : 4.2;   // 净高
+    const ROOF = H + 0.55;
+    const dy = (nTun % 2) * 0.07;                         // 双洞顶板错开 7 cm，避免共面闪烁
+    const eOff = (nTun % 2) * 0.09;                       // 双洞洞门错开 9 cm
+    for (let i = 0; i < n - 1; i++) TN_SEGS.push({ x1: p[i * 2], z1: p[i * 2 + 1], x2: p[i * 2 + 2], z2: p[i * 2 + 3], hw: hwOut + 0.6 });
+    for (let i = 0; i < q.length - 1; i++) {
+      const ax = q[i][0], az = q[i][1], bx = q[i + 1][0], bz = q[i + 1][1];
+      let tx = bx - ax, tz = bz - az; const len = Math.hypot(tx, tz); if (len < 0.01) continue;
+      tx /= len; tz /= len;
+      const nx = -tz, nz = tx;
+      const P = (px, pz, off, y) => [px + nx * off, y, pz + nz * off];
+      // 内壁左（法线朝洞内 +n）
+      quad(P(ax, az, -hwIn, 0), P(bx, bz, -hwIn, 0), P(bx, bz, -hwIn, H), P(ax, az, -hwIn, H), nx, 0, nz, 38, 40, 44);
+      // 内壁右（法线朝洞内 -n）
+      quad(P(ax, az, hwIn, 0), P(ax, az, hwIn, H), P(bx, bz, hwIn, H), P(bx, bz, hwIn, 0), -nx, 0, -nz, 38, 40, 44);
+      // 内顶棚（朝下）
+      quad(P(ax, az, -hwIn, H), P(ax, az, hwIn, H), P(bx, bz, hwIn, H), P(bx, bz, -hwIn, H), 0, -1, 0, 24, 26, 30);
+      // 外壁（浅混凝土）
+      quad(P(ax, az, -hwOut, 0), P(ax, az, -hwOut, ROOF + dy), P(bx, bz, -hwOut, ROOF + dy), P(bx, bz, -hwOut, 0), -nx, 0, -nz, 98, 96, 90);
+      quad(P(ax, az, hwOut, 0), P(bx, bz, hwOut, 0), P(bx, bz, hwOut, ROOF + dy), P(ax, az, hwOut, ROOF + dy), nx, 0, nz, 98, 96, 90);
+      // 顶板（覆土绿化）
+      quad(P(ax, az, -hwR, ROOF + dy), P(bx, bz, -hwR, ROOF + dy), P(bx, bz, hwR, ROOF + dy), P(ax, az, hwR, ROOF + dy), 0, 1, 0, 100, 116, 92);
+      // 洞内路面压暗层
+      const b0 = ovP.length / 3;
+      const o1 = P(ax, az, -hwIn, 0.115), o2 = P(ax, az, hwIn, 0.115), o3 = P(bx, bz, hwIn, 0.115), o4 = P(bx, bz, -hwIn, 0.115);
+      ovP.push(o1[0], o1[1], o1[2], o2[0], o2[1], o2[2], o3[0], o3[1], o3[2], o4[0], o4[1], o4[2]);
+      ovI.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+    }
+    // 两端 U 形洞门（门柱 + 上梁 + 翼墙 + 红褐铭牌）
+    const endList = [[q[0], q[1], 1], [q[q.length - 1], q[q.length - 2], -1]];
+    for (const [e, ein, sgn] of endList) {
+      let tx = (e[0] - ein[0]) * sgn, tz = (e[1] - ein[1]) * sgn; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+      const nx = -tz, nz = tx;
+      const ex = e[0] + tx * eOff, ez = e[1] + tz * eOff;
+      const WING = 2.6, TOPH = ROOF + 1.15;
+      const P2 = (off, y) => [ex + nx * off, y, ez + nz * off];
+      // 左门柱 + 左翼墙
+      quad(P2(-hwOut - WING, 0), P2(-hwOut - WING, TOPH), P2(-hwIn, TOPH), P2(-hwIn, 0), tx, 0, tz, 178, 176, 168);
+      // 右门柱 + 右翼墙
+      quad(P2(hwIn, 0), P2(hwIn, TOPH), P2(hwOut + WING, TOPH), P2(hwOut + WING, 0), tx, 0, tz, 178, 176, 168);
+      // 门楣
+      quad(P2(-hwOut - WING, H), P2(-hwOut - WING, TOPH), P2(hwOut + WING, TOPH), P2(hwOut + WING, H), tx, 0, tz, 178, 176, 168);
+      // 铭牌（红褐色横条）
+      quad(P2(-hw, H + 0.16), P2(-hw, H + 0.46), P2(hw, H + 0.46), P2(hw, H + 0.16), tx, 0, tz, 122, 52, 44);
+    }
+    // 洞顶灯带：约 22 m 一条，贴顶棚中线下方（自发光暖白）
+    const nl = Math.max(2, Math.round(L / 22));
+    for (let k = 0; k < nl; k++) {
+      const s = ((k + 0.5) / nl) * L;
+      let j = 0; while (j < q.length - 2 && q[j + 1][2] < s) j++;
+      const segL = q[j + 1][2] - q[j][2] || 1, tt = (s - q[j][2]) / segL;
+      const px = q[j][0] + (q[j + 1][0] - q[j][0]) * tt, pz = q[j][1] + (q[j + 1][1] - q[j][1]) * tt;
+      let ltx = q[j + 1][0] - q[j][0], ltz = q[j + 1][1] - q[j][1]; const ll = Math.hypot(ltx, ltz) || 1; ltx /= ll; ltz /= ll;
+      const lnx = -ltz, lnz = ltx, hl = 0.8, hwL = 0.17, ly = H - 0.08;
+      const b0 = lp.length / 3;
+      lp.push(px - ltx * hl - lnx * hwL, ly, pz - ltz * hl - lnz * hwL, px + ltx * hl - lnx * hwL, ly, pz + ltz * hl - lnz * hwL, px + ltx * hl + lnx * hwL, ly, pz + ltz * hl + lnz * hwL, px - ltx * hl + lnx * hwL, ly, pz - ltz * hl + lnz * hwL);
+      lampN++;
+    }
+    nTun++; totalLen += L;
+  }
+  if (pos.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    m.frustumCulled = false; m.receiveShadow = true; m.castShadow = true; scene.add(m);
+  }
+  if (ovP.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(ovP, 3));
+    g.setIndex(ovI);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x06080c, transparent: true, opacity: 0.46, depthWrite: false, side: THREE.DoubleSide }));
+    m.frustumCulled = false; m.renderOrder = 2; scene.add(m);
+  }
+  if (lp.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
+    const li = [];
+    for (let i = 0; i < lp.length / 3; i += 4) li.push(i, i + 1, i + 2, i, i + 2, i + 3);
+    g.setIndex(li);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffe2a4, side: THREE.DoubleSide }));
+    m.frustumCulled = false; scene.add(m);
+  }
+  window.__zgTunnels = { ways: nTun, len: Math.round(totalLen), lamps: lampN };
+}
+
 function makeWaterMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.93, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
@@ -1018,6 +1155,7 @@ function buildScenery() {
         if (!pointInPoly(x, z, p)) continue;
         if (buildingAt(x, z) || isInWater(x, z) || nearLM(x, z, 62)) continue;
         if (BR_COUNT && bridgeDeckAt(x, z) > terrSample(x, z) + 0.22) continue; // 桥面投影内不种树
+        if (TN_SEGS.length && inTunnel(x, z)) continue; // 隧道罩内不种树
         trees.push({ x, z, s: minScale + rng() * (maxScale - minScale), rot: rng() * TAU, hue: rng() });
         placed++;
       }
@@ -4507,6 +4645,7 @@ async function boot() {
   await tick();
   buildBridges(); // 先登记桥面段，buildRoads / buildNature 的贴地要素才能避开桥面投影
   buildRoads();
+  buildTunnels();
   setLoad(28, '正在注入釜溪河与公园绿地');
   await tick();
   buildNature();
