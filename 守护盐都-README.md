@@ -1,8 +1,22 @@
-# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.3 后处理增强版）
+# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.4 真实地形版）
 
 致敬《守护软件园》（Wreck Chengdu）玩法的自贡版 3D 开放世界沙盒网页游戏。**单文件、纯离线**：双击 `守护盐都.html` 用 Chrome / Edge 打开即可游玩（首次点击"开始探索"后自动锁定鼠标）。
 
 **在线试玩**：<https://schwarzerrammuse.github.io/ZG_DEF_DEMO/>（GitHub Pages，由 GitHub Actions 自动构建部署）。
+
+## V2.4 真实地形（SRTM 高程 → 山城台地高度场）
+
+把"摊平的 2D 城市"升级为有真实丘陵起伏的自贡：
+
+- **数据来源**：`tools/fetch-terrain-hires.mjs` 拉取 AWS Terrain Tiles（terrarium 编码公开瓦片，约 17 m/像素），自带 PNG 解码，重采样为覆盖全图的 **151 × 177 高程网格（约 110 m 间距）**，写入 `data/raw_terrain_hires.json`（不入库）；旧的 OpenTopoData 低清版 `fetch-terrain.mjs` 保留备用。
+- **山城台地遮罩**（`tools/process-terrain.mjs`）：以釜溪河河面平均高程（约 291 m）为基准，叠合真实地形与城市平整度遮罩——九大地标广场、建筑周边、主次干道走廊、水系岸线压平为 0，其余空地保留 0~127 m 的真实起伏与丘峰；同时把 151×177 高度场写入 `data/game-data.json` 的 `terrain` 字段（约 100 KB）。
+- **运行时贴地**（`src/game.js`）：
+  - `terrSample(x, z)` 与地形网格三角剖分完全一致的高度采样；`buildGround()` 生成带顶点色渐变（坡地偏黄绿）的地形网格并外扩两圈防露边；
+  - 道路/步道/铁轨缎带逐顶点贴地（`buildRibbonGeometry(..., drape=true)`）；公园/绿地/林地多边形按 55 m 阈值递归细分贴地；树木按地形高度抬升；
+  - 每栋建筑按轮廓 + 中心地面高程取最高角落地，坡地建筑自动加一圈**混凝土基座裙脚**补到最低角以下（全城仅 7 栋中心高程 >0.5 m，其余均在压平走廊内）；
+  - 玩家步行/跳跃、车辆（含上下坡俯仰）、AI 车流、霸王龙、盐晶怪、彩灯拾取物、爆炸/弹道落点、第三人称相机（防钻山）、太阳阴影灯、地标底座全部跟随地形高度。
+- **新调试参数**：`?cam=x,y,z,tx,ty,tz` 自由机位截图。新增预览图 `preview_terrain_hill.png`、`preview_terrain_forest.png`、`preview_terrain_top.png`。
+- **自检数据**：49130 个道路顶点中仅 6 个（0.01%）脚下插值高度 >2 m；4727 栋建筑中 4720 栋落在压平后的 0 m 台地上。冒烟测试 2/2 通过。
 
 ## V2.3 后处理画面增强（Bloom + ACES 电影调色 + FXAA）
 

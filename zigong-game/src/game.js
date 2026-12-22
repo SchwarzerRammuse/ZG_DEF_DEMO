@@ -34,6 +34,20 @@ const bigBanner = $('bigBanner');
 // ---------- data ----------
 const _dataEl = $('map-data');
 const DATA = _dataEl ? JSON.parse(_dataEl.textContent) : window.__MAP_DATA_TEXT__;
+// ---- 真实高程地形（SRTM → 山城台地高度场，见 tools/process-terrain.mjs）----
+const TERR = DATA.terrain && DATA.terrain.h ? DATA.terrain : null;
+function terrSample(x, z) {
+  if (!TERR) return 0;
+  let fx = (x - TERR.x0) / TERR.dx, fz = (z - TERR.z0) / TERR.dz;
+  if (fx < 0) fx = 0; else if (fx > TERR.nx - 1.001) fx = TERR.nx - 1.001;
+  if (fz < 0) fz = 0; else if (fz > TERR.nz - 1.001) fz = TERR.nz - 1.001;
+  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz;
+  const nx = TERR.nx, h = TERR.h, i0 = iz * nx + ix;
+  const ha = h[i0], hb = h[i0 + nx], hc = h[i0 + 1], hd = h[i0 + nx + 1];
+  // 与地形网格三角剖分保持一致（对角线 b–c）：u+v<=1 用 (a,b,c)，否则用 (b,d,c)
+  if (u + v <= 1) return ha + (hc - ha) * u + (hb - ha) * v;
+  return hd + (hb - hd) * (1 - u) + (hc - hd) * (1 - v);
+}
 const LM = [
   { id: 'caideng', name: '彩灯公园', x: -3772, z: 451, desc: '摩天轮 · 自贡灯会' },
   { id: 'salt', name: '盐业历史博物馆', x: -3559, z: 911, desc: '西秦会馆 · 盐史' },
@@ -476,8 +490,8 @@ function pushQuad(pos, nor, col, uv, idx, ax, ay, az, bx, by, bz, cx, cy, cz, dx
   idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
 }
 
-function buildRibbonGeometry(items, yBase, useUv) {
-  // items: [{p:[x,z,...], w, col:[r,g,b], y?}]
+function buildRibbonGeometry(items, yBase, useUv, drape) {
+  // items: [{p:[x,z,...], w, col:[r,g,b], y?}]；drape=true 时逐顶点贴合地形高度
   const pos = [], nor = [], col = [], uv = [], idx = [];
   for (const it of items) {
     const p = it.p, w = it.w, y = it.y !== undefined ? it.y : yBase;
@@ -493,10 +507,12 @@ function buildRibbonGeometry(items, yBase, useUv) {
       const nx = -dz, nz = dx; // right normal
       const ax = x1 + nx * hw, az = z1 + nz * hw, bx = x1 - nx * hw, bz = z1 - nz * hw;
       const cx = x2 - nx * hw, cz = z2 - nz * hw, ex = x2 + nx * hw, ez = z2 + nz * hw;
+      const ay = drape ? terrSample(ax, az) + y : y, by = drape ? terrSample(bx, bz) + y : y;
+      const cy = drape ? terrSample(cx, cz) + y : y, ey = drape ? terrSample(ex, ez) + y : y;
       if (useUv) {
         // u 沿路长度（每 8 米一贴图），v 横跨路面 0..1
         const base = pos.length / 3;
-        pos.push(ax, y, az, bx, y, bz, cx, y, cz, ex, y, ez);
+        pos.push(ax, ay, az, bx, by, bz, cx, cy, cz, ex, ey, ez);
         nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
         col.push(c[0] / 255, c[1] / 255, c[2] / 255, c[0] / 255, c[1] / 255, c[2] / 255, c[0] / 255, c[1] / 255, c[2] / 255, c[0] / 255, c[1] / 255, c[2] / 255);
         const u0 = acc / 8, u1 = (acc + len) / 8;
@@ -504,7 +520,7 @@ function buildRibbonGeometry(items, yBase, useUv) {
         idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
         acc += len;
       } else {
-        pushQuad(pos, nor, col, uv, idx, ax, y, az, bx, y, bz, cx, y, cz, ex, y, ez, 0, 1, 0, c[0] / 255, c[1] / 255, c[2] / 255, acc / 8, 0, (acc + len) / 8, 1);
+        pushQuad(pos, nor, col, uv, idx, ax, ay, az, bx, by, bz, cx, cy, cz, ex, ey, ez, 0, 1, 0, c[0] / 255, c[1] / 255, c[2] / 255, acc / 8, 0, (acc + len) / 8, 1);
         acc += len;
       }
     }
@@ -547,7 +563,7 @@ function polygonGeometry(flat, y, r, g, b, opacity) {
   return mesh;
 }
 
-function buildPolygons(list, y, colorFn, opacity, material) {
+function buildPolygons(list, y, colorFn, opacity, material, drape) {
   // merge all polygons into one geometry to keep draw calls low
   const pos = [], nor = [], col = [], idx = [];
   for (const poly of list) {
@@ -558,13 +574,38 @@ function buildPolygons(list, y, colorFn, opacity, material) {
     try { faces = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { faces = null; }
     const c = colorFn(poly);
     const base = pos.length / 3;
-    for (let i = 0; i < flat.length; i += 2) { pos.push(flat[i], y, flat[i + 1]); nor.push(0, 1, 0); col.push(c[0] / 255, c[1] / 255, c[2] / 255); }
+    for (let i = 0; i < flat.length; i += 2) { if (!drape) { pos.push(flat[i], y, flat[i + 1]); nor.push(0, 1, 0); col.push(c[0] / 255, c[1] / 255, c[2] / 255); } }
     if (faces && faces.length) {
-      for (const f of faces) {
-        const a = f[0], b = f[1], d = f[2];
-        const ax = flat[a * 2], az = flat[a * 2 + 1], bx = flat[b * 2], bz = flat[b * 2 + 1], cx = flat[d * 2], cz = flat[d * 2 + 1];
-        const cross = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
-        if (cross > 0) idx.push(base + a, base + b, base + d); else idx.push(base + a, base + d, base + b);
+      if (drape) {
+        // 贴地细分：对边长 > 55 m 的三角形递归细分（最多 5 层），让大片林地在山坡上贴合地形而不被山体“吞掉”
+        const cr = c[0] / 255, cg = c[1] / 255, cb = c[2] / 255;
+        const emit = (ax, az, bx, bz, cx, cz) => {
+          const b0 = pos.length / 3;
+          pos.push(ax, terrSample(ax, az) + y, az, bx, terrSample(bx, bz) + y, bz, cx, terrSample(cx, cz) + y, cz);
+          nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+          col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb);
+          idx.push(b0, b0 + 1, b0 + 2);
+        };
+        const sub = (ax, az, bx, bz, cx, cz, depth) => {
+          const mx = Math.max(Math.hypot(ax - bx, az - bz), Math.hypot(bx - cx, bz - cz), Math.hypot(cx - ax, cz - az));
+          if (depth >= 5 || mx <= 55) { emit(ax, az, bx, bz, cx, cz); return; }
+          const abx = (ax + bx) / 2, abz = (az + bz) / 2, bcx = (bx + cx) / 2, bcz = (bz + cz) / 2, cax = (cx + ax) / 2, caz = (cz + az) / 2;
+          sub(ax, az, abx, abz, cax, caz, depth + 1);
+          sub(abx, abz, bx, bz, bcx, bcz, depth + 1);
+          sub(cax, caz, bcx, bcz, cx, cz, depth + 1);
+          sub(abx, abz, bcx, bcz, cax, caz, depth + 1);
+        };
+        for (const f of faces) {
+          const a = f[0], b = f[1], d = f[2];
+          sub(flat[a * 2], flat[a * 2 + 1], flat[b * 2], flat[b * 2 + 1], flat[d * 2], flat[d * 2 + 1], 0);
+        }
+      } else {
+        for (const f of faces) {
+          const a = f[0], b = f[1], d = f[2];
+          const ax = flat[a * 2], az = flat[a * 2 + 1], bx = flat[b * 2], bz = flat[b * 2 + 1], cx = flat[d * 2], cz = flat[d * 2 + 1];
+          const cross = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+          if (cross > 0) idx.push(base + a, base + b, base + d); else idx.push(base + a, base + d, base + b);
+        }
       }
     }
   }
@@ -635,11 +676,49 @@ function makeRoadTexture(cls) {
 //  WORLD BUILD
 // =====================================================================
 function buildGround() {
-  const geo = new THREE.PlaneGeometry(40000, 40000);
-  geo.rotateX(-Math.PI / 2);
-  const mat = new THREE.MeshLambertMaterial({ map: makeGroundTexture() });
+  const tex = makeGroundTexture();
+  if (!TERR) {
+    const geo = new THREE.PlaneGeometry(40000, 40000);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshLambertMaterial({ map: tex });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = 0;
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    return;
+  }
+  // 非均匀网格：数据网格外再各加两圈延伸顶点（高度按边缘钳制），避免地图边缘露出空洞
+  const xs = [TERR.x0 - 14000, TERR.x0 - 4200], zs = [TERR.z0 - 14000, TERR.z0 - 4200];
+  for (let i = 0; i < TERR.nx; i++) xs.push(TERR.x0 + i * TERR.dx);
+  for (let j = 0; j < TERR.nz; j++) zs.push(TERR.z0 + j * TERR.dz);
+  xs.push(TERR.x0 + (TERR.nx - 1) * TERR.dx + 4200, TERR.x0 + (TERR.nx - 1) * TERR.dx + 14000);
+  zs.push(TERR.z0 + (TERR.nz - 1) * TERR.dz + 4200, TERR.z0 + (TERR.nz - 1) * TERR.dz + 14000);
+  const W = xs.length, H = zs.length;
+  const pos = new Float32Array(W * H * 3), col = new Float32Array(W * H * 3), uv = new Float32Array(W * H * 2);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const x = xs[i], z = zs[j], y = terrSample(x, z), k = j * W + i;
+    pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
+    // 山坡提亮偏黄绿（城市台地保持原色），叠加低频斑驳
+    const hN = clamp(y / 75, 0, 1);
+    const n = hash01(x * 0.013 + z * 0.037) * 0.1 + 0.95;
+    const a = (1.0 + hN * 0.42) * n;
+    col[k * 3] = a * (0.94 + hN * 0.04); col[k * 3 + 1] = a * 1.02; col[k * 3 + 2] = a * 0.86;
+    uv[k * 2] = x / 76.9; uv[k * 2 + 1] = z / 76.9;
+  }
+  const idx = [];
+  for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
+    const a = j * W + i, b = (j + 1) * W + i, c = a + 1, d = b + 1;
+    idx.push(a, b, c, b, d, c);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const mat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.y = 0;
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;
   scene.add(mesh);
@@ -661,19 +740,19 @@ function buildRoads() {
   }
   for (let c = 0; c < 4; c++) {
     if (!groups[c].length) continue;
-    const g = buildRibbonGeometry(groups[c], 0.09, true);
+    const g = buildRibbonGeometry(groups[c], 0.09, true, true);
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: makeRoadTexture(c) }));
     m.frustumCulled = false; m.receiveShadow = true; scene.add(m);
   }
   if (walks.length) {
-    const g = buildRibbonGeometry(walks, 0.052, false);
+    const g = buildRibbonGeometry(walks, 0.052, false, true);
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
     m.frustumCulled = false; m.receiveShadow = true; scene.add(m);
   }
   // rails
   if (DATA.rails.length) {
     const rails = DATA.rails.map((r) => ({ p: r.p, w: 3.2, col: [46, 50, 56], y: 0.1 }));
-    const g = buildRibbonGeometry(rails, 0.1, false);
+    const g = buildRibbonGeometry(rails, 0.1, false, true);
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); m.frustumCulled = false; scene.add(m);
   }
 }
@@ -709,9 +788,9 @@ function buildNature() {
     const m = new THREE.Mesh(g, waterMat);
     m.frustumCulled = false; m.renderOrder = 1; scene.add(m);
   }
-  if (DATA.parks.length) scene.add(buildPolygons(DATA.parks, 0.06, () => [100, 180, 108]));
-  if (DATA.greens.length) scene.add(buildPolygons(DATA.greens, 0.05, (p) => (p.n ? [114, 180, 102] : [106, 176, 106])));
-  if (DATA.forests.length) scene.add(buildPolygons(DATA.forests, 0.055, () => [84, 152, 96]));
+  if (DATA.parks.length) scene.add(buildPolygons(DATA.parks, 0.06, () => [100, 180, 108], undefined, undefined, true));
+  if (DATA.greens.length) scene.add(buildPolygons(DATA.greens, 0.05, (p) => (p.n ? [114, 180, 102] : [106, 176, 106]), undefined, undefined, true));
+  if (DATA.forests.length) scene.add(buildPolygons(DATA.forests, 0.055, () => [84, 152, 96], undefined, undefined, true));
 }
 
 // =====================================================================
@@ -767,11 +846,12 @@ function buildScenery() {
     for (let i = 0; i < N; i++) {
       const t = trees[i];
       const th = (2.4 + t.hue * 1.7) * t.s;
-      dummy.position.set(t.x, 0, t.z); dummy.rotation.set(0, t.rot, 0); dummy.scale.set(t.s, th, t.s); dummy.updateMatrix();
+      const ty = terrSample(t.x, t.z) - 0.15;
+      dummy.position.set(t.x, ty, t.z); dummy.rotation.set(0, t.rot, 0); dummy.scale.set(t.s, th, t.s); dummy.updateMatrix();
       trunkMesh.setMatrixAt(i, dummy.matrix);
       const tp = trunkPal[i % 3]; col.setRGB(tp[0] / 255, tp[1] / 255, tp[2] / 255); trunkMesh.setColorAt(i, col);
       const cr = (2.0 + (1 - t.hue) * 1.15) * t.s;
-      dummy.position.set(t.x, th + cr * 0.56, t.z); dummy.rotation.set(0, t.rot, 0); dummy.scale.set(cr, cr * (0.92 + t.hue * 0.4), cr); dummy.updateMatrix();
+      dummy.position.set(t.x, ty + th + cr * 0.56, t.z); dummy.rotation.set(0, t.rot, 0); dummy.scale.set(cr, cr * (0.92 + t.hue * 0.4), cr); dummy.updateMatrix();
       crownMesh.setMatrixAt(i, dummy.matrix);
       const cp = crownPal[Math.floor(t.hue * 131) % crownPal.length]; col.setRGB(cp[0] / 255, cp[1] / 255, cp[2] / 255); crownMesh.setColorAt(i, col);
     }
@@ -869,8 +949,16 @@ function buildClusterGeometry(cl) {
   for (const bi of cl.ids) {
     const b = buildings[bi];
     if (!b.alive) continue;
+    const pStart = pos.length, rStart = R.pos.length;
     const h = effH(b);
     if (h < 0.5) continue;
+    // 地形适配：取建筑轮廓 + 中心的地面高程极值，楼体落在最高角上，低侧用基座（挡土裙脚）补到最低角以下
+    let tmin = 1e9, tmax = -1e9;
+    for (let i = 0; i < b.pts.length; i += 2) { const tv = terrSample(b.pts[i], b.pts[i + 1]); if (tv < tmin) tmin = tv; if (tv > tmax) tmax = tv; }
+    const tc = terrSample(b.cx, b.cz);
+    if (tc < tmin) tmin = tc; if (tc > tmax) tmax = tc;
+    const by = tmax;
+    const skirt = tmax - tmin;
     const p = b.pts;
     const n = p.length / 2;
     const c = b.color;
@@ -1054,6 +1142,18 @@ function buildClusterGeometry(cl) {
         }
       }
     }
+    // 基座裙脚：坡地建筑（by>0.25 或轮廓高差>0.4）加一圈混凝土基座，避免悬空/露缝
+    if (b.isRect && (by > 0.25 || skirt > 0.4)) {
+      const ux0 = b.ux, uz0 = b.uz, vx0 = -uz0, vz0 = ux0;
+      const sk = skirt + 2.2, top0 = 0.45;
+      // 砖石基座（比外墙略深），从 by-sk 一直到 by+top0，坐标相对 by
+      roofBox(R, b.rcx, (top0 - sk) / 2, b.rcz, ux0, uz0, b.hx0 + 0.28, (sk + top0) / 2, b.hz0 + 0.28, 0.36, 0.34, 0.31);
+    }
+    // 把本栋建筑的所有顶点（立面 + 屋顶）抬到所在地面高程
+    if (by !== 0) {
+      for (let k = pStart + 1; k < pos.length; k += 3) pos[k] += by;
+      for (let k = rStart + 1; k < R.pos.length; k += 3) R.pos[k] += by;
+    }
   }
   const geo = new THREE.BufferGeometry();
   const rpos = R.pos, rnor = R.nor, rcol = R.col, ridx = R.idx;
@@ -1140,7 +1240,7 @@ function groundNear(x, z, offR) {
 }
 
 function addLandmarkBase(lm, group) {
-  group.position.set(lm.x, 0, lm.z);
+  group.position.set(lm.x, terrSample(lm.x, lm.z), lm.z);
   group.traverse((o) => {
     if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
   });
@@ -2015,7 +2115,7 @@ function spawnRideableDino(nearX, nearZ, name) {
   }
   const model = makeDinoModel(0xd97a3e, 0xf2d5a0, false);
   model.scale.set(1.15, 1.15, 1.15);
-  model.position.set(pos[0], 0, pos[1]);
+  model.position.set(pos[0], terrSample(pos[0], pos[1]), pos[1]);
   model.rotation.y = Math.random() * TAU;
   scene.add(model);
   const d = { model, x: pos[0], z: pos[1], heading: model.rotation.y, mounted: false, name, walkT: 0 };
@@ -2107,7 +2207,7 @@ function teleportTo(x, z, silent) {
   if (player.inCar) exitCar();
   if (player.onDino) dismountDino();
   const s = findSpawnNear(x, z);
-  player.pos.set(s[0], 0, s[1]);
+  player.pos.set(s[0], terrSample(s[0], s[1]), s[1]);
   player.vy = 0; player.grounded = true;
   const tdx = x - s[0], tdz = z - s[1], tl = Math.hypot(tdx, tdz);
   if (tl > 4) {
@@ -2235,7 +2335,7 @@ function spawnCars() {
     const color = type.taxi ? 0xffc43a : CAR_COLORS[Math.floor(rng() * CAR_COLORS.length)];
     const model = makeCarModel(type, color);
     const heading = Math.atan2(dx, dz);
-    model.position.set(x, 0, z);
+    model.position.set(x, terrSample(x, z), z);
     model.rotation.y = heading;
     scene.add(model);
     cars.push({ model, type, x, z, heading, speed: 0, occupied: false, color, vx: 0, vz: 0, steer: 0, roll: 0, pitch: 0, smokeT: 0 });
@@ -2298,7 +2398,7 @@ function updateTraffic(dt) {
     while (dh > Math.PI) dh -= TAU; while (dh < -Math.PI) dh += TAU;
     tr.heading += dh * Math.min(1, dt * 5);
     tr.x = x; tr.z = z;
-    tr.model.position.set(x, 0, z);
+    tr.model.position.set(x, terrSample(x, z), z);
     tr.model.rotation.set(0, tr.heading, 0);
     for (const w of tr.model.userData.wheels) w.rotation.x += spd * dt * 2.4;
   }
@@ -2335,7 +2435,7 @@ function exitCar() {
   px = car.x - fz * (car.type.w / 2 + 1.4); pz = car.z + fx * (car.type.w / 2 + 1.4);
   if (buildingAt(px, pz)) { px = car.x + fz * (car.type.w / 2 + 1.4); pz = car.z - fx * (car.type.w / 2 + 1.4); }
   if (buildingAt(px, pz)) { px = car.x; pz = car.z + 2.4; }
-  player.pos.set(px, 0, pz);
+  player.pos.set(px, terrSample(px, pz), pz);
   player.inCar = null; player.model.visible = true;
   camDist = 8.5; camPos = null; camClipT = 1;
   toast('已下车', '');
@@ -2653,7 +2753,7 @@ function updateProjectiles(dt) {
     let hit = false;
     for (const m of monsters) {
       if (!m.alive) continue;
-      const sy = 1.7 * m.scale;
+      const sy = terrSample(m.x, m.z) + 1.7 * m.scale;
       if ((p.pos.x - m.x) ** 2 + (p.pos.z - m.z) ** 2 < (1.5 * m.scale + p.radius) ** 2 && Math.abs(p.pos.y - sy) < 2.6 * m.scale + 1) {
         if (p.type === 1) explode(p.pos.x, p.pos.y, p.pos.z, 15, 420);
         else { damageMonster(m, 38, p.pos); spawnDebrisBurst(p.pos.x, p.pos.y, p.pos.z, 4, [150, 235, 255], 5); }
@@ -2673,17 +2773,19 @@ function updateProjectiles(dt) {
       removeProjectile(i); continue;
     }
     // ground
-    if (p.pos.y <= 0.5) {
-      if (p.type === 1) explode(p.pos.x, 1, p.pos.z, 15, 420);
-      else { spawnDebrisBurst(p.pos.x, 0.4, p.pos.z, 2, [150, 150, 150], 3); }
+    const pgy = terrSample(p.pos.x, p.pos.z);
+    if (p.pos.y <= pgy + 0.45) {
+      if (p.type === 1) explode(p.pos.x, pgy + 1, p.pos.z, 15, 420);
+      else { spawnDebrisBurst(p.pos.x, pgy + 0.4, p.pos.z, 2, [150, 150, 150], 3); }
       removeProjectile(i); continue;
     }
   }
 }
 
 function explode(x, y, z, radius, dmg) {
+  const g0 = terrSample(x, z);
   spawnFx('flash', x, y, z, radius * 0.55, 0.35);
-  spawnFx('ring', x, 0.5, z, radius * 1.15, 0.55);
+  spawnFx('ring', x, g0 + 0.5, z, radius * 1.15, 0.55);
   spawnExplosionFx(x, Math.max(1.5, y), z, Math.max(8, radius * 0.62));
   spawnDebrisBurst(x, Math.max(1, y), z, 16, [110, 104, 96], 12);
   sfx('boom');
@@ -2765,7 +2867,7 @@ function spawnMonster(boss) {
   const scale = boss ? 3.1 : rand(1.15, 1.55);
   const model = makeMonsterModel(boss);
   model.scale.setScalar(scale);
-  model.position.set(x, 0, z);
+  model.position.set(x, terrSample(x, z), z);
   scene.add(model);
   const hp = boss ? 1300 + state.wave * 180 : 85 + state.wave * 22;
   const m = { model, x, z, hp, hpMax: hp, boss, scale, alive: true, speed: boss ? 3.1 : rand(3.4, 4.6), cd: 0.6, bob: Math.random() * TAU, flash: 0 };
@@ -2815,7 +2917,7 @@ function updateMonsters(dt) {
       toast('盐晶怪在攻击你的车！', 'gold');
     }
     const hover = Math.sin(m.bob) * 0.35 * m.scale;
-    m.model.position.set(m.x, hover, m.z);
+    m.model.position.set(m.x, terrSample(m.x, m.z) + hover, m.z);
     m.model.rotation.y = Math.atan2(dx, dz);
     m.model.userData.core.rotation.y += dt * 1.3;
     m.model.userData.inner.rotation.y -= dt * 2.1;
@@ -2857,7 +2959,7 @@ function spawnPickups() {
     // beam
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.7, 10, 8, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     beam.position.y = 8.5; g.add(beam);
-    g.position.set(gpos[0], 0, gpos[1]);
+    g.position.set(gpos[0], terrSample(gpos[0], gpos[1]), gpos[1]);
     scene.add(g);
     pickups.push({ group: g, x: gpos[0], z: gpos[1], taken: false, phase: Math.random() * TAU });
     count++;
@@ -3049,6 +3151,7 @@ function dismountDino() {
   player.model.visible = true;
   player.pos.set(d.x - Math.sin(d.heading) * 3.5, 0, d.z - Math.cos(d.heading) * 3.5);
   if (buildingAt(player.pos.x, player.pos.z)) { player.pos.set(d.x + Math.cos(d.heading) * 4, 0, d.z - Math.sin(d.heading) * 4); }
+  player.pos.y = terrSample(player.pos.x, player.pos.z);
   camDist = 8.5; camPos = null; camClipT = 1;
   toast(`已离开 ${d.name}`, '');
 }
@@ -3311,7 +3414,7 @@ function updateCamera(dt) {
   let tx, ty, tz, dist = camDist, minPitch = 0.05;
   if (player.inCar) {
     const car = player.inCar;
-    tx = car.x; ty = 3.2; tz = car.z;
+    tx = car.x; ty = terrSample(car.x, car.z) + 3.2; tz = car.z;
     const want = car.heading + Math.PI;
     let d = want - camYaw;
     while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU;
@@ -3320,19 +3423,20 @@ function updateCamera(dt) {
     dist = 13 + Math.min(car.speed * 0.08, 4);
   } else if (player.onDino) {
     const d = player.onDino;
-    tx = d.x; ty = 4.4; tz = d.z;
+    tx = d.x; ty = terrSample(d.x, d.z) + 4.4; tz = d.z;
     dist = 16;
   } else {
-    tx = player.pos.x; ty = 2.0; tz = player.pos.z;
+    tx = player.pos.x; ty = player.pos.y + 2.0; tz = player.pos.z;
   }
   const fps = state.view === 'fps' && !player.inCar && !player.onDino;
   if (fps) {
-    ty = 2.52 - 0.1;
+    ty += 0.42;
+    const camY = ty + 0.13;
     // FPS camera: look direction from yaw/pitch; camPitch here = look pitch inverted sign: we keep pitch>0 = looking down
     const lookY = -camPitch;
-    camera.position.set(tx, 2.55, tz);
+    camera.position.set(tx, camY, tz);
     const dx = -Math.sin(camYaw) * Math.cos(lookY), dz = -Math.cos(camYaw) * Math.cos(lookY), dy = Math.sin(lookY);
-    camera.lookAt(tx + dx * 30, 2.55 + dy * 30, tz + dz * 30);
+    camera.lookAt(tx + dx * 30, camY + dy * 30, tz + dz * 30);
     camPos = null;
   } else {
     const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
@@ -3340,17 +3444,21 @@ function updateCamera(dt) {
     // 相机避障：从角色向相机方向步进，遇到建筑就把镜头拉近
     let wantT = 1;
     for (let t = 1; t >= 0.22; t -= 0.085) {
-      const px = tx + ox * t, py = Math.max(1.8, ty + oy * t), pz = tz + oz * t;
+      const px = tx + ox * t, pz = tz + oz * t, py = Math.max(ty - 0.5, ty + oy * t, terrSample(px, pz) + 0.9);
       const bb = buildingAt(px, pz);
       if (!bb || py > effH(bb) + 1.5) { wantT = t; break; }
       if (t - 0.085 < 0.22) wantT = 0.22;
     }
     camClipT = wantT < 0.99 ? lerp(camClipT || 1, wantT, 0.6) : lerp(camClipT || 1, wantT, 0.12);
     const ct = camClipT;
-    const wantX = tx + ox * ct, wantY = Math.max(1.8, ty + oy * ct), wantZ = tz + oz * ct;
+    const wantX = tx + ox * ct, wantZ = tz + oz * ct;
+    const wantY = Math.max(ty - 0.5, ty + oy * ct, terrSample(wantX, wantZ) + 0.9);
     if (!camPos) { camPos = { x: wantX, y: wantY, z: wantZ }; camClipT = 1; }
     const k = Math.min(1, dt * (ct < 0.98 ? 18 : 10));
     camPos.x = lerp(camPos.x, wantX, k); camPos.y = lerp(camPos.y, wantY, k); camPos.z = lerp(camPos.z, wantZ, k);
+    // 相机不允许钻进山坡
+    const cgy = terrSample(camPos.x, camPos.z) + 0.8;
+    if (camPos.y < cgy) camPos.y = cgy;
     camera.position.set(camPos.x, camPos.y, camPos.z);
     camera.lookAt(tx, ty + 1.0, tz);
   }
@@ -3365,10 +3473,10 @@ function updateCamera(dt) {
   if (skyDome) skyDome.position.copy(camera.position);
   if (skyMat) skyMat.uniforms.uTime.value = clock.elapsed;
   if (sunLight) {
-    const px = player.pos.x, pz = player.pos.z;
+    const px = player.pos.x, pz = player.pos.z, pgy = terrSample(px, pz);
     const sd = skySunDir;
-    sunLight.position.set(px + sd[0] * 420, Math.max(140, sd[1] * 420), pz + sd[2] * 420);
-    sunLight.target.position.set(px, 0, pz);
+    sunLight.position.set(px + sd[0] * 420, pgy + Math.max(140, sd[1] * 420), pz + sd[2] * 420);
+    sunLight.target.position.set(px, pgy, pz);
     sunLight.target.updateMatrixWorld();
   }
 }
@@ -3787,10 +3895,11 @@ function updatePlayer(dt) {
       d.heading = Math.atan2(mvx, mvz);
       d.walkT += dt * sp * 0.55;
     }
-    d.model.position.set(d.x, Math.abs(Math.sin(d.walkT)) * 0.22, d.z);
+    const dgy = terrSample(d.x, d.z);
+    d.model.position.set(d.x, dgy + Math.abs(Math.sin(d.walkT)) * 0.22, d.z);
     d.model.rotation.y = d.heading;
     animateDino(d, moving, dt);
-    player.pos.set(d.x, 0, d.z);
+    player.pos.set(d.x, dgy, d.z);
     // fireball
     state.fireCd -= dt;
     if (keys.fire && state.fireCd <= 0) {
@@ -3813,13 +3922,15 @@ function updatePlayer(dt) {
     player.heading = Math.atan2(mvx, mvz);
     player.walkT += dt * speed * 1.15;
   }
-  // jump / gravity
+  // jump / gravity（贴地：跟随地形高度，走上坡自动抬升，走下坡自然落回）
+  const px0 = player.pos.x, pz0 = player.pos.z;
+  const gh0 = terrSample(px0, pz0);
   if (keys[' '] && player.grounded) { player.vy = 10.5; player.grounded = false; sfx('tick'); }
   if (!player.grounded) {
     player.vy -= 30 * dt;
     player.pos.y += player.vy * dt;
-    if (player.pos.y <= 0) { player.pos.y = 0; player.vy = 0; player.grounded = true; }
-  }
+    if (player.pos.y <= gh0) { player.pos.y = gh0; player.vy = 0; player.grounded = true; }
+  } else player.pos.y = gh0;
   player.model.position.copy(player.pos);
   player.model.rotation.y = player.heading;
   // animation
@@ -3885,9 +3996,9 @@ function getShotOrigin(dir) {
   }
   if (player.onDino) {
     const d = player.onDino;
-    return new THREE.Vector3(d.x + Math.sin(d.heading) * 5.2, 6.6, d.z + Math.cos(d.heading) * 5.2);
+    return new THREE.Vector3(d.x + Math.sin(d.heading) * 5.2, terrSample(d.x, d.z) + 6.6, d.z + Math.cos(d.heading) * 5.2);
   }
-  return new THREE.Vector3(player.pos.x, 1.9, player.pos.z).addScaledVector(dir, 1.1).add(new THREE.Vector3(0, 0, 0));
+  return new THREE.Vector3(player.pos.x, player.pos.y + 1.9, player.pos.z).addScaledVector(dir, 1.1).add(new THREE.Vector3(0, 0, 0));
 }
 
 function updateCar(dt) {
@@ -3957,8 +4068,11 @@ function updateCar(dt) {
   car.prevVF = car.speed;
   const wantPitch = clamp(accel * 0.004, -0.06, 0.06);
   car.pitch = lerp(car.pitch || 0, wantPitch, Math.min(1, dt * 5));
-  car.model.position.set(car.x, 0, car.z);
-  car.model.rotation.set(car.pitch, car.heading, car.roll);
+  const cy = terrSample(car.x, car.z);
+  // 纵向坡度自适应：上坡抬头、下坡低头
+  const slopePitch = -Math.atan2(terrSample(car.x + fx * 2.2, car.z + fz * 2.2) - terrSample(car.x - fx * 2.2, car.z - fz * 2.2), 4.4);
+  car.model.position.set(car.x, cy, car.z);
+  car.model.rotation.set((car.pitch || 0) + slopePitch, car.heading, car.roll);
   const ud = car.model.userData;
   const wheels = ud.wheels || [];
   for (const w of wheels) w.rotation.x += (car.speed / 0.44) * dt;
@@ -3972,10 +4086,10 @@ function updateCar(dt) {
     for (const sx of [-1, 1]) {
       const px = car.x - fx * type.len * 0.31 + rx * sx * (type.w / 2 - 0.15);
       const pz = car.z - fz * type.len * 0.31 + rz * sx * (type.w / 2 - 0.15);
-      spawnPuff('smoke', px, 0.45, pz, 2.2, 0.75, { vx: -fx * 1.5 + rand(-0.8, 0.8), vy: 1.1, vz: -fz * 1.5 + rand(-0.8, 0.8), color: 0xe6e6e8, op: 0.36, s1: 4.4, drag: 0.93 });
+      spawnPuff('smoke', px, terrSample(px, pz) + 0.45, pz, 2.2, 0.75, { vx: -fx * 1.5 + rand(-0.8, 0.8), vy: 1.1, vz: -fz * 1.5 + rand(-0.8, 0.8), color: 0xe6e6e8, op: 0.36, s1: 4.4, drag: 0.93 });
     }
   }
-  player.pos.set(car.x, 0, car.z);
+  player.pos.set(car.x, cy, car.z);
   player.heading = car.heading;
   // 驾驶中仍可开脉冲炮
   state.fireCd -= dt;
@@ -3992,7 +4106,7 @@ function updateCar(dt) {
 function updateDinos(dt) {
   for (const d of rideableDinos) {
     if (d.mounted) continue;
-    d.model.position.set(d.x, 0, d.z);
+    d.model.position.set(d.x, terrSample(d.x, d.z), d.z);
     d.model.rotation.y = d.heading;
     const ud = d.model.userData;
     if (ud.tailSegs) ud.tailSegs.forEach((seg, i) => { seg.position.x = Math.sin(clock.elapsed * 1.4 + i * 0.6) * 0.35; });
@@ -4132,8 +4246,9 @@ function loop(now) {
   else { updateFx(dt); }
   updateCamera(dt);
   if (state.debugTop && player) {
-    camera.position.set(player.pos.x + 150, 330, player.pos.z + 300);
-    camera.lookAt(player.pos.x, 0, player.pos.z - 80);
+    const tp = terrSample(player.pos.x, player.pos.z);
+    camera.position.set(player.pos.x + 150, tp + 330, player.pos.z + 300);
+    camera.lookAt(player.pos.x, tp, player.pos.z - 80);
   }
   updateAmbient(dt);
   if (player) player.model.visible = !player.inCar && !player.onDino && !(state.view === 'fps' && !player.inCar && !player.onDino) && state.mode !== 'start';
@@ -4278,8 +4393,17 @@ async function boot() {
   if (params.has('orbit')) {
     const [oid, dx, dy, dz, ty] = params.get('orbit').split(',');
     const lm = LM.find((l) => l.id === oid) || LM[0];
-    state.debugOrbit = { x: lm.x + (+dx || 0), y: +dy || 30, z: lm.z + (+dz || 80), tx: lm.x, ty: isFinite(+ty) && ty !== '' ? +ty : 10, tz: lm.z };
-    if (player) player.pos.set(lm.x, 0, lm.z + 200); // 让角色离开镜头
+    const lmGy = terrSample(lm.x, lm.z);
+    state.debugOrbit = { x: lm.x + (+dx || 0), y: lmGy + (+dy || 30), z: lm.z + (+dz || 80), tx: lm.x, ty: lmGy + (isFinite(+ty) && ty !== '' ? +ty : 10), tz: lm.z };
+    if (player) player.pos.set(lm.x, terrSample(lm.x, lm.z + 200), lm.z + 200); // 让角色离开镜头
+  }
+  if (params.has('cam')) {
+    // 自由机位调试：cam=x,y,z,tx,ty,tz
+    const a = params.get('cam').split(',').map(Number);
+    if (a.length >= 6 && a.every(isFinite)) {
+      state.debugOrbit = { x: a[0], y: a[1], z: a[2], tx: a[3], ty: a[4], tz: a[5] };
+      if (player) player.pos.set(a[3], terrSample(a[3], a[5] + 30), a[5] + 30);
+    }
   }
   if (params.has('clean') && hud) hud.style.display = 'none';
   if (params.has('at')) {
@@ -4291,14 +4415,16 @@ async function boot() {
   if (testMode) {
     setTimeout(() => {
       if (testMode === 'boom') {
-        explode(player.pos.x - Math.sin(camYaw) * 40, 3, player.pos.z - Math.cos(camYaw) * 40, 22, 1400);
-        setTimeout(() => explode(player.pos.x - Math.sin(camYaw) * 62 + 12, 3, player.pos.z - Math.cos(camYaw) * 58, 18, 900), 500);
+        const b1x = player.pos.x - Math.sin(camYaw) * 40, b1z = player.pos.z - Math.cos(camYaw) * 40;
+        const b2x = player.pos.x - Math.sin(camYaw) * 62 + 12, b2z = player.pos.z - Math.cos(camYaw) * 58;
+        explode(b1x, terrSample(b1x, b1z) + 3, b1z, 22, 1400);
+        setTimeout(() => explode(b2x, terrSample(b2x, b2z) + 3, b2z, 18, 900), 500);
         window.__zgTestOk = 'boom';
       } else if (testMode === 'wave') { toggleWave(); }
       else if (testMode === 'dino') { if (rideableDinos[0]) { teleportTo(rideableDinos[0].x, rideableDinos[0].z, true); mountDino(rideableDinos[0]); } }
       else if (testMode === 'car') {
         const c = cars[0];
-        if (c) { player.pos.set(c.x + 2, 0, c.z + 2); enterCar(c); keys['w'] = true; }
+        if (c) { player.pos.set(c.x + 2, terrSample(c.x + 2, c.z + 2), c.z + 2); enterCar(c); keys['w'] = true; }
       }
     }, 1400);
   }
