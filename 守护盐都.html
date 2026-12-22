@@ -292,7 +292,7 @@ body.freelook #world{cursor:none}
     </div>
     <div class="startFoot">
       地图数据 © OpenStreetMap contributors（ODbL 1.0）· 建筑高度与地标为游戏化演绎，非实地导航<br>
-      原创玩法致敬《守护软件园》· 单文件离线网页 · V3.3 河街版
+      原创玩法致敬《守护软件园》· 单文件离线网页 · V3.4 实景精修版
     </div>
   </div>
 </div>
@@ -5045,24 +5045,167 @@ function riverBankSegs(wx, wz, maxD, inset) {
   }
   return out;
 }
-// 川南民居（青瓦坡顶 + 木穿斗 + 亮窗 + 檐下红灯笼），face=±1 表示门窗朝 ±x（朝街）；ry 可整体旋转（沿河岸布放）
-function gongjingHouse(g, cx, cz, face, wallM, timberM, tileM, winM, lanternM, ry) {
-  const W = 7.6, H = 6.4, D = 10.4, y0 = 0.6;
+// =====================================================================
+//  V3.4 对照实景照片/街景的程序化材质（canvas texture，按需创建并缓存）
+//  来源参考：贡井老街-河街（二层穿斗木构铺面、青瓦大挑檐）、张家花园（红白彩带+螺旋纹柱+拱券外廊）、
+//  艾叶古镇（临河吊脚楼 + 大石滩石阶码头 + 条石堡坎）
+// =====================================================================
+const _lmTexCache = {};
+const LM_TEX_DRAW = {
+  plank(x, w, h) { // 铺板门 / 木板壁（竖板 + 横档）
+    x.fillStyle = '#4b3626'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 8; i++) { const px = i * w / 8; x.fillStyle = i % 2 ? '#5c4331' : '#523a29'; x.fillRect(px + 1, 0, w / 8 - 2, h); x.fillStyle = 'rgba(18,10,5,.6)'; x.fillRect(px, 0, 1.6, h); }
+    x.fillStyle = 'rgba(28,18,10,.55)'; for (let i = 1; i < 4; i++) x.fillRect(0, i * h / 4 - 2, w, 4);
+  },
+  lattice(x, w, h) { // 木格窗（深色木框 + 暖色窗纸 + 格栅）
+    x.fillStyle = '#2c1d12'; x.fillRect(0, 0, w, h);
+    x.fillStyle = '#c59a5f'; x.fillRect(7, 7, w - 14, h - 14);
+    x.fillStyle = 'rgba(255,236,196,.45)'; x.fillRect(10, 10, w - 20, 12);
+    x.fillStyle = '#3a2717';
+    for (let i = 1; i < 3; i++) x.fillRect(7 + i * (w - 14) / 3 - 2, 7, 4, h - 14);
+    for (let j = 1; j < 4; j++) x.fillRect(7, 7 + j * (h - 14) / 4 - 2, w - 14, 4);
+  },
+  woodwall(x, w, h) { // 横板木壁（吊脚楼 / 二层楼身）
+    x.fillStyle = '#5b4330'; x.fillRect(0, 0, w, h);
+    for (let j = 0; j < 6; j++) { x.fillStyle = 'rgba(22,13,7,.55)'; x.fillRect(0, j * h / 6, w, 3); x.fillStyle = 'rgba(255,215,160,.10)'; x.fillRect(0, j * h / 6 + 3, w, 7); }
+  },
+  woodrail(x, w, h) { // 木栏杆（吊脚楼挑廊：深色扶手 + 密排木棂）
+    x.fillStyle = '#3a2a1c'; x.fillRect(0, 0, w, h);
+    x.fillStyle = '#7a5a3a';
+    for (let i = 0; i < 8; i++) x.fillRect(i * w / 8 + 3, 6, w / 8 - 6, h - 12);
+    x.fillStyle = '#4a3524'; x.fillRect(0, 0, w, 8); x.fillRect(0, h - 8, w, 8);
+  },
+  tripe(x, w, h) { // 红白螺旋纹柱（张家花园券廊柱）
+    x.fillStyle = '#f2ede1'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#b2332a'; x.lineWidth = w / 7;
+    for (let i = -h - w; i < w + h; i += w / 3.5) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + h, h); x.stroke(); }
+  },
+  rail(x, w, h) { // 绿色陶瓷花格栏杆（张家花园）
+    x.fillStyle = '#1d4635'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#66cba0'; x.lineWidth = 6;
+    for (let i = 0; i <= 4; i++) { x.beginPath(); x.moveTo(i * w / 4, 0); x.lineTo(i * w / 4, h); x.stroke(); }
+    x.beginPath(); x.moveTo(0, h / 2); x.lineTo(w, h / 2); x.stroke();
+    for (let i = 0; i < 4; i++) { x.beginPath(); x.arc(i * w / 4 + w / 8, h / 2, w / 11, 0, 6.3); x.stroke(); }
+  },
+  chev(x, w, h) { // 红白锯齿彩带（张家花园檐口/腰线灰塑）
+    x.fillStyle = '#f2ede1'; x.fillRect(0, 0, w, h);
+    x.fillStyle = '#b2332a';
+    for (let i = 0; i < w / 16; i++) { x.beginPath(); x.moveTo(i * 16, h); x.lineTo(i * 16 + 8, 0); x.lineTo(i * 16 + 16, h); x.closePath(); x.fill(); }
+  },
+  stone(x, w, h) { // 条石砌墙 / 堡坎 / 石阶
+    x.fillStyle = '#8e897e'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 60; i++) { const px = (i * 53) % w, py = (i * 31) % h; x.fillStyle = i % 2 ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.10)'; x.fillRect(px, py, 10, 4); }
+    x.strokeStyle = 'rgba(36,34,28,.6)'; x.lineWidth = 3;
+    for (let j = 0; j <= 4; j++) {
+      const y = j * h / 4; x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke();
+      for (let i = 0; i < 4; i++) { const px = ((i + (j % 2) * 0.5) * w / 4) % w; x.beginPath(); x.moveTo(px, y); x.lineTo(px, y + h / 4); x.stroke(); }
+    }
+  },
+};
+function lmTexMat(key, repX, repY) {
+  const k = key + '|' + (repX || 1) + 'x' + (repY || 1);
+  if (_lmTexCache[k]) return _lmTexCache[k];
+  const c = makeCanvas(128, 128), x = c.getContext('2d');
+  LM_TEX_DRAW[key](x, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repX || 1, repY || 1);
+  const m = new THREE.MeshLambertMaterial({ map: t });
+  _lmTexCache[k] = m; return m;
+}
+const PLANK_M = () => lmTexMat('plank', 1, 1);
+const LATTICE_M = () => lmTexMat('lattice', 1, 1);
+const WOODWALL_M = () => lmTexMat('woodwall', 2, 1);
+const STONE_TEX_M = () => lmTexMat('stone', 1, 1);
+// 川南穿斗铺面民居（V3.4 对照老街/河街实景照片重做）：
+// 二层木构：前檐木柱 + 一层铺板门 + 二层木格窗 + 大挑檐（挑枋）+ 小青瓦双坡顶 + 屋脊 + 檐下红灯笼
+// face=±1 门窗朝 ±x；ry 整体旋转；y0 底座高度（广场上 0.6，平地上 0）
+function gongjingHouse(g, cx, cz, face, wallM, timberM, tileM, winM, lanternM, ry, y0) {
+  if (y0 === undefined) y0 = 0.6;
+  const W = 7.6, H = 7.0, D = 10.4;
   const h = new THREE.Group();
-  h.add(box(W, H, D, wallM, 0, y0 + H / 2, 0));
-  for (const yy of [y0 + 3.3, y0 + H + 0.05]) h.add(box(W + 0.25, 0.3, D + 0.25, timberM, 0, yy, 0));
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) h.add(box(0.34, H, 0.34, timberM, sx * (W / 2 - 0.1), y0 + H / 2, sz * (D / 2 - 0.1)));
-  const fx = -face * (W / 2 + 0.07);
-  for (const yy of [y0 + 1.8, y0 + 4.7]) for (const sz of [-2.7, 2.7]) h.add(box(0.14, 1.25, 1.9, winM, fx, yy, sz));
-  // 坡屋顶（屋脊沿 z 向）
-  const roofY = y0 + H + 1.15;
-  for (const sx of [-1, 1]) { const sl = box(4.7, 0.34, D + 1.0, tileM, sx * 1.95, roofY, 0); sl.rotation.z = -sx * 0.58; h.add(sl); }
-  h.add(box(0.6, 0.4, D + 1.05, tileM, 0, roofY + 1.32, 0));
-  // 檐下红灯笼
-  const lx = -face * (W / 2 + 0.95);
-  for (const sz of [-3.4, 3.4]) {
-    h.add(cyl(0.03, 0.03, 0.5, 4, timberM, lx, y0 + H - 0.35, sz));
-    const lan = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), lanternM); lan.position.set(lx, y0 + H - 0.9, sz); h.add(lan);
+  const plankM = PLANK_M(), latticeM = LATTICE_M();
+  // 墙体（米黄抹灰/竹编夹泥墙）+ 石砌墙脚
+  h.add(box(W - 0.4, H, D - 0.1, wallM, 0, y0 + H / 2, 0));
+  h.add(box(W + 0.1, 0.6, D + 0.1, STONE_TEX_M(), 0, y0 + 0.3, 0));
+  // 前立面木构架：立柱 4 根 + 楼层枋 + 檐枋 + 后墙木柱
+  const fxx = -face * (W / 2 + 0.02);
+  for (const sz of [-D / 2 + 0.3, -1.8, 1.8, D / 2 - 0.3]) h.add(box(0.36, H, 0.36, timberM, fxx, y0 + H / 2, sz));
+  for (const sz of [-D / 2 + 0.3, D / 2 - 0.3]) h.add(box(0.34, H, 0.34, timberM, -fxx, y0 + H / 2, sz));
+  h.add(box(W + 0.3, 0.36, D + 0.2, timberM, 0, y0 + 3.25, 0));      // 楼层枋
+  h.add(box(W + 0.3, 0.3, D + 0.2, timberM, 0, y0 + H - 0.14, 0));   // 檐枋
+  // 一层铺板门（3 开间）+ 门楣
+  for (const sz of [-3.4, 0, 3.4]) {
+    h.add(box(0.16, 2.55, 2.7, plankM, fxx - face * 0.06, y0 + 0.6 + 1.28, sz));
+    h.add(box(0.2, 0.22, 2.9, timberM, fxx - face * 0.06, y0 + 3.28, sz)); // 门楣
+  }
+  // 二层木格窗（3 樘）
+  for (const sz of [-3.4, 0, 3.4]) {
+    h.add(box(0.16, 1.7, 2.1, latticeM, fxx - face * 0.05, y0 + 4.75, sz));
+    h.add(box(0.22, 0.16, 2.5, timberM, fxx - face * 0.05, y0 + 3.82, sz)); // 窗台
+  }
+  // 大挑檐双坡顶：前坡长（出挑到街上 1.5 m+），后坡短；屋脊小青瓦
+  const rh = 1.75, runF = 5.4, runB = 4.4;
+  const sF = -face;  // 前坡朝向街
+  const lenF = Math.hypot(runF, rh), lenB = Math.hypot(runB, rh);
+  const slF = box(lenF, 0.32, D + 1.5, tileM, sF * runF / 2, y0 + H + rh / 2, 0); slF.rotation.z = -sF * Math.atan2(rh, runF); h.add(slF);
+  const slB = box(lenB, 0.32, D + 1.3, tileM, -sF * runB / 2, y0 + H + rh / 2, 0); slB.rotation.z = -(-sF) * Math.atan2(rh, runB); h.add(slB);
+  h.add(box(0.62, 0.44, D + 1.56, lambert(0x3a3f43), 0, y0 + H + rh + 0.1, 0));   // 屋脊
+  // 挑枋（檐下斜挑木）+ 檐口封檐板
+  for (const sz of [-3.6, 0, 3.6]) {
+    const br = box(1.9, 0.2, 0.2, timberM, fxx + sF * 0.85, y0 + H - 0.5, sz); h.add(br);
+    const br2 = box(1.6, 0.18, 0.18, timberM, fxx + sF * 0.72, y0 + H - 1.0, sz + 0.9); br2.rotation.z = sF * 0.55; h.add(br2);
+  }
+  h.add(box(0.16, 0.26, D + 1.5, timberM, fxx + sF * 1.62, y0 + H - 0.1, 0)); // 封檐板
+  // 檐下红灯笼（3 盏）
+  const lx = fxx + sF * 1.05;
+  for (const sz of [-3.4, 0, 3.4]) {
+    h.add(cyl(0.03, 0.03, 0.5, 4, timberM, lx, y0 + H - 0.45, sz));
+    const lan = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), lanternM); lan.position.set(lx, y0 + H - 1.0, sz); h.add(lan);
+  }
+  if (ry) h.rotation.y = ry;
+  h.position.set(cx, 0, cz);
+  g.add(h);
+}
+// 临河吊脚楼（V3.4 新增，对照贡井河街 / 艾叶古镇照片）：局部 +x 朝河
+// 底层架空木柱 + 二层木板壁屋身 + 临河挑廊/花格栏杆/木格窗 + 悬山青瓦顶 + 红灯笼
+function diaojiaolou(g, cx, cz, ry, opts) {
+  const o = opts || {};
+  const wallM = o.wallM || lambert(0xdcd6c8), timberM = o.timberM || lambert(0x5d4632), tileM = o.tileM || lambert(0x474c50);
+  const lanternM = o.lanternM || lambert(0xd8352a, 0xff3a20, 1.25);
+  const yb = o.yb !== undefined ? o.yb : 0;     // 地面/岸顶基准高度
+  const W = 7.2, D = 9.2, floorY = yb + 1.55;   // 屋身楼板标高（架空 1.55 m）
+  const h = new THREE.Group();
+  const woodM = WOODWALL_M(), latticeM = LATTICE_M(), railM = lmTexMat('woodrail', 2, 1);
+  // 底部架空木柱（前排落入河滩/岸脚，后排落在岸上）+ 横枋 + 斜撑
+  for (const sz of [-D / 2 + 0.5, -1.55, 1.55, D / 2 - 0.5]) {
+    h.add(box(0.3, 1.75, 0.3, timberM, W / 2 - 0.35, yb + 0.85, sz));     // 前柱
+    h.add(box(0.3, 1.75, 0.3, timberM, -W / 2 + 0.35, yb + 0.85, sz));    // 后柱
+    h.add(box(0.22, 0.22, W - 0.5, timberM, 0, floorY - 0.35, sz));       // 横枋
+    const br = box(0.2, 0.2, 1.9, timberM, W / 2 - 0.3, floorY - 0.85, sz); br.rotation.x = 0.72; h.add(br); // 斜撑
+  }
+  // 楼板 + 临河挑廊
+  h.add(box(W + 2.0, 0.26, D + 0.4, timberM, 0.55, floorY, 0));
+  // 屋身木板壁（3.55 m 高）
+  h.add(box(W, 3.55, D, woodM, 0, floorY + 1.9, 0));
+  // 前立面：木格窗 3 樘 + 门
+  for (const sz of [-3.0, 0, 3.0]) {
+    h.add(box(0.16, 1.55, 2.2, latticeM, W / 2 + 0.03, floorY + 2.35, sz));
+  }
+  // 挑廊立柱 + 绿色花格栏杆 + 扶手
+  const pxEdge = W / 2 + 1.5;
+  for (const sz of [-D / 2, -1.55, 1.55, D / 2]) h.add(box(0.26, 3.6, 0.26, timberM, pxEdge, floorY + 1.85, sz));
+  h.add(box(0.12, 0.9, D + 0.2, railM, pxEdge, floorY + 0.62, 0));
+  h.add(box(0.16, 0.14, D + 0.3, timberM, pxEdge, floorY + 1.12, 0));
+  for (const sz of [-D / 2, D / 2]) { h.add(box(1.6, 0.12, 0.9, railM, W / 2 + 0.75, floorY + 0.62, sz)); h.add(box(1.7, 0.14, 0.16, timberM, W / 2 + 0.75, floorY + 1.12, sz)); }
+  // 悬山青瓦顶（屋脊沿 z 向，前檐出挑覆盖挑廊）
+  const rh = 1.65, runF = 5.4, runB = 4.6;
+  const lenF = Math.hypot(runF, rh), lenB = Math.hypot(runB, rh);
+  const slF = box(lenF, 0.3, D + 1.5, tileM, runF / 2 - 0.25, floorY + 3.7 + rh / 2, 0); slF.rotation.z = -Math.atan2(rh, runF); h.add(slF);
+  const slB = box(lenB, 0.3, D + 1.3, tileM, -runB / 2 + 0.25, floorY + 3.7 + rh / 2, 0); slB.rotation.z = Math.atan2(rh, runB); h.add(slB);
+  h.add(box(0.6, 0.42, D + 1.56, lambert(0x3a3f43), 0, floorY + 3.7 + rh + 0.08, 0));
+  // 挑廊檐下灯笼 2 盏
+  for (const sz of [-2.8, 2.8]) {
+    const lan = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), lanternM); lan.position.set(pxEdge - 0.5, floorY + 2.5, sz); h.add(lan);
   }
   if (ry) h.rotation.y = ry;
   h.position.set(cx, 0, cz);
@@ -5130,8 +5273,14 @@ function buildLandmarkGongjing(lm) {
         if (px * px + pz * pz < 95 * 95) continue;                 // 不压广场
         if (pz < -45 || pz > 205 || px < 120 || px > 330) continue; // 只布置河街段
         if (nearestBank && Math.hypot(px - nearestBank.x, pz - nearestBank.z) < 9.5) continue; // 码头口留空
-        gongjingHouse(g, px + s.nx * 5.8, pz + s.nz * 5.8, -1, wallM, timber, tile, winM, lanternM, ryH);
+        diaojiaolou(g, px + s.nx * 5.8, pz + s.nz * 5.8, ryH, { wallM, timberM: timber, tileM: tile, lanternM, yb: 0 });
         hc++;
+      }
+      // 河街石板路：吊脚楼后街（距岸线 15.8 m，宽 6.2 m 的青石板街）
+      if (mz > -45 && mz < 215 && mx > 118 && mx < 335) {
+        const pd = box(6.2, 0.26, s.L + 1.4, lmTexMat('stone', 2, 1), mx + s.nx * 15.8, 0.13, mz + s.nz * 15.8);
+        pd.rotation.y = ang; g.add(pd);
+        for (const s2 of [-1, 1]) { const kb = box(0.5, 0.36, s.L + 1.4, stoneD, mx + s.nx * (15.8 + s2 * 3.35), 0.18, mz + s.nz * (15.8 + s2 * 3.35)); kb.rotation.y = ang; g.add(kb); }
       }
     }
     if (nearestBank) {
@@ -5193,29 +5342,96 @@ function buildLandmarkZhangGarden(lm) {
   g.add(box(6.4, 3.2, 0.3, dark, 0, y0 + 1.6, 37.25));
   const gateSign = signPlane('张家花园', null, 7.2, 1.9, 'rgba(28,22,14,.94)', '#ffd27a');
   gateSign.position.set(0, y0 + 4.5, 37.3); g.add(gateSign);
-  // ----- 主楼：二层公馆（台基 + 拱券外廊 + 四坡顶 + 穹顶小亭）-----
-  g.add(box(44, 1.1, 23, stone, 0, y0 + 0.55, -10));
-  g.add(box(32, 11.4, 15, brick, 0, y0 + 1.1 + 5.7, -10));
-  for (let i = 0; i <= 6; i++) g.add(box(0.8, 5.6, 0.8, white, -13.5 + i * 4.5, y0 + 1.1 + 2.8, 0.4));
-  for (let i = 0; i < 6; i++) {
-    const arch = new THREE.Mesh(new THREE.CylinderGeometry(2.25, 2.25, 0.8, 12, 1, false, 0, Math.PI), white);
-    arch.rotation.set(Math.PI / 2, 0, Math.PI / 2); arch.position.set(-11.25 + i * 4.5, y0 + 1.1 + 5.6, 0.4); g.add(arch);
+  // ----- V3.4 主楼：对照实景照片重做的二层券廊洋楼 -----
+  // 实景特征：米白墙身 + 双层拱券外廊；一层白色方墩拱券、二层红白螺旋纹圆柱；
+  // 绿色陶瓷花格栏杆；楼层腰线与檐口为红白锯齿彩带灰塑；红框拱窗；灰瓦四坡顶 + 老虎窗；正面大石阶
+  const plinth = lambert(0xb9b3a6), redF = lambert(0xa5342a), greenCap = lambert(0x2f6b4e), cream = lambert(0xe9e2d2);
+  const tripeM = lmTexMat('tripe', 1, 2), railM = lmTexMat('rail', 1, 1), chevM = lmTexMat('chev', 10, 1), chevS = lmTexMat('chev', 3, 1);
+  const yb = y0 + 1.1;                         // 台基顶（外廊地面）
+  const zCol = 2.8;                            // 券廊立柱所在 z
+  const nBay = 7, bayW = 4.2, halfW = nBay * bayW / 2;   // 29.4 m 面宽
+  // 台基 + 正面大石阶（5 级，下到地面）
+  g.add(box(46, 1.1, 27, stone, 0, y0 + 0.55, -8));
+  for (let k = 0; k < 5; k++) g.add(box(17, 0.24, 1.15, plinth, 0, y0 + 1.1 - 0.22 * (k + 1) - 0.12, 5.5 + 0.55 + k * 1.05));
+  for (const sx of [-1, 1]) g.add(box(0.7, 0.75, 5.6, plinth, sx * 8.85, y0 + 0.75, 8.0));
+  // 主体墙身（米白抹灰）
+  g.add(box(30.8, 10.2, 14, cream, 0, yb + 5.1, -7.5));
+  // 楼层腰线 & 檐口：红白锯齿彩带（灰塑）+ 白色线脚
+  g.add(box(31.9, 0.5, 15.2, chevM, 0, yb + 5.2, -7.2));
+  g.add(box(32.1, 0.26, 15.4, cream, 0, yb + 5.62, -7.2));
+  g.add(box(31.9, 0.45, 15.2, chevM, 0, yb + 9.92, -7.2));
+  g.add(box(32.4, 0.34, 15.7, cream, 0, yb + 10.22, -7.2));
+  // 一层券廊：白色方墩 + 红漆柱脚 + 绿柱头 + 半圆拱券
+  for (let i = 0; i <= nBay; i++) {
+    const x = -halfW + i * bayW;
+    g.add(box(1.08, 0.55, 1.08, redF, x, yb + 0.27, zCol));           // 红漆柱脚
+    g.add(box(0.92, 2.75, 0.92, plinth, x, yb + 0.55 + 1.38, zCol));  // 白色方墩
+    g.add(box(1.02, 0.32, 1.02, greenCap, x, yb + 3.35, zCol));       // 绿色柱头
+    g.add(box(1.1, 0.3, 1.7, cream, x, yb + 5.45, zCol));             // 托梁
   }
-  g.add(box(33, 0.5, 3.6, white, 0, y0 + 1.1 + 6.45, 1.2));          // 外廊檐板 / 二层阳台
-  g.add(box(33, 0.55, 0.35, white, 0, y0 + 1.1 + 7.15, 2.85));        // 阳台栏杆
-  for (let i = 0; i < 6; i++) g.add(box(2.0, 1.6, 0.2, glass, -11.25 + i * 4.5, y0 + 1.1 + 8.6, -2.4));
-  for (let i = 0; i < 5; i++) g.add(box(1.4, 2.2, 0.2, dark, -10 + i * 5, y0 + 1.1 + 2.0, -2.4));
+  for (let i = 0; i < nBay; i++) {
+    const ax = -halfW + bayW * (i + 0.5);
+    const arch = new THREE.Mesh(new THREE.CylinderGeometry(1.62, 1.62, 0.7, 12, 1, false, 0, Math.PI), cream);
+    arch.rotation.order = 'ZYX'; arch.rotation.set(Math.PI / 2, 0, Math.PI / 2); arch.position.set(ax, yb + 3.45, zCol); g.add(arch);
+    g.add(box(0.4, 0.56, 0.78, redF, ax, yb + 4.86, zCol));           // 拱顶红色拱心石
+  }
+  // 二层券廊：红白螺旋纹圆柱 + 拱券 + 绿色陶瓷花格栏杆
+  for (let i = 0; i <= nBay; i++) {
+    const x = -halfW + i * bayW;
+    g.add(box(0.78, 0.28, 0.78, plinth, x, yb + 5.6, zCol));
+    g.add(cyl(0.4, 0.44, 2.4, 12, tripeM, x, yb + 5.74 + 1.2, zCol));
+    g.add(box(0.82, 0.3, 0.82, greenCap, x, yb + 8.24, zCol));        // 柱头
+    g.add(box(0.95, 0.3, 1.5, cream, x, yb + 9.95, zCol));            // 檐下托梁
+  }
+  for (let i = 0; i < nBay; i++) {
+    const ax = -halfW + bayW * (i + 0.5);
+    const arch = new THREE.Mesh(new THREE.CylinderGeometry(1.62, 1.62, 0.66, 12, 1, false, 0, Math.PI), cream);
+    arch.rotation.order = 'ZYX'; arch.rotation.set(Math.PI / 2, 0, Math.PI / 2); arch.position.set(ax, yb + 8.4, zCol); g.add(arch);
+    g.add(box(0.4, 0.56, 0.74, redF, ax, yb + 9.78, zCol));            // 拱顶红色拱心石
+    // 绿色花格栏杆 + 白色扶手
+    g.add(box(bayW - 0.88, 0.86, 0.14, railM, ax, yb + 5.78, zCol));
+    g.add(box(bayW - 0.8, 0.14, 0.22, cream, ax, yb + 6.28, zCol));
+  }
+  // 外廊顶板 / 二层楼板 / 外廊地面
+  g.add(box(31.2, 0.3, 4.4, plinth, 0, yb + 0.15, 1.0));
+  g.add(box(31.2, 0.36, 4.4, plinth, 0, yb + 5.36, 1.0));
+  // 廊后墙面的门窗（红框拱窗 / 红框门）
+  for (let i = 0; i < nBay; i++) {
+    const bx = -halfW + bayW * (i + 0.5);
+    // 一层：红框门/窗
+    g.add(box(2.0, 3.1, 0.16, redF, bx, yb + 1.85, -0.42));
+    g.add(box(1.6, 2.7, 0.18, dark, bx, yb + 1.75, -0.41));
+    // 二层：红框拱窗
+    g.add(box(1.8, 2.2, 0.16, redF, bx, yb + 7.0, -0.42));
+    g.add(box(1.4, 1.85, 0.18, glass, bx, yb + 6.92, -0.41));
+    const wa = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.16, 10, 1, false, 0, Math.PI), redF);
+    wa.rotation.order = 'ZYX'; wa.rotation.set(Math.PI / 2, 0, Math.PI / 2); wa.position.set(bx, yb + 8.1, -0.42); g.add(wa);
+    const wa2 = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.18, 10, 1, false, 0, Math.PI), glass);
+    wa2.rotation.order = 'ZYX'; wa2.rotation.set(Math.PI / 2, 0, Math.PI / 2); wa2.position.set(bx, yb + 8.1, -0.41); g.add(wa2);
+  }
+  // 灰瓦四坡顶 + 檐口 + 老虎窗 ×2
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(24.8, 5.2, 4), tile);
+  roof.rotation.y = Math.PI / 4; roof.scale.z = 0.56; roof.position.set(0, yb + 10.3 + 2.6, -5.4); g.add(roof);
+  for (const dx of [-7.6, 7.6]) {
+    g.add(box(2.6, 1.9, 2.2, cream, dx, yb + 12.1, -1.3));
+    g.add(box(1.5, 1.15, 0.2, glass, dx, yb + 12.25, -0.22));
+    g.add(box(2.9, 0.34, 2.3, chevS, dx, yb + 13.16, -1.3));
+    const dr = new THREE.Mesh(new THREE.ConeGeometry(2.05, 1.15, 4), tile); dr.rotation.y = Math.PI / 4; dr.scale.z = 0.72; dr.position.set(dx, yb + 13.9, -1.3); g.add(dr);
+  }
+  // 两侧翼楼（灰砖 + 红白彩带腰线 + 红框拱窗）
   for (const s of [-1, 1]) {
-    g.add(box(9, 8.6, 12.5, brickD, s * 20.5, y0 + 1.1 + 4.3, -10));
-    const r = new THREE.Mesh(new THREE.ConeGeometry(8.8, 3.0, 4), tile); r.rotation.y = Math.PI / 4; r.scale.z = 0.84; r.position.set(s * 20.5, y0 + 1.1 + 8.6 + 1.5, -10); g.add(r);
-    g.add(box(4.6, 1.6, 0.2, glass, s * 20.5, y0 + 1.1 + 5.4, -3.7));
+    const wx = s * 20.6, wz = -7.5;
+    g.add(box(8.6, 8.8, 13.2, brickD, wx, yb + 4.4, wz));
+    g.add(box(8.8, 0.45, 13.4, chevS, wx, yb + 5.15, wz));
+    g.add(box(8.9, 0.3, 13.5, cream, wx, yb + 8.85, wz));
+    const wr = new THREE.Mesh(new THREE.ConeGeometry(9.2, 3.0, 4), tile); wr.rotation.y = Math.PI / 4; wr.scale.z = 0.78; wr.position.set(wx, yb + 8.8 + 1.5, wz); g.add(wr);
+    for (const wx2 of [-2.4, 0, 2.4]) {
+      g.add(box(1.5, 2.2, 0.2, redF, wx + wx2, yb + 6.9, wz + 6.6));
+      g.add(box(1.15, 1.85, 0.22, glass, wx + wx2, yb + 6.85, wz + 6.62));
+    }
+    g.add(box(1.6, 2.5, 0.2, redF, wx, yb + 2.05, wz + 6.6));
+    g.add(box(1.2, 2.2, 0.22, glass, wx, yb + 1.95, wz + 6.62));
   }
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(23.2, 4.8, 4), tile);
-  roof.rotation.y = Math.PI / 4; roof.scale.z = 0.5; roof.position.set(0, y0 + 1.1 + 11.4 + 2.4, -10); g.add(roof);
-  g.add(cyl(2.4, 2.6, 2.6, 12, white, 0, y0 + 1.1 + 11.4 + 5.8, -10));
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(2.5, 14, 10, 0, TAU, 0, Math.PI / 2), lambert(0x8a8f83));
-  dome.position.set(0, y0 + 1.1 + 11.4 + 7.1, -10); g.add(dome);
-  g.add(cyl(0.1, 0.14, 2.6, 6, dark, 0, y0 + 1.1 + 11.4 + 10.9, -10));
   // ----- 园林：池塘 + 亭 + 假山 + 树 + 甬道 -----
   g.add(box(24, 0.26, 15, water, 26, y0 + 0.16, 16));
   for (const [bx, bz, bw, bd] of [[26, 8.2, 25, 0.7], [26, 23.8, 25, 0.7], [13.8, 16, 0.7, 15.6], [38.2, 16, 0.7, 15.6]]) g.add(box(bw, 0.5, bd, stone, bx, y0 + 0.25, bz));
@@ -5225,7 +5441,7 @@ function buildLandmarkZhangGarden(lm) {
   const pr = new THREE.Mesh(new THREE.ConeGeometry(5.4, 2.6, 4), tile); pr.rotation.y = Math.PI / 4; pr.position.set(px, y0 + 6.2, pz); g.add(pr);
   g.add(cyl(0.12, 0.2, 1.6, 6, dark, px, y0 + 8.3, pz));
   for (const [rx, rz, rr] of [[-12, 22, 2.6], [-15.5, 24, 1.9], [-9, 24.5, 1.6]]) { const rock = new THREE.Mesh(new THREE.SphereGeometry(rr, 8, 6), lambert(0x8c8a84)); rock.position.set(rx, y0 + rr * 0.7, rz); rock.scale.y = 0.8; g.add(rock); }
-  for (const [tx, tz, th] of [[12, 28, 5.5], [-36, 27, 6], [-42, -22, 5], [42, -24, 5.5], [6, 10, 4.6]]) {
+  for (const [tx, tz, th] of [[12, 28, 5.5], [-36, 27, 6], [-42, -22, 5], [42, -24, 5.5], [13.5, 13, 5.4], [-14.5, 17, 6.4], [30, 30, 5.2], [-26, 30, 5.6]]) {
     g.add(cyl(0.28, 0.38, th, 6, lambert(0x5a4330), tx, y0 + th / 2, tz));
     const cn = new THREE.Mesh(new THREE.SphereGeometry(th * 0.42, 10, 8), green); cn.position.set(tx, y0 + th + th * 0.2, tz); g.add(cn);
   }
@@ -5296,14 +5512,14 @@ function buildLandmarkAiye(lm) {
       const t0 = k / SEGS, t1 = (k + 1) / SEGS, tm = (t0 + t1) / 2, sl = plen / SEGS;
       const mx = p0[0] + pdx * tm, mz = p0[1] + pdz * tm;
       const gy = terrSample(lm.x + mx, lm.z + mz) - terrSample(lm.x, lm.z);
-      const slab = box(5.2, 0.24, sl + 0.25, stoneL, mx, gy + 0.12, mz); slab.rotation.y = pAng; g.add(slab);
-      for (const s of [-1, 1]) { const cb = box(0.42, 0.34, sl + 0.25, stoneD2, mx + ppu * s * 2.75, gy + 0.17, mz + ppv * s * 2.75); cb.rotation.y = pAng; g.add(cb); }
+      const slab = box(9.8, 0.24, sl + 0.25, stoneL, mx, gy + 0.12, mz); slab.rotation.y = pAng; g.add(slab);
+      for (const s of [-1, 1]) { const cb = box(0.42, 0.34, sl + 0.25, stoneD2, mx + ppu * s * 4.95, gy + 0.17, mz + ppv * s * 4.95); cb.rotation.y = pAng; g.add(cb); }
     }
     // 沿路石灯柱（每 40 m 一对，顶灯夜间发光）
     for (let d = 22; d < plen - 10; d += 40) {
       const t = d / plen, bx = p0[0] + pdx * t, bz = p0[1] + pdz * t;
       for (const s of [-1, 1]) {
-        const lx = bx + ppu * s * 3.6, lz = bz + ppv * s * 3.6;
+        const lx = bx + ppu * s * 4.1, lz = bz + ppv * s * 4.1;
         const gy = terrSample(lm.x + lx, lm.z + lz) - terrSample(lm.x, lm.z);
         g.add(cyl(0.16, 0.24, 2.5, 6, stoneD, lx, gy + 1.25, lz));
         const cap = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), lanternM); cap.position.set(lx, gy + 2.85, lz); g.add(cap);
@@ -5320,11 +5536,56 @@ function buildLandmarkAiye(lm) {
       const gs = signPlane('艾叶滩古桥', null, 5.2, 1.5, 'rgba(30,22,14,.95)', '#ffcf6a'); gs.position.set(0, 4.6, 0.56); gate.add(gs);
       gate.position.set(gx, 0.2, gz); gate.rotation.y = pAng; g.add(gate);
     }
-    // 步道两侧川南民居（古镇向桥头延伸的街巷）
-    gongjingHouse(g, 10.2, 152, 1, wallM, timber, tile, winM, lanternM);
-    gongjingHouse(g, -10.2, 122, -1, wallM, timber, tile, winM, lanternM);
-    gongjingHouse(g, 10.2, 92, 1, wallM, timber, tile, winM, lanternM);
-    gongjingHouse(g, -10.2, 60, -1, wallM, timber, tile, winM, lanternM);
+    // 步道两侧川南穿斗铺面民居（古镇 → 桥头街巷，两侧各 5 栋连续排布）
+    for (let i = 0; i < 5; i++) {
+      gongjingHouse(g, 8.6, 46 + i * 30, 1, wallM, timber, tile, winM, lanternM, 0, 0);
+      gongjingHouse(g, -8.6, 60 + i * 30, -1, wallM, timber, tile, winM, lanternM, 0, 0);
+    }
+    // ---- V3.4 艾叶滩临河段（对照实景照片）：条石堡坎 + 临河吊脚楼群 + 大石滩石阶码头 ----
+    const banks = riverBankSegs(lm.x, lm.z, 640, 2.2);
+    for (const s of banks) {
+      const ang = Math.atan2(s.bx - s.ax, s.bz - s.az);
+      const mx = (s.ax + s.bx) / 2, mz = (s.az + s.bz) / 2;
+      if (mz < 40 || mz > 430 || Math.abs(mx) > 300) continue;       // 只做艾叶滩河段
+      // 条石堡坎（顶 1.32）+ 压顶条石
+      const wall = box(3.4, 2.8, s.L + 2.4, lambert(0x8f897d), mx, -0.2, mz); wall.rotation.y = ang; g.add(wall);
+      const cap = box(4.1, 0.34, s.L + 2.4, stoneD, mx, 1.32, mz); cap.rotation.y = ang; g.add(cap);
+      // 临河吊脚楼群（距岸线镇侧 5.6 m 一排，+x 朝河；避让古镇广场与古桥桥头）
+      const ryH = Math.atan2(s.nz, -s.nx);
+      for (let d = 6; d < s.L - 4; d += 13.4) {
+        const px = s.ax + s.tx * d, pz = s.az + s.tz * d;
+        if (Math.hypot(px, pz) < 64) continue;
+        if (Math.hypot(px - rlx, pz - rlz) < 32) continue;
+        diaojiaolou(g, px + s.nx * 5.6, pz + s.nz * 5.6, ryH, { wallM, timberM: timber, tileM: tile, lanternM, yb: 0 });
+      }
+    }
+    // 大石滩码头：距古桥 ~52 m 的岸点，石滩 + 三段扇形大石阶 + 系船石桩 + 泊船
+    let mb = null, mbScore = 1e9;
+    for (const s of banks) for (let d = 4; d < s.L; d += 4) {
+      const px = s.ax + s.tx * d, pz = s.az + s.tz * d;
+      if (pz < 110 || pz > 350) continue;
+      const db = Math.hypot(px - rlx, pz - rlz);
+      if (db < 30 || db > 110) continue;
+      const sc = Math.abs(db - 52);
+      if (sc < mbScore) { mbScore = sc; mb = { x: px, z: pz, nx: s.nx, nz: s.nz, tx: s.tx, tz: s.tz }; }
+    }
+    if (mb) {
+      const ryT = Math.atan2(-mb.tz, mb.tx);
+      const stTex = lmTexMat('stone', 2, 1);
+      for (const [o, w, dp] of [[14, 40, 18], [25, 28, 13]]) {
+        const slab = box(w, 0.34, dp, stTex, mb.x - mb.nx * o, 0.1, mb.z - mb.nz * o); slab.rotation.y = ryT; g.add(slab);
+      }
+      for (const seg of [-9.2, 0, 9.2]) {
+        const ox = mb.x + mb.tx * seg, oz = mb.z + mb.tz * seg;
+        for (let k = 0; k < 6; k++) {
+          const top = 1.32 - k * 0.185;
+          const stp = box(7.8, top + 1.4, 1.55, stTex, ox - mb.nx * (0.75 + k * 1.42), top - (top + 1.4) / 2, oz - mb.nz * (0.75 + k * 1.42));
+          stp.rotation.y = ryT; g.add(stp);
+        }
+      }
+      for (const seg of [-14, 14]) g.add(cyl(0.26, 0.32, 1.5, 8, stoneD, mb.x + mb.tx * seg - mb.nx * 2.0, 0.9, mb.z + mb.tz * seg - mb.nz * 2.0));
+      gongjingBoat(g, mb.x - mb.nx * 27 + mb.tx * 4, 0.16, mb.z - mb.nz * 27 + mb.tz * 4, Math.atan2(mb.tx, mb.tz), lambert(0x6a4a30), lambert(0x9a7a52));
+    }
   }
   const sign = makeSign('艾叶古镇', '旭水河古码头 · 盐运古道', 16, 4.6, 'rgba(26,20,12,.92)', '#ffcf6a');
   sign.position.set(0, 18, 0); g.add(sign);
