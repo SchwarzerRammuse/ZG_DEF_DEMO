@@ -78,12 +78,17 @@ for (const w of featWays.values()) {
     let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
     if (len < 3) continue;
     const flat = []; for (const p of pts) flat.push(p[0], p[1]);
-    roads.push({ c: ROAD_CLASS(hw), w: Math.round((ROAD_W[hw] || 5) * 10) / 10, p: flat, n: t.name || '' });
+    const rec = { c: ROAD_CLASS(hw), w: Math.round((ROAD_W[hw] || 5) * 10) / 10, p: flat, n: t.name || '' };
+    if (t.bridge && t.bridge !== 'no') rec.b = 1;
+    if (t.tunnel && t.tunnel !== 'no') rec.tn = 1;
+    roads.push(rec);
   } else if (t.railway === 'rail' || t.railway === 'narrow_gauge' || t.railway === 'light_rail') {
     const raw = wayCoords(w);
     if (raw.length < 2) continue;
     const flat = []; for (const [la, lo] of raw) { const p = proj(la, lo); flat.push(p[0], p[1]); }
-    rails.push({ p: flat, k: t.railway });
+    const rr = { p: flat, k: t.railway };
+    if (t.bridge && t.bridge !== 'no') rr.b = 1;
+    rails.push(rr);
   }
 }
 

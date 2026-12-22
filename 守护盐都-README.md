@@ -1,8 +1,22 @@
-# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.4 真实地形版）
+# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.5 桥梁与高架版）
 
 致敬《守护软件园》（Wreck Chengdu）玩法的自贡版 3D 开放世界沙盒网页游戏。**单文件、纯离线**：双击 `守护盐都.html` 用 Chrome / Edge 打开即可游玩（首次点击"开始探索"后自动锁定鼠标）。
 
 **在线试玩**：<https://schwarzerrammuse.github.io/ZG_DEF_DEMO/>（GitHub Pages，由 GitHub Actions 自动构建部署）。
+
+## V2.5 桥梁与高架（OSM bridge 标签 → 真桥面 + 纵断面 + 桥墩）
+
+把"跨河/跨路直接铺平路"补成真正的桥：全城 146 座可通行桥（约 25 km）拥有抬高的桥面、缓坡引道、连续护墙和水中桥墩，人、车、霸王龙、怪物都能走上桥面。
+
+- **数据管线**：`tools/fetch-osm.mjs` 重抓原始要素（含 `bridge=*` / `tunnel=*` 标签）；`tools/build-data.mjs` 给桥梁道路写 `b:1`、隧道写 `tn:1`（轨道 `rails` 同样标记），已过滤 `proposed`/`construction` 等在建路段；`data/game-data.json` 含 234 条桥梁道路（其中可通行车行桥 150 条、约 25.2 km，最长 574 m）、47 条隧道、16 条轨道桥。重建后需重跑 `node tools/process-terrain.mjs` 以写回 `terrain` 字段。
+- **桥梁建模（`src/game.js` → `buildBridges()`）**：
+  - 平面按 ≤4 m 加密采样，沿程弧长做纵断面：`0.12 + H·min(1, s/ramp, (L−s)/ramp)`，`H` 按道路等级取 3.0 m（主干道 ≥14 m 宽）/ 2.4 / 2.0 / 1.4，`ramp = min(22, 30% 桥长)`，即两端缓坡引道、中间抬高主跨；
+  - 桥面逐段贴道路标线纹理（复用 `makeRoadTexture` 的 0/1/2 等级），不再走普通路面缎带（`buildRoads` 跳过 `b:1` 的车行桥）；
+  - 两侧连续护墙条带（外立面 / 内立面 / 压顶三面），外加深护墙下缘的箱梁侧板；
+  - 主跨按约 26 m 间距布置薄壁桥墩（`obox` 定向盒），墩顶没入桥面板下方 1.05 m，`if (top−bot<1.2)` 自动跳过矮引道段。
+- **行走/行驶贴地**：`BR_SEGS`（桥面段）+ 64 m 网格分桶 `BR_GRID`，`bridgeDeckAt(x,z)` 只需查 3×3 格；`groundH(x,z) = max(terrSample, bridgeDeckAt)`，玩家步行/重力、车辆俯仰与抓地、AI 车流、霸王龙、怪物、拾取物、弹道落点、爆炸、相机防钻、传送等全部改用 `groundH`。
+- **调试数据**：`window.__zgBridges = { ways, segs }`（当前 146 / 数千段）。
+- **新增预览图**：`preview_bridge_shuiya.png`（水涯居大桥俯拍）、`preview_bridge_park.png`（彩灯公园—水涯居大桥远景）、`preview_bridge_jiefang.png`（解放桥双幅）、`preview_bridge_fuxi.png`（釜溪河大桥 + 立交）。
 
 ## V2.4 真实地形（SRTM 高程 → 山城台地高度场）
 

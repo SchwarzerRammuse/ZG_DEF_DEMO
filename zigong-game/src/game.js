@@ -48,6 +48,45 @@ function terrSample(x, z) {
   if (u + v <= 1) return ha + (hc - ha) * u + (hb - ha) * v;
   return hd + (hb - hd) * (1 - u) + (hc - hd) * (1 - v);
 }
+// ---- 桥梁：桥面段登记表 + 行走/行驶用地面高度（地形与桥面取较高者）----
+// 桥面段按 64 m 网格分桶，查询时只看 3×3 格，避免每帧全量扫描
+const BR_SEGS = []; // { x1, z1, y1, x2, z2, y2, hw }  y 为桥面顶标高（不含 +0.1 铺装）
+const BR_GRID = new Map();
+const BR_CELL = 64;
+let BR_COUNT = 0;
+function brGridAdd(seg) {
+  const pad = seg.hw + 0.6;
+  const x0 = Math.floor((Math.min(seg.x1, seg.x2) - pad) / BR_CELL), x1 = Math.floor((Math.max(seg.x1, seg.x2) + pad) / BR_CELL);
+  const z0 = Math.floor((Math.min(seg.z1, seg.z2) - pad) / BR_CELL), z1 = Math.floor((Math.max(seg.z1, seg.z2) + pad) / BR_CELL);
+  for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+    const k = cx * 100003 + cz;
+    let a = BR_GRID.get(k); if (!a) { a = []; BR_GRID.set(k, a); }
+    a.push(seg);
+  }
+}
+function bridgeDeckAt(x, z) {
+  if (!BR_COUNT) return -1e9;
+  let best = -1e9;
+  const cx = Math.floor(x / BR_CELL), cz = Math.floor(z / BR_CELL);
+  for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
+    const arr = BR_GRID.get((cx + ox) * 100003 + cz + oz);
+    if (!arr) continue;
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i];
+      const dx = s.x2 - s.x1, dz = s.z2 - s.z1, L2 = dx * dx + dz * dz;
+      let t = L2 > 0 ? ((x - s.x1) * dx + (z - s.z1) * dz) / L2 : 0;
+      if (t < 0 || t > 1) continue;
+      const px = s.x1 + dx * t, pz = s.z1 + dz * t;
+      if ((x - px) * (x - px) + (z - pz) * (z - pz) <= s.hw * s.hw) { const y = s.y1 + (s.y2 - s.y1) * t + 0.1; if (y > best) best = y; }
+    }
+  }
+  return best;
+}
+function groundH(x, z) {
+  const ty = terrSample(x, z);
+  const by = bridgeDeckAt(x, z);
+  return by > ty ? by : ty;
+}
 const LM = [
   { id: 'caideng', name: '彩灯公园', x: -3772, z: 451, desc: '摩天轮 · 自贡灯会' },
   { id: 'salt', name: '盐业历史博物馆', x: -3559, z: 911, desc: '西秦会馆 · 盐史' },
@@ -734,6 +773,8 @@ function buildRoads() {
   const groups = [[], [], [], []];
   const walks = [];
   for (const r of DATA.roads) {
+    // 可通行桥梁由 buildBridges 单独绘制（桥面、护墙、桥墩），这里跳过
+    if (r.b && r.c <= 2 && r.w >= 6) continue;
     groups[r.c].push({ p: r.p, w: r.w, col: ROAD_COL[r.c], y: 0.09 - r.c * 0.006 });
     if (r.c <= 1 && r.w >= 6) walks.push({ p: r.p, w: r.w + (r.c === 0 ? 3.4 : 2.6), col: [70, 70, 67], y: 0.052 });
     else if (r.c === 2 && r.w >= 4.5) walks.push({ p: r.p, w: r.w + 1.8, col: [64, 64, 61], y: 0.052 });
@@ -755,6 +796,144 @@ function buildRoads() {
     const g = buildRibbonGeometry(rails, 0.1, false, true);
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); m.frustumCulled = false; scene.add(m);
   }
+}
+
+// =====================================================================
+//  BRIDGES：把 OSM bridge=* 的车行道建成真正的桥
+//  平面按 4 m 加密采样 → 桥面沿程做「缓坡引道 + 抬高主跨」纵断面、逐段贴图桥面、
+//  两侧连续护墙（外/内/顶三面）、主跨下方薄壁桥墩；桥面登记进 BR_SEGS 供角色贴地。
+// =====================================================================
+function buildBridges() {
+  BR_SEGS.length = 0; BR_GRID.clear(); BR_COUNT = 0;
+  if (!DATA.roads) { window.__zgBridges = { ways: 0, segs: 0 }; return; }
+  const decks = { 0: null, 1: null, 2: null };
+  for (const c of [0, 1, 2]) decks[c] = { pos: [], nor: [], uv: [], idx: [], acc: 0 };
+  const con = { pos: [], nor: [], col: [], idx: [] };
+  // 定向盒（作用于 con，写顶点色法线）
+  const obox = (cx, cy, cz, ux, uz, hu, hy, hv, r, g, b) => {
+    const vx = -uz, vz = ux;
+    const P = (a, bb, c) => [cx + ux * a + vx * bb, cy + c, cz + uz * a + vz * bb];
+    const faces = [
+      { n: [ux, 0, uz], q: [P(hu, -hv, -hy), P(hu, hv, -hy), P(hu, hv, hy), P(hu, -hv, hy)] },
+      { n: [-ux, 0, -uz], q: [P(-hu, hv, -hy), P(-hu, -hv, -hy), P(-hu, -hv, hy), P(-hu, hv, hy)] },
+      { n: [vx, 0, vz], q: [P(-hu, hv, -hy), P(hu, hv, -hy), P(hu, hv, hy), P(-hu, hv, hy)] },
+      { n: [-vx, 0, -vz], q: [P(hu, -hv, -hy), P(-hu, -hv, -hy), P(-hu, -hv, hy), P(hu, -hv, hy)] },
+      { n: [0, 1, 0], q: [P(-hu, -hv, hy), P(hu, -hv, hy), P(hu, hv, hy), P(-hu, hv, hy)] },
+      { n: [0, -1, 0], q: [P(-hu, hv, -hy), P(hu, hv, -hy), P(hu, -hv, -hy), P(-hu, -hv, -hy)] },
+    ];
+    for (const f of faces) {
+      const b0 = con.pos.length / 3;
+      for (const w of f.q) { con.pos.push(w[0], w[1], w[2]); con.nor.push(f.n[0], f.n[1], f.n[2]); con.col.push(r / 255, g / 255, b / 255); }
+      con.idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+    }
+  };
+  // 单面（法线显式给出；材质双面渲染兜底）
+  const cquad = (w0, w1, w2, w3, nx, ny, nz, r, g, b) => {
+    const b0 = con.pos.length / 3;
+    for (const w of [w0, w1, w2, w3]) { con.pos.push(w[0], w[1], w[2]); con.nor.push(nx, ny, nz); con.col.push(r / 255, g / 255, b / 255); }
+    con.idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+  };
+  let nBridge = 0;
+  for (const r of DATA.roads) {
+    if (!r.b || r.c > 2 || r.w < 6 || r.tn) continue;
+    const p = r.p, n = p.length >> 1;
+    if (n < 2) continue;
+    // 原始折线累计弧长
+    const cum = new Float32Array(n);
+    for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
+    const L = cum[n - 1];
+    if (L < 14) continue;
+    // 按 ≤4 m 加密采样，得到 (x, z, s) 序列
+    const q = [];
+    for (let i = 0; i < n - 1; i++) {
+      const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
+      const segL = cum[i + 1] - cum[i], k = Math.max(1, Math.ceil(segL / 4));
+      for (let m = 0; m < k; m++) q.push([x1 + ((x2 - x1) * m) / k, z1 + ((z2 - z1) * m) / k, cum[i] + (segL * m) / k]);
+    }
+    q.push([p[(n - 1) * 2], p[(n - 1) * 2 + 1], L]);
+    const H = r.c === 0 ? (r.w >= 14 ? 3.0 : 2.4) : r.c === 1 ? 2.0 : 1.4;
+    const ramp = Math.min(22, L * 0.3);
+    const deckY = (s) => 0.12 + H * Math.min(1, s / ramp, (L - s) / ramp);
+    const hw = r.w / 2;
+    const rib = decks[r.c];
+    const th = 0.16;          // 护墙半厚
+    const wallB = -0.85, wallT = 0.85; // 护墙相对桥面高度的上下沿（兼作底缘纵梁）
+    for (let i = 0; i < q.length - 1; i++) {
+      const ax0 = q[i][0], az0 = q[i][1], bx0 = q[i + 1][0], bz0 = q[i + 1][1];
+      let dx = bx0 - ax0, dz = bz0 - az0;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.01) continue;
+      dx /= len; dz /= len;
+      const nx = -dz, nz = dx;
+      const y1 = deckY(q[i][2]), y2 = deckY(q[i + 1][2]);
+      // 桥面
+      const b0 = rib.pos.length / 3, u0 = rib.acc / 8, u1 = (rib.acc + len) / 8;
+      rib.pos.push(ax0 + nx * hw, y1, az0 + nz * hw, ax0 - nx * hw, y1, az0 - nz * hw, bx0 - nx * hw, y2, bz0 - nz * hw, bx0 + nx * hw, y2, bz0 + nz * hw);
+      rib.nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+      rib.uv.push(u0, 0, u0, 1, u1, 1, u1, 0);
+      rib.idx.push(b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2);
+      rib.acc += len;
+      const seg = { x1: ax0, z1: az0, y1: y1 - 0.1, x2: bx0, z2: bz0, y2: y2 - 0.1, hw: hw + 0.3 };
+      BR_SEGS.push(seg); brGridAdd(seg);
+      // 两侧护墙：外立面 / 内立面 / 顶面（连续条带）
+      for (const s of [-1, 1]) {
+        const o = s * hw; // 墙中心线偏移
+        const off = (px, pz, k, y) => [px + nx * (o + k), y, pz + nz * (o + k)];
+        const kOut = s * th, kIn = -s * th;
+        // 外立面
+        cquad(off(ax0, az0, kOut, y1 + wallB), off(bx0, bz0, kOut, y2 + wallB), off(bx0, bz0, kOut, y2 + wallT), off(ax0, az0, kOut, y1 + wallT), nx * s, 0.15, nz * s, 196, 194, 186);
+        // 内立面
+        cquad(off(ax0, az0, kIn, y1 + wallB), off(ax0, az0, kIn, y1 + wallT), off(bx0, bz0, kIn, y2 + wallT), off(bx0, bz0, kIn, y2 + wallB), -nx * s, 0.15, -nz * s, 176, 174, 168);
+        // 顶面（压顶）
+        cquad(off(ax0, az0, kIn, y1 + wallT), off(bx0, bz0, kIn, y2 + wallT), off(bx0, bz0, kOut, y2 + wallT), off(ax0, az0, kOut, y1 + wallT), 0, 1, 0, 214, 212, 204);
+      }
+      // 桥面以下梁体侧板（加深护墙下缘形成箱梁观感）
+      for (const s of [-1, 1]) {
+        const o = s * (hw - 0.35);
+        const yb1 = y1 - 1.05, yb2 = y2 - 1.05;
+        cquad([ax0 + nx * o, yb1, az0 + nz * o], [bx0 + nx * o, yb2, bz0 + nz * o], [bx0 + nx * (o - s * 0.0), y2 + wallB, bz0 + nz * o], [ax0 + nx * o, y1 + wallB, az0 + nz * o], nx * s, 0, nz * s, 148, 150, 148);
+      }
+    }
+    // 薄壁桥墩：沿加密采样点按 ~26 m 间隔布置（避开两端引道 9 m）
+    const inner = L - 18;
+    if (inner > 10) {
+      const cnt = Math.max(1, Math.round(inner / 26));
+      for (let k = 0; k <= cnt; k++) {
+        const s = 9 + (inner * k) / cnt;
+        let j = 0; while (j < q.length - 2 && q[j + 1][2] < s) j++;
+        const segL = q[j + 1][2] - q[j][2] || 1, tt = (s - q[j][2]) / segL;
+        let tx = q[j + 1][0] - q[j][0], tz = q[j + 1][1] - q[j][1];
+        const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+        const px = q[j][0] + (q[j + 1][0] - q[j][0]) * tt, pz = q[j][1] + (q[j + 1][1] - q[j][1]) * tt;
+        const top = deckY(s) - 1.05, bot = -2.4;
+        if (top - bot < 1.2) continue;
+        obox(px, (top + bot) / 2, pz, tx, tz, 0.75, (top - bot) / 2, hw * 0.62, 170, 166, 158);
+      }
+    }
+    nBridge++;
+  }
+  for (const c of [0, 1, 2]) {
+    const rib = decks[c];
+    if (!rib.pos.length) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(rib.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(rib.nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(rib.uv, 2));
+    g.setIndex(rib.idx);
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: makeRoadTexture(c) }));
+    m.frustumCulled = false; m.receiveShadow = true; scene.add(m);
+  }
+  if (con.pos.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(con.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(con.nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(con.col, 3));
+    g.setIndex(con.idx);
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    m.frustumCulled = false; m.receiveShadow = true; m.castShadow = true; scene.add(m);
+  }
+  BR_COUNT = nBridge;
+  window.__zgBridges = { ways: nBridge, segs: BR_SEGS.length };
 }
 
 function makeWaterMaterial() {
@@ -2115,7 +2294,7 @@ function spawnRideableDino(nearX, nearZ, name) {
   }
   const model = makeDinoModel(0xd97a3e, 0xf2d5a0, false);
   model.scale.set(1.15, 1.15, 1.15);
-  model.position.set(pos[0], terrSample(pos[0], pos[1]), pos[1]);
+  model.position.set(pos[0], groundH(pos[0], pos[1]), pos[1]);
   model.rotation.y = Math.random() * TAU;
   scene.add(model);
   const d = { model, x: pos[0], z: pos[1], heading: model.rotation.y, mounted: false, name, walkT: 0 };
@@ -2207,7 +2386,7 @@ function teleportTo(x, z, silent) {
   if (player.inCar) exitCar();
   if (player.onDino) dismountDino();
   const s = findSpawnNear(x, z);
-  player.pos.set(s[0], terrSample(s[0], s[1]), s[1]);
+  player.pos.set(s[0], groundH(s[0], s[1]), s[1]);
   player.vy = 0; player.grounded = true;
   const tdx = x - s[0], tdz = z - s[1], tl = Math.hypot(tdx, tdz);
   if (tl > 4) {
@@ -2335,7 +2514,7 @@ function spawnCars() {
     const color = type.taxi ? 0xffc43a : CAR_COLORS[Math.floor(rng() * CAR_COLORS.length)];
     const model = makeCarModel(type, color);
     const heading = Math.atan2(dx, dz);
-    model.position.set(x, terrSample(x, z), z);
+    model.position.set(x, groundH(x, z), z);
     model.rotation.y = heading;
     scene.add(model);
     cars.push({ model, type, x, z, heading, speed: 0, occupied: false, color, vx: 0, vz: 0, steer: 0, roll: 0, pitch: 0, smokeT: 0 });
@@ -2398,7 +2577,7 @@ function updateTraffic(dt) {
     while (dh > Math.PI) dh -= TAU; while (dh < -Math.PI) dh += TAU;
     tr.heading += dh * Math.min(1, dt * 5);
     tr.x = x; tr.z = z;
-    tr.model.position.set(x, terrSample(x, z), z);
+    tr.model.position.set(x, groundH(x, z), z);
     tr.model.rotation.set(0, tr.heading, 0);
     for (const w of tr.model.userData.wheels) w.rotation.x += spd * dt * 2.4;
   }
@@ -2435,7 +2614,7 @@ function exitCar() {
   px = car.x - fz * (car.type.w / 2 + 1.4); pz = car.z + fx * (car.type.w / 2 + 1.4);
   if (buildingAt(px, pz)) { px = car.x + fz * (car.type.w / 2 + 1.4); pz = car.z - fx * (car.type.w / 2 + 1.4); }
   if (buildingAt(px, pz)) { px = car.x; pz = car.z + 2.4; }
-  player.pos.set(px, terrSample(px, pz), pz);
+  player.pos.set(px, groundH(px, pz), pz);
   player.inCar = null; player.model.visible = true;
   camDist = 8.5; camPos = null; camClipT = 1;
   toast('已下车', '');
@@ -2753,7 +2932,7 @@ function updateProjectiles(dt) {
     let hit = false;
     for (const m of monsters) {
       if (!m.alive) continue;
-      const sy = terrSample(m.x, m.z) + 1.7 * m.scale;
+      const sy = groundH(m.x, m.z) + 1.7 * m.scale;
       if ((p.pos.x - m.x) ** 2 + (p.pos.z - m.z) ** 2 < (1.5 * m.scale + p.radius) ** 2 && Math.abs(p.pos.y - sy) < 2.6 * m.scale + 1) {
         if (p.type === 1) explode(p.pos.x, p.pos.y, p.pos.z, 15, 420);
         else { damageMonster(m, 38, p.pos); spawnDebrisBurst(p.pos.x, p.pos.y, p.pos.z, 4, [150, 235, 255], 5); }
@@ -2773,7 +2952,7 @@ function updateProjectiles(dt) {
       removeProjectile(i); continue;
     }
     // ground
-    const pgy = terrSample(p.pos.x, p.pos.z);
+    const pgy = groundH(p.pos.x, p.pos.z);
     if (p.pos.y <= pgy + 0.45) {
       if (p.type === 1) explode(p.pos.x, pgy + 1, p.pos.z, 15, 420);
       else { spawnDebrisBurst(p.pos.x, pgy + 0.4, p.pos.z, 2, [150, 150, 150], 3); }
@@ -2783,7 +2962,7 @@ function updateProjectiles(dt) {
 }
 
 function explode(x, y, z, radius, dmg) {
-  const g0 = terrSample(x, z);
+  const g0 = groundH(x, z);
   spawnFx('flash', x, y, z, radius * 0.55, 0.35);
   spawnFx('ring', x, g0 + 0.5, z, radius * 1.15, 0.55);
   spawnExplosionFx(x, Math.max(1.5, y), z, Math.max(8, radius * 0.62));
@@ -2867,7 +3046,7 @@ function spawnMonster(boss) {
   const scale = boss ? 3.1 : rand(1.15, 1.55);
   const model = makeMonsterModel(boss);
   model.scale.setScalar(scale);
-  model.position.set(x, terrSample(x, z), z);
+  model.position.set(x, groundH(x, z), z);
   scene.add(model);
   const hp = boss ? 1300 + state.wave * 180 : 85 + state.wave * 22;
   const m = { model, x, z, hp, hpMax: hp, boss, scale, alive: true, speed: boss ? 3.1 : rand(3.4, 4.6), cd: 0.6, bob: Math.random() * TAU, flash: 0 };
@@ -2917,7 +3096,7 @@ function updateMonsters(dt) {
       toast('盐晶怪在攻击你的车！', 'gold');
     }
     const hover = Math.sin(m.bob) * 0.35 * m.scale;
-    m.model.position.set(m.x, terrSample(m.x, m.z) + hover, m.z);
+    m.model.position.set(m.x, groundH(m.x, m.z) + hover, m.z);
     m.model.rotation.y = Math.atan2(dx, dz);
     m.model.userData.core.rotation.y += dt * 1.3;
     m.model.userData.inner.rotation.y -= dt * 2.1;
@@ -2959,7 +3138,7 @@ function spawnPickups() {
     // beam
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.7, 10, 8, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     beam.position.y = 8.5; g.add(beam);
-    g.position.set(gpos[0], terrSample(gpos[0], gpos[1]), gpos[1]);
+    g.position.set(gpos[0], groundH(gpos[0], gpos[1]), gpos[1]);
     scene.add(g);
     pickups.push({ group: g, x: gpos[0], z: gpos[1], taken: false, phase: Math.random() * TAU });
     count++;
@@ -3151,7 +3330,7 @@ function dismountDino() {
   player.model.visible = true;
   player.pos.set(d.x - Math.sin(d.heading) * 3.5, 0, d.z - Math.cos(d.heading) * 3.5);
   if (buildingAt(player.pos.x, player.pos.z)) { player.pos.set(d.x + Math.cos(d.heading) * 4, 0, d.z - Math.sin(d.heading) * 4); }
-  player.pos.y = terrSample(player.pos.x, player.pos.z);
+  player.pos.y = groundH(player.pos.x, player.pos.z);
   camDist = 8.5; camPos = null; camClipT = 1;
   toast(`已离开 ${d.name}`, '');
 }
@@ -3414,7 +3593,7 @@ function updateCamera(dt) {
   let tx, ty, tz, dist = camDist, minPitch = 0.05;
   if (player.inCar) {
     const car = player.inCar;
-    tx = car.x; ty = terrSample(car.x, car.z) + 3.2; tz = car.z;
+    tx = car.x; ty = groundH(car.x, car.z) + 3.2; tz = car.z;
     const want = car.heading + Math.PI;
     let d = want - camYaw;
     while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU;
@@ -3423,7 +3602,7 @@ function updateCamera(dt) {
     dist = 13 + Math.min(car.speed * 0.08, 4);
   } else if (player.onDino) {
     const d = player.onDino;
-    tx = d.x; ty = terrSample(d.x, d.z) + 4.4; tz = d.z;
+    tx = d.x; ty = groundH(d.x, d.z) + 4.4; tz = d.z;
     dist = 16;
   } else {
     tx = player.pos.x; ty = player.pos.y + 2.0; tz = player.pos.z;
@@ -3895,7 +4074,7 @@ function updatePlayer(dt) {
       d.heading = Math.atan2(mvx, mvz);
       d.walkT += dt * sp * 0.55;
     }
-    const dgy = terrSample(d.x, d.z);
+    const dgy = groundH(d.x, d.z);
     d.model.position.set(d.x, dgy + Math.abs(Math.sin(d.walkT)) * 0.22, d.z);
     d.model.rotation.y = d.heading;
     animateDino(d, moving, dt);
@@ -3924,7 +4103,7 @@ function updatePlayer(dt) {
   }
   // jump / gravity（贴地：跟随地形高度，走上坡自动抬升，走下坡自然落回）
   const px0 = player.pos.x, pz0 = player.pos.z;
-  const gh0 = terrSample(px0, pz0);
+  const gh0 = groundH(px0, pz0);
   if (keys[' '] && player.grounded) { player.vy = 10.5; player.grounded = false; sfx('tick'); }
   if (!player.grounded) {
     player.vy -= 30 * dt;
@@ -3996,7 +4175,7 @@ function getShotOrigin(dir) {
   }
   if (player.onDino) {
     const d = player.onDino;
-    return new THREE.Vector3(d.x + Math.sin(d.heading) * 5.2, terrSample(d.x, d.z) + 6.6, d.z + Math.cos(d.heading) * 5.2);
+    return new THREE.Vector3(d.x + Math.sin(d.heading) * 5.2, groundH(d.x, d.z) + 6.6, d.z + Math.cos(d.heading) * 5.2);
   }
   return new THREE.Vector3(player.pos.x, player.pos.y + 1.9, player.pos.z).addScaledVector(dir, 1.1).add(new THREE.Vector3(0, 0, 0));
 }
@@ -4068,9 +4247,9 @@ function updateCar(dt) {
   car.prevVF = car.speed;
   const wantPitch = clamp(accel * 0.004, -0.06, 0.06);
   car.pitch = lerp(car.pitch || 0, wantPitch, Math.min(1, dt * 5));
-  const cy = terrSample(car.x, car.z);
+  const cy = groundH(car.x, car.z);
   // 纵向坡度自适应：上坡抬头、下坡低头
-  const slopePitch = -Math.atan2(terrSample(car.x + fx * 2.2, car.z + fz * 2.2) - terrSample(car.x - fx * 2.2, car.z - fz * 2.2), 4.4);
+  const slopePitch = -Math.atan2(groundH(car.x + fx * 2.2, car.z + fz * 2.2) - groundH(car.x - fx * 2.2, car.z - fz * 2.2), 4.4);
   car.model.position.set(car.x, cy, car.z);
   car.model.rotation.set((car.pitch || 0) + slopePitch, car.heading, car.roll);
   const ud = car.model.userData;
@@ -4086,7 +4265,7 @@ function updateCar(dt) {
     for (const sx of [-1, 1]) {
       const px = car.x - fx * type.len * 0.31 + rx * sx * (type.w / 2 - 0.15);
       const pz = car.z - fz * type.len * 0.31 + rz * sx * (type.w / 2 - 0.15);
-      spawnPuff('smoke', px, terrSample(px, pz) + 0.45, pz, 2.2, 0.75, { vx: -fx * 1.5 + rand(-0.8, 0.8), vy: 1.1, vz: -fz * 1.5 + rand(-0.8, 0.8), color: 0xe6e6e8, op: 0.36, s1: 4.4, drag: 0.93 });
+      spawnPuff('smoke', px, groundH(px, pz) + 0.45, pz, 2.2, 0.75, { vx: -fx * 1.5 + rand(-0.8, 0.8), vy: 1.1, vz: -fz * 1.5 + rand(-0.8, 0.8), color: 0xe6e6e8, op: 0.36, s1: 4.4, drag: 0.93 });
     }
   }
   player.pos.set(car.x, cy, car.z);
@@ -4106,7 +4285,7 @@ function updateCar(dt) {
 function updateDinos(dt) {
   for (const d of rideableDinos) {
     if (d.mounted) continue;
-    d.model.position.set(d.x, terrSample(d.x, d.z), d.z);
+    d.model.position.set(d.x, groundH(d.x, d.z), d.z);
     d.model.rotation.y = d.heading;
     const ud = d.model.userData;
     if (ud.tailSegs) ud.tailSegs.forEach((seg, i) => { seg.position.x = Math.sin(clock.elapsed * 1.4 + i * 0.6) * 0.35; });
@@ -4246,7 +4425,7 @@ function loop(now) {
   else { updateFx(dt); }
   updateCamera(dt);
   if (state.debugTop && player) {
-    const tp = terrSample(player.pos.x, player.pos.z);
+    const tp = groundH(player.pos.x, player.pos.z);
     camera.position.set(player.pos.x + 150, tp + 330, player.pos.z + 300);
     camera.lookAt(player.pos.x, tp, player.pos.z - 80);
   }
@@ -4313,6 +4492,7 @@ async function boot() {
   setLoad(16, '正在铺设 {n} 条道路'.replace('{n}', DATA.roads.length));
   await tick();
   buildRoads();
+  buildBridges();
   setLoad(28, '正在注入釜溪河与公园绿地');
   await tick();
   buildNature();
@@ -4417,14 +4597,14 @@ async function boot() {
       if (testMode === 'boom') {
         const b1x = player.pos.x - Math.sin(camYaw) * 40, b1z = player.pos.z - Math.cos(camYaw) * 40;
         const b2x = player.pos.x - Math.sin(camYaw) * 62 + 12, b2z = player.pos.z - Math.cos(camYaw) * 58;
-        explode(b1x, terrSample(b1x, b1z) + 3, b1z, 22, 1400);
-        setTimeout(() => explode(b2x, terrSample(b2x, b2z) + 3, b2z, 18, 900), 500);
+        explode(b1x, groundH(b1x, b1z) + 3, b1z, 22, 1400);
+        setTimeout(() => explode(b2x, groundH(b2x, b2z) + 3, b2z, 18, 900), 500);
         window.__zgTestOk = 'boom';
       } else if (testMode === 'wave') { toggleWave(); }
       else if (testMode === 'dino') { if (rideableDinos[0]) { teleportTo(rideableDinos[0].x, rideableDinos[0].z, true); mountDino(rideableDinos[0]); } }
       else if (testMode === 'car') {
         const c = cars[0];
-        if (c) { player.pos.set(c.x + 2, terrSample(c.x + 2, c.z + 2), c.z + 2); enterCar(c); keys['w'] = true; }
+        if (c) { player.pos.set(c.x + 2, groundH(c.x + 2, c.z + 2), c.z + 2); enterCar(c); keys['w'] = true; }
       }
     }, 1400);
   }
