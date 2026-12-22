@@ -1,0 +1,12 @@
+# 参考仓库与构建产物（不入库）
+ref/
+
+# OSM 原始抓取数据与分块瓦片（可由 tools/fetch-*.mjs 重新拉取，体积大不入库）
+zigong-game/data/raw_*.json
+zigong-game/data/tile_*.json
+
+# 依赖与缓存
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
