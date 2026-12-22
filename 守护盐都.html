@@ -2643,6 +2643,16 @@ function groundH(x, z) {
   const by = bridgeDeckAt(x, z);
   return by > ty ? by : ty;
 }
+// 绿地/林地贴地顶点高度：落在桥面投影下方、且桥面离地不足 1.5 m（桥头引道 / 低桥）的顶点下沉 2.5 m，
+// 让三角形斜穿地形被遮挡，避免贴地绿化与桥面/引道穿插；高架桥下（净空 >1.5 m）与其余地方保持原样
+function drapeCut(x, z, base) {
+  const ty = terrSample(x, z) + base;
+  if (BR_COUNT) {
+    const by = bridgeDeckAt(x, z);
+    if (by > -1e8 && by - ty < 1.5) return ty - 2.5;
+  }
+  return ty;
+}
 const LM = [
   { id: 'caideng', name: '彩灯公园', x: -3772, z: 451, desc: '摩天轮 · 自贡灯会' },
   { id: 'salt', name: '盐业历史博物馆', x: -3559, z: 911, desc: '西秦会馆 · 盐史' },
@@ -3176,7 +3186,7 @@ function buildPolygons(list, y, colorFn, opacity, material, drape) {
         const cr = c[0] / 255, cg = c[1] / 255, cb = c[2] / 255;
         const emit = (ax, az, bx, bz, cx, cz) => {
           const b0 = pos.length / 3;
-          pos.push(ax, terrSample(ax, az) + y, az, bx, terrSample(bx, bz) + y, bz, cx, terrSample(cx, cz) + y, cz);
+          pos.push(ax, drapeCut(ax, az, y), az, bx, drapeCut(bx, bz, y), bz, cx, drapeCut(cx, cz, y), cz);
           nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
           col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb);
           idx.push(b0, b0 + 1, b0 + 2);
@@ -3411,9 +3421,11 @@ function buildBridges() {
     const ramp = Math.min(22, L * 0.3);
     const deckY = (s) => 0.12 + H * Math.min(1, s / ramp, (L - s) / ramp);
     const hw = r.w / 2;
+    const SW = 1.3;             // 两侧外挑人行道宽（双幅桥各挑 1.3 m，可合上 ≤2.6 m 的中央缝，如解放桥 0.7 m 缝）
+    const hwOut = hw + SW;
     const rib = decks[r.c];
     const th = 0.16;          // 护墙半厚
-    const wallB = -0.85, wallT = 0.85; // 护墙相对桥面高度的上下沿（兼作底缘纵梁）
+    const wallT = 0.85;       // 护墙顶相对桥面的高度
     for (let i = 0; i < q.length - 1; i++) {
       const ax0 = q[i][0], az0 = q[i][1], bx0 = q[i + 1][0], bz0 = q[i + 1][1];
       let dx = bx0 - ax0, dz = bz0 - az0;
@@ -3429,25 +3441,26 @@ function buildBridges() {
       rib.uv.push(u0, 0, u0, 1, u1, 1, u1, 0);
       rib.idx.push(b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2);
       rib.acc += len;
-      const seg = { x1: ax0, z1: az0, y1: y1 - 0.1, x2: bx0, z2: bz0, y2: y2 - 0.1, hw: hw + 0.3 };
+      const seg = { x1: ax0, z1: az0, y1: y1 - 0.1, x2: bx0, z2: bz0, y2: y2 - 0.1, hw: hwOut + 0.15 };
       BR_SEGS.push(seg); brGridAdd(seg);
-      // 两侧护墙：外立面 / 内立面 / 顶面（连续条带）
+      // 两侧：外挑人行道（内路缘立面 / 顶面 / 外缘边梁立面）+ 护栏（外立面 / 内立面 / 压顶）
       for (const s of [-1, 1]) {
-        const o = s * hw; // 墙中心线偏移
-        const off = (px, pz, k, y) => [px + nx * (o + k), y, pz + nz * (o + k)];
-        const kOut = s * th, kIn = -s * th;
-        // 外立面
-        cquad(off(ax0, az0, kOut, y1 + wallB), off(bx0, bz0, kOut, y2 + wallB), off(bx0, bz0, kOut, y2 + wallT), off(ax0, az0, kOut, y1 + wallT), nx * s, 0.15, nz * s, 196, 194, 186);
-        // 内立面
-        cquad(off(ax0, az0, kIn, y1 + wallB), off(ax0, az0, kIn, y1 + wallT), off(bx0, bz0, kIn, y2 + wallT), off(bx0, bz0, kIn, y2 + wallB), -nx * s, 0.15, -nz * s, 176, 174, 168);
-        // 顶面（压顶）
-        cquad(off(ax0, az0, kIn, y1 + wallT), off(bx0, bz0, kIn, y2 + wallT), off(bx0, bz0, kOut, y2 + wallT), off(ax0, az0, kOut, y1 + wallT), 0, 1, 0, 214, 212, 204);
-      }
-      // 桥面以下梁体侧板（加深护墙下缘形成箱梁观感）
-      for (const s of [-1, 1]) {
-        const o = s * (hw - 0.35);
-        const yb1 = y1 - 1.05, yb2 = y2 - 1.05;
-        cquad([ax0 + nx * o, yb1, az0 + nz * o], [bx0 + nx * o, yb2, bz0 + nz * o], [bx0 + nx * (o - s * 0.0), y2 + wallB, bz0 + nz * o], [ax0 + nx * o, y1 + wallB, az0 + nz * o], nx * s, 0, nz * s, 148, 150, 148);
+        const off = (px, pz, k, y) => [px + nx * k, y, pz + nz * k];
+        const o0 = s * hw, o1 = s * hwOut, oW = s * (hwOut - th);
+        // 人行道内路缘立面（高 0.14）
+        cquad(off(ax0, az0, o0, y1), off(ax0, az0, o0, y1 + 0.14), off(bx0, bz0, o0, y2 + 0.14), off(bx0, bz0, o0, y2), -nx * s, 0.2, -nz * s, 156, 154, 148);
+        // 人行道顶面（混凝土砖）
+        cquad(off(ax0, az0, o0, y1 + 0.14), off(ax0, az0, o1, y1 + 0.14), off(bx0, bz0, o1, y2 + 0.14), off(bx0, bz0, o0, y2 + 0.14), 0, 1, 0, 186, 184, 176);
+        // 外缘边梁立面（从人行道顶一直落到桥面以下 1.05 m，兼作箱梁侧板）
+        cquad(off(ax0, az0, o1, y1 - 1.05), off(bx0, bz0, o1, y2 - 1.05), off(bx0, bz0, o1, y2 + 0.14), off(ax0, az0, o1, y1 + 0.14), nx * s, 0, nz * s, 168, 166, 160);
+        // 边梁底面（防止仰视露空）
+        cquad(off(ax0, az0, o0, y1 - 1.05), off(ax0, az0, o1, y1 - 1.05), off(bx0, bz0, o1, y2 - 1.05), off(bx0, bz0, o0, y2 - 1.05), 0, -1, 0, 146, 146, 142);
+        // 护栏：外立面 / 内立面 / 压顶
+        const kOut = oW + s * th, kIn = oW - s * th;
+        const wallB = 0.0, wallTp = wallT;
+        cquad(off(ax0, az0, kOut, y1 + wallB), off(bx0, bz0, kOut, y2 + wallB), off(bx0, bz0, kOut, y2 + wallTp), off(ax0, az0, kOut, y1 + wallTp), nx * s, 0.15, nz * s, 196, 194, 186);
+        cquad(off(ax0, az0, kIn, y1 + wallB), off(ax0, az0, kIn, y1 + wallTp), off(bx0, bz0, kIn, y2 + wallTp), off(bx0, bz0, kIn, y2 + wallB), -nx * s, 0.15, -nz * s, 176, 174, 168);
+        cquad(off(ax0, az0, kIn, y1 + wallTp), off(bx0, bz0, kIn, y2 + wallTp), off(bx0, bz0, kOut, y2 + wallTp), off(ax0, az0, kOut, y1 + wallTp), 0, 1, 0, 214, 212, 204);
       }
     }
     // 薄壁桥墩：沿加密采样点按 ~26 m 间隔布置（避开两端引道 9 m）
@@ -3560,6 +3573,7 @@ function buildScenery() {
         const x = a + rng() * (b - a), z = c + rng() * (d - c);
         if (!pointInPoly(x, z, p)) continue;
         if (buildingAt(x, z) || isInWater(x, z) || nearLM(x, z, 62)) continue;
+        if (BR_COUNT && bridgeDeckAt(x, z) > terrSample(x, z) + 0.22) continue; // 桥面投影内不种树
         trees.push({ x, z, s: minScale + rng() * (maxScale - minScale), rot: rng() * TAU, hue: rng() });
         placed++;
       }
@@ -7047,8 +7061,8 @@ async function boot() {
   buildGround();
   setLoad(16, '正在铺设 {n} 条道路'.replace('{n}', DATA.roads.length));
   await tick();
+  buildBridges(); // 先登记桥面段，buildRoads / buildNature 的贴地要素才能避开桥面投影
   buildRoads();
-  buildBridges();
   setLoad(28, '正在注入釜溪河与公园绿地');
   await tick();
   buildNature();

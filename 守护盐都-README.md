@@ -1,8 +1,19 @@
-# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.5 桥梁与高架版）
+# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.5.1 桥梁与高架版）
 
 致敬《守护软件园》（Wreck Chengdu）玩法的自贡版 3D 开放世界沙盒网页游戏。**单文件、纯离线**：双击 `守护盐都.html` 用 Chrome / Edge 打开即可游玩（首次点击"开始探索"后自动锁定鼠标）。
 
 **在线试玩**：<https://schwarzerrammuse.github.io/ZG_DEF_DEMO/>（GitHub Pages，由 GitHub Actions 自动构建部署）。
+
+## V2.5.1 桥梁细节修订（桥面人行道 · 桥头穿插清理 · 双幅合缝）
+
+- **桥面加宽：外挑人行道 + 护栏**：桥面两侧各外挑 1.3 m 混凝土人行道（内路缘立面 / 顶面 / 外缘边梁立面 + 梁底），护栏立在人行道外缘、压顶高出桥面 0.85 m；外缘边梁一直落到桥面下 1.05 m，兼作箱梁侧板。桥面视觉宽度 = 车道宽 + 2.6 m（水涯居大桥约 16.6 m）。
+- **双幅桥合缝**：解放桥两幅桥（各 11 m）净距 0.7 m，外挑人行道后两幅自然拼合，中央只剩一道护栏压顶，不再露出地面绿色。
+- **桥头 / 引道穿插清理**：
+  - boot 顺序改为先 `buildBridges()` 再 `buildRoads()`，贴地要素构建时桥面段已登记进 `BR_GRID`；
+  - 新增 `drapeCut(x,z,base)`：绿地 / 林地贴地顶点若位于桥面投影下且桥面离地 < 1.5 m（桥头引道、低桥），顶点下沉 2.5 m 让三角形斜穿地形被遮挡，不再与桥面 z-fight；高架桥下（净空 > 1.5 m）保持原样；
+  - 桥面投影内不种树；普通道路 / 步道缎带不裁剪，保持在桥下原标高（桥面 0.12 m 起跳，略高于 0.09 m 的路面）。
+- **新增预览图**：`preview_bridge_head.png`（水涯居桥头交叉口俯拍）、`preview_bridge_deck.png`（桥面近景：车道 + 人行道 + 护栏）；并重拍 `preview_bridge_shuiya.png`、`preview_bridge_park.png`、`preview_bridge_jiefang.png`、`preview_bridge_fuxi.png`。
+- 冒烟测试 2/2 通过，控制台 0 报错。
 
 ## V2.5 桥梁与高架（OSM bridge 标签 → 真桥面 + 纵断面 + 桥墩）
 
