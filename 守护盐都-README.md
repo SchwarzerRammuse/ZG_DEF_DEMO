@@ -1,9 +1,25 @@
-# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.6 隧道版）
+# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.7 行人版）
 
 致敬《守护软件园》（Wreck Chengdu）玩法的自贡版 3D 开放世界沙盒网页游戏。**单文件、纯离线**：双击 `守护盐都.html` 用 Chrome / Edge 打开即可游玩（首次点击"开始探索"后自动锁定鼠标）。
 
 **在线试玩**：<https://schwarzerrammuse.github.io/ZG_DEF_DEMO/>（GitHub Pages，由 GitHub Actions 自动构建部署）。
 
+## V2.7 行人系统 + 车-车碰撞
+
+**行人（`spawnPeds` / `updatePeds` / `writePedMatrices`）**
+
+- 360 个低模行人沿主干道 / 次干道（c ≤ 1、宽 ≥ 7 m、非隧道）两侧人行道游走：位置 = 路中线向行进方向右侧偏移（路宽/2 + 1.15 m），与道路缎带的人行道带吻合；生成时排除建筑 / 水域 / 隧道内；优先投放在彩灯公园 2.6 km 内的城区道路，约 1/3「结伴」跟在同一路段的已有行人前后 4~22 m，形成街头小群。
+- 渲染：单个 `InstancedMesh`（1×1×1 Box + MeshLambertMaterial + instanceColor），每行人 6 个实例 = 左腿 / 右腿 / 躯干 / 头 / 左臂 / 右臂（共 2160 实例，1 次 draw call）；腿绕髋部前后摆动、手臂反相摆、躯干随步态起伏 + 奔跑前倾；身高 0.9~1.06 倍随机，上衣 9 色 / 裤子 4 色 / 头肤色 4 色；矩阵每帧重算（DynamicDrawUsage）。
+- 状态机：`walk`（1.15~2.0 m/s 沿路折返）→ `flee`（`explode()` 调 `panicPeds()`：半径 max(3.4r, 42 m) 内行人改向远离爆点、5.8 m/s 奔跑，3.2~5.6 s 后恢复）→ `down`（被车撞倒：滑出 2~4 m、躺地 1.5 s 后爬起逃跑 3~4.5 s）；撞倒 +30 分 / 人。
+- 探针：`window.__zgPeds = { count, mesh, list, traffic, cars, collide, hit, panic, gh }`。
+
+**车-车碰撞（`collidePlayerCar` / `_crashFx` / `updateLooseCars`）**
+
+- 玩家车 vs AI 车流（12 辆）：圆半径 `(len1+len2)×0.33` 检测 → 沿法线施加冲量：AI 车获得 `ovx/ovz` 偏移 + 自旋 `spin` + 1.8 s 失控（速度 ×0.1），偏移指数衰减后回正车道；玩家车沿法线反弹、掉 50% 相对速度。
+- 玩家车 vs 停放车（46 辆）：被撞车获得 `kvx/kvz/kspin`，`updateLooseCars()` 做滑行 + 摩擦衰减 + 撞建筑反弹，模型同步位置/朝向/贴地，仍可上车。
+- 碰撞反馈：相对法向速度 vn > 3 触发音效（>9 为 `boom`，否则 `thud`）+ 镜头震动 + 尘烟；>9 追加碎屑与黑烟；提示「猛烈碰撞 · 撞车 N」；积分 +20+6·vn；撞到行人走 `hitPeds`。
+- 实测（探针）：22 m/s 撞车流 → AI 车 ovz -16.5 / spin -2.15 / stun 1.8，玩家车 22→11 m/s；20 m/s 撞停放车 → 被撞车 kvx 16.4 / kspin -2.3 滑出；`hitPeds` 返回 1、行人状态 down；`panicPeds` 范围内行人全部 flee。
+- 新增预览图：`preview_ped_street.png`（五星街人行道行人近景）、`preview_ped_group.png`（仁和路路口行人簇）。冒烟测试 2/2 通过，控制台 0 报错。
 ## V2.6 隧道（OSM tunnel 标签 → 隧道罩 · 洞门 · 灯带 · 洞内压暗）
 
 把 47 条 `tunnel=*` 道路里的 **27 条可通行车行隧道（约 6.86 km）** 建成真隧道：大安寨隧道（双洞 942 m / 934 m）、汇柴口隧道、富台山隧道（双洞 320 m）、方特恐龙大道隧道（双洞 360 m）、龙汇街、龙汇隧道、簸米湾隧道等。
