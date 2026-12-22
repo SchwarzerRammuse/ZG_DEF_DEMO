@@ -74,6 +74,39 @@ const touch = { moveX: 0, moveY: 0, fire: false, lookX: 0, lookY: 0 };
 //  RENDERER / SCENE
 // =====================================================================
 let renderer, scene, camera, clock;
+// 后处理（Bloom + ACES 电影级调色 + FXAA），由 initPostFX 初始化
+let composer, bloomPass, gradePass, fxaaPass, postEnabled = false;
+const POSTFX_DEFAULT = { strength: 0.35, radius: 0.45, threshold: 0.84, exposure: 0.6, sat: 1.12, con: 1.08, vig: 0.16 };
+// 各时间模式的后处理参数：s=Bloom 强度, r=扩散半径, t=亮度阈值, e=曝光, sat=饱和度, con=对比度, vig=暗角
+const POSTFX_MODES = [
+  { s: 0.34, r: 0.45, t: 0.85, e: 0.56, sat: 1.07, con: 1.07, vig: 0.17 }, // 黄昏
+  { s: 0.16, r: 0.34, t: 0.9, e: 0.56, sat: 1.09, con: 1.07, vig: 0.12 },  // 白天
+  { s: 0.46, r: 0.4, t: 0.85, e: 0.62, sat: 1.12, con: 1.08, vig: 0.2 },   // 夜晚
+];
+// 电影级调色着色器：Narkowicz ACES 近似曲线（S 形对比 + 高光卷收）+ 饱和度 + 暗角
+const FILMIC_GRADE_SHADER = {
+  uniforms: {
+    tDiffuse: { value: null },
+    exposure: { value: 1.0 },
+    saturation: { value: 1.1 },
+    contrast: { value: 1.05 },
+    vignette: { value: 0.14 },
+  },
+  vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float exposure, saturation, contrast, vignette; varying vec2 vUv;
+    vec3 acesFit(vec3 x) { x = max(vec3(0.0), x); return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb * exposure;
+      c = acesFit(c * 1.2) / 0.84;                       // 1.2 对应纯白 1.0 的输出锚点
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, saturation);                   // 饱和度
+      c = (c - 0.5) * contrast + 0.5;                    // 对比度
+      vec2 q = vUv - 0.5;
+      c *= 1.0 - vignette * smoothstep(0.35, 0.95, length(q) * 1.25); // 暗角
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }`,
+};
 let skyDome, skyMat, sunMesh, stars, hemi, sunLight, moonLight;
 let facadeMat, roofMat, glowMats = [];
 let facadeNight = 0, lampGlowMat = null, waterMat = null;
@@ -3414,6 +3447,40 @@ function buildSky() {
   sunMesh = null; stars = null;
 }
 
+function initPostFX(params) {
+  const ok = !!THREE.EffectComposer && !!THREE.RenderPass && !!THREE.UnrealBloomPass && !!THREE.ShaderPass && !!THREE.FXAAShader;
+  postEnabled = ok && params.get('post') !== '0';
+  if (!ok) { if (params.get('post') !== '0') console.warn('后处理模块缺失，已回退到直接渲染'); return; }
+  const w = window.innerWidth, h = window.innerHeight;
+  composer = new THREE.EffectComposer(renderer);
+  composer.addPass(new THREE.RenderPass(scene, camera));
+  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(w, h), POSTFX_DEFAULT.strength, POSTFX_DEFAULT.radius, POSTFX_DEFAULT.threshold);
+  composer.addPass(bloomPass);
+  gradePass = new THREE.ShaderPass(FILMIC_GRADE_SHADER);
+  gradePass.uniforms.exposure.value = POSTFX_DEFAULT.exposure;
+  gradePass.uniforms.saturation.value = POSTFX_DEFAULT.sat;
+  gradePass.uniforms.contrast.value = POSTFX_DEFAULT.con;
+  gradePass.uniforms.vignette.value = POSTFX_DEFAULT.vig;
+  composer.addPass(gradePass);
+  fxaaPass = new THREE.ShaderPass(THREE.FXAAShader);
+  const pr = renderer.getPixelRatio();
+  fxaaPass.material.uniforms.resolution.value.set(1 / (w * pr), 1 / (h * pr));
+  composer.addPass(fxaaPass);
+}
+function resizePostFX() {
+  if (!composer) return;
+  composer.setSize(window.innerWidth, window.innerHeight);
+  const pr = renderer.getPixelRatio();
+  fxaaPass.material.uniforms.resolution.value.set(1 / (window.innerWidth * pr), 1 / (window.innerHeight * pr));
+}
+function togglePostFX() {
+  if (!composer) return;
+  postEnabled = !postEnabled;
+  const b = $('btnPausePost');
+  if (b) b.textContent = '后处理：' + (postEnabled ? '开' : '关');
+  toast('后处理（Bloom / ACES / FXAA）：' + (postEnabled ? '已开启' : '已关闭'), '');
+}
+
 function applyTime() {
   const T = TIME_MODES[state.timeIdx];
   const u = skyMat.uniforms;
@@ -3424,6 +3491,14 @@ function applyTime() {
   scene.fog.color.setHex(T.fog);
   scene.fog.near = T.near; scene.fog.far = T.far;
   renderer.setClearColor(T.horizon);
+  if (bloomPass && gradePass) {
+    const P = POSTFX_MODES[state.timeIdx] || POSTFX_MODES[0];
+    bloomPass.strength = P.s; bloomPass.radius = P.r; bloomPass.threshold = P.t;
+    gradePass.uniforms.exposure.value = P.e;
+    gradePass.uniforms.saturation.value = P.sat;
+    gradePass.uniforms.contrast.value = P.con;
+    gradePass.uniforms.vignette.value = P.vig;
+  }
   sunLight.color.setHex(T.sun); sunLight.intensity = T.sunI;
   hemi.color.setHex(T.skyH); hemi.groundColor.setHex(T.groundH); hemi.intensity = T.hemiI;
   skySunDir = T.sunDir;
@@ -4063,7 +4138,7 @@ function loop(now) {
   updateAmbient(dt);
   if (player) player.model.visible = !player.inCar && !player.onDino && !(state.view === 'fps' && !player.inCar && !player.onDino) && state.mode !== 'start';
   if (state.mode === 'play' || state.mode === 'pause' || state.mode === 'map') updateHUD(dt);
-  renderer.render(scene, camera);
+  if (postEnabled && composer) composer.render(); else renderer.render(scene, camera);
 }
 
 // =====================================================================
@@ -4091,6 +4166,7 @@ async function boot() {
   camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 26000);
   camera.position.set(0, 30, 60);
   clock = { elapsed: 0 };
+  initPostFX(params);
 
   hemi = new THREE.HemisphereLight(0x9aa6de, 0x5c5046, 0.7);
   scene.add(hemi);
@@ -4107,6 +4183,7 @@ async function boot() {
 
   window.addEventListener('resize', () => {
     renderer.setSize(window.innerWidth, window.innerHeight);
+    resizePostFX();
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
   });
@@ -4188,6 +4265,8 @@ async function boot() {
   $('btnPauseMap').addEventListener('click', () => openMap());
   $('btnPauseGuide').addEventListener('click', () => { helpScreen.hidden = false; });
   $('btnPauseTime').addEventListener('click', () => cycleTime());
+  const postBtn = $('btnPausePost');
+  if (postBtn) { postBtn.textContent = '后处理：' + (postEnabled ? '开' : '关'); postBtn.addEventListener('click', () => togglePostFX()); }
   $('btnPauseRestart').addEventListener('click', () => { pauseScreen.hidden = true; state.mode = 'play'; state.score = 0; state.destroyed = 0; state.kills = 0; state.lanterns = 0; state.waveActive = false; state.wave = 0; for (const m of monsters) scene.remove(m.model); monsters.length = 0; for (const p of pickups) { p.taken = false; p.group.visible = true; } for (const b of buildings) { b.alive = true; b.hp = b.hpMax; b.stage = 0; } for (const cl of clusters.values()) buildClusterMesh(cl); teleportTo(LM[0].x, LM[0].z, true); resumeGame(); toast('街区已重置', 'mint'); });
   // pause when map screen closed with Esc handled in keydown
 

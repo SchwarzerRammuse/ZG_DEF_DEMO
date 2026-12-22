@@ -1,6 +1,6 @@
 {
   "name": "zigong-guardians",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "《守护盐都》：以 OpenStreetMap 自贡数据为底图的 3D 开放世界沙盒网页游戏（单文件离线版 + 静态站点版）",
   "license": "MIT",

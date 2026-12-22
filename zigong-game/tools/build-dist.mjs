@@ -4,28 +4,41 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const dist = path.join(root, 'dist');
 
+export const POSTFX_FILES = [
+  'vendor/postfx/CopyShader.js',
+  'vendor/postfx/LuminosityHighPassShader.js',
+  'vendor/postfx/FXAAShader.js',
+  'vendor/postfx/Pass.js',
+  'vendor/postfx/ShaderPass.js',
+  'vendor/postfx/MaskPass.js',
+  'vendor/postfx/EffectComposer.js',
+  'vendor/postfx/RenderPass.js',
+  'vendor/postfx/UnrealBloomPass.js',
+];
+
 fs.rmSync(dist, { recursive: true, force: true });
 fs.mkdirSync(dist, { recursive: true });
 
 const html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
-const css = fs.readFileSync(path.join(root, 'src/style.css'), 'utf8');
 const data = fs.readFileSync(path.join(root, 'data/game-data.json'), 'utf8');
+const game = fs.readFileSync(path.join(root, 'src/game.js'), 'utf8');
+const postfx = POSTFX_FILES.map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
 JSON.parse(data); // 校验数据是合法 JSON
 
-// 1) HTML：把内联的 CSS/数据/Three/游戏脚本替换为外链静态资源
+// 1) HTML：把内联的 CSS/数据/Three/后处理/游戏脚本替换为外链静态资源
 let outHtml = html;
-outHtml = outHtml.replace('<style>\n/*__CSS__*/\n</style>', '<link rel="stylesheet" href="style.css">');
 outHtml = outHtml.replace(/<style>\s*\/\*__CSS__\*\/\s*<\/style>/, '<link rel="stylesheet" href="style.css">');
 outHtml = outHtml.replace(/<script id="map-data" type="application\/json">\/\*__DATA__\*\/<\/script>/, '<script src="data.js"></script>');
 outHtml = outHtml.replace(/<script>\/\*__THREE__\*\/<\/script>/, '<script src="three.min.js"></script>');
+outHtml = outHtml.replace(/<script>\/\*__POSTFX__\*\/<\/script>/, '');
 outHtml = outHtml.replace(/<script>\/\*__GAME__\*\/<\/script>/, '<script src="app.js"></script>');
-for (const marker of ['/*__CSS__*/', '/*__DATA__*/', '/*__THREE__*/', '/*__GAME__*/']) {
+for (const marker of ['/*__CSS__*/', '/*__DATA__*/', '/*__THREE__*/', '/*__POSTFX__*/', '/*__GAME__*/']) {
   if (outHtml.includes(marker)) throw new Error('index.html 中仍有未替换的占位符: ' + marker);
 }
 if (!outHtml.includes('src="app.js"')) throw new Error('index.html 脚本占位符结构与预期不符，请检查 build-dist.mjs');
@@ -37,17 +50,13 @@ fs.writeFileSync(path.join(dist, 'data.js'), 'window.__MAP_DATA_TEXT__=' + data 
 // 3) Three.js：原样拷贝（已压缩）
 fs.copyFileSync(path.join(root, 'vendor/three.min.js'), path.join(dist, 'three.min.js'));
 
-// 4) CSS / 游戏脚本：esbuild 压缩
+// 4) CSS 压缩
 await build({ entryPoints: [path.join(root, 'src/style.css')], minify: true, outfile: path.join(dist, 'style.css'), logLevel: 'warning' });
-await build({
-  entryPoints: [path.join(root, 'src/game.js')],
-  minify: true,
-  target: ['es2020'],
-  legalComments: 'none',
-  outfile: path.join(dist, 'app.js'),
-  logLevel: 'warning',
-  charset: 'utf8',
-});
+
+// 5) 后处理模块 + 游戏脚本合并压缩为 app.js
+const appSrc = postfx + '\n' + game;
+const min = await transform(appSrc, { minify: true, target: 'es2020', legalComments: 'none', charset: 'utf8', loader: 'js' });
+fs.writeFileSync(path.join(dist, 'app.js'), min.code);
 
 const sizes = fs.readdirSync(dist).map((f) => `${f}=${(fs.statSync(path.join(dist, f)).size / 1024).toFixed(0)}KB`);
 console.log('dist built:', sizes.join(', '));

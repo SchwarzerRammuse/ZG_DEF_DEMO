@@ -1,8 +1,19 @@
-# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.2 工程基建与在线试玩版）
+# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.3 后处理增强版）
 
 致敬《守护软件园》（Wreck Chengdu）玩法的自贡版 3D 开放世界沙盒网页游戏。**单文件、纯离线**：双击 `守护盐都.html` 用 Chrome / Edge 打开即可游玩（首次点击"开始探索"后自动锁定鼠标）。
 
 **在线试玩**：<https://schwarzerrammuse.github.io/ZG_DEF_DEMO/>（GitHub Pages，由 GitHub Actions 自动构建部署）。
+
+## V2.3 后处理画面增强（Bloom + ACES 电影调色 + FXAA）
+
+引入 Three.js r128 官方示例后处理链路（`vendor/postfx/`，MIT，打包时与游戏脚本合并，单文件离线形态不变）：
+
+- **HDR 风格辉光（UnrealBloomPass）**：亮度阈值以上的像素产生多级高斯模糊辉光。夜晚的窗灯、路灯、彩灯公园摩天轮与地标灯组会自然“发光晕开”；白天只保留极轻微的柔光。
+- **ACES 电影级调色（自写着色器 `FILMIC_GRADE_SHADER`）**：Narkowicz ACES 近似 S 曲线（压暗阴影、卷收高光、保留白点）+ 饱和度 + 对比度 + 暗角，画面更通透有层次。
+- **FXAA 抗锯齿**：替代原先直接渲染依赖的 MSAA，边缘平滑且兼容后处理。
+- **分时段参数**（`POSTFX_MODES`）：黄昏 / 白天 / 夜晚各自独立的 Bloom 强度、扩散半径、阈值、曝光、饱和度、对比度、暗角；随 `T` 键切换时间自动生效。
+- **可随时开关**：暂停菜单新增「后处理：开/关」按钮，或 URL 参数 `?post=0` 强制关闭（关闭后回退为原直接渲染管线，零损失）；窗口缩放自动同步后处理缓冲与 FXAA 分辨率。
+- 新增预览图：`preview_night_street.png`、`preview_night_caideng.png`（夜景辉光），并重拍 `preview_street.png`、`preview_top_dusk.png`、`preview_lm_lantern.png`、`preview_lm_dino.png`、`preview_lm_caideng.png`。
 
 ## V2.2 工程基建与在线试玩
 
@@ -99,6 +110,7 @@ GTAZG_DEMO/                     （仓库：https://github.com/SchwarzerRammuse/
     tools/smoke.mjs             # 无头 Chrome 冒烟测试（单文件版启动 + dist 版启动并爆炸）
     src/index.html / style.css / game.js
     vendor/three.min.js         # Three.js r128 (MIT)
+    vendor/postfx/              # Three.js r128 官方示例后处理（EffectComposer / UnrealBloomPass / FXAA 等，MIT）
     data/game-data.json         # 清洗后的游戏数据（已入库，离线可直接重建）
     data/raw_*.json, tile_*.json# OSM 原始下载与瓦片（体积大，不入库，可用上面脚本重拉）
     dist/                       # 构建产物（不入库，由 CI 发布到 Pages）
@@ -119,7 +131,7 @@ npm run build:all              # 两个版本一起构建
 node tools/build-data.mjs      # 仅在改了原始数据时需要
 ```
 
-调试参数：`?autostart=1`、`time=0|1|2`（黄昏/白天/夜晚）、`top=1`（鸟瞰）、`at=x,z`（传送）、`map=1`、`probe=1`（控制台车辆探针）、`test=boom|wave|car|dino`、`orbit=<地标id>,dx,dy,dz[,ty]`（固定机位环绕拍摄地标，如 `orbit=shenhai,56,30,86,17`）、`clean=1`（隐藏 HUD 截图）。
+调试参数：`?autostart=1`、`time=0|1|2`（黄昏/白天/夜晚）、`top=1`（鸟瞰）、`at=x,z`（传送）、`map=1`、`probe=1`（控制台车辆探针）、`test=boom|wave|car|dino`、`orbit=<地标id>,dx,dy,dz[,ty]`（固定机位环绕拍摄地标，如 `orbit=shenhai,56,30,86,17`）、`clean=1`（隐藏 HUD 截图）、`post=0`（关闭后处理）。
 
 ## 许可与致谢
 
