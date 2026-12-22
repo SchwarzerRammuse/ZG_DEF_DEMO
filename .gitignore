@@ -7,6 +7,7 @@ zigong-game/data/tile_*.json
 
 # 依赖与缓存
 node_modules/
+zigong-game/dist/
 *.log
 .DS_Store
 Thumbs.db

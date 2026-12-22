@@ -286,7 +286,7 @@ kbd{font:700 11px var(--num);border:1px solid rgba(255,255,255,.35);display:inli
     </div>
     <div class="startFoot">
       地图数据 © OpenStreetMap contributors（ODbL 1.0）· 建筑高度与地标为游戏化演绎，非实地导航<br>
-      原创玩法致敬《守护软件园》· 单文件离线网页 · V2.1 建筑精修版
+      原创玩法致敬《守护软件园》· 单文件离线网页 · V2.2 在线试玩版
     </div>
   </div>
 </div>
@@ -390,7 +390,8 @@ const toastWrap = $('toastWrap');
 const bigBanner = $('bigBanner');
 
 // ---------- data ----------
-const DATA = JSON.parse($('map-data').textContent);
+const _dataEl = $('map-data');
+const DATA = _dataEl ? JSON.parse(_dataEl.textContent) : window.__MAP_DATA_TEXT__;
 const LM = [
   { id: 'caideng', name: '彩灯公园', x: -3772, z: 451, desc: '摩天轮 · 自贡灯会' },
   { id: 'salt', name: '盐业历史博物馆', x: -3559, z: 911, desc: '西秦会馆 · 盐史' },
@@ -4534,6 +4535,7 @@ async function boot() {
   initInput();
   setLoad(100, '盐都已就绪');
   $('btnStart').disabled = false;
+  window.__zgBooted = true;
 
   // events
   $('btnStart').addEventListener('click', () => startGame());
@@ -4570,6 +4572,7 @@ async function boot() {
       if (testMode === 'boom') {
         explode(player.pos.x - Math.sin(camYaw) * 40, 3, player.pos.z - Math.cos(camYaw) * 40, 22, 1400);
         setTimeout(() => explode(player.pos.x - Math.sin(camYaw) * 62 + 12, 3, player.pos.z - Math.cos(camYaw) * 58, 18, 900), 500);
+        window.__zgTestOk = 'boom';
       } else if (testMode === 'wave') { toggleWave(); }
       else if (testMode === 'dino') { if (rideableDinos[0]) { teleportTo(rideableDinos[0].x, rideableDinos[0].z, true); mountDino(rideableDinos[0]); } }
       else if (testMode === 'car') {

@@ -1,0 +1,92 @@
+// 冒烟测试：用本机 Chrome（puppeteer-core 驱动，不额外下载浏览器）打开两种构建产物，
+// 校验启动完成、无控制台报错/未捕获异常，并跑一次爆炸测试用例。
+// 用法：node tools/smoke.mjs   （环境变量 CHROME_PATH 可指定 Chrome 可执行文件）
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import puppeteer from 'puppeteer-core';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(__dirname, '..');
+const repoRoot = path.resolve(root, '..');
+
+function findChrome() {
+  const cands = [
+    process.env.CHROME_PATH,
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+    path.join(process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe'),
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+    'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ].filter(Boolean);
+  for (const c of cands) if (fs.existsSync(c)) return c;
+  throw new Error('未找到 Chrome/Edge，可用环境变量 CHROME_PATH 指定');
+}
+
+const chromePath = findChrome();
+const isLinuxCI = process.platform === 'linux';
+const args = [
+  '--headless=new',
+  '--window-size=1280,720',
+  '--hide-scrollbars',
+  '--mute-audio',
+  '--no-first-run',
+  '--disable-extensions',
+  '--disable-background-networking',
+  '--no-sandbox',
+  '--disable-dev-shm-usage',
+];
+if (isLinuxCI) args.push('--enable-unsafe-swiftshader', '--use-angle=swiftshader');
+
+const cases = [
+  {
+    name: '单文件离线版 · 启动',
+    url: pathToFileURL(path.join(repoRoot, '守护盐都.html')).href + '?x=1',
+    waitFor: () => window.__zgBooted === true,
+  },
+  {
+    name: '静态站点版 · 启动 + 爆炸',
+    url: pathToFileURL(path.join(root, 'dist/index.html')).href + '?autostart=1&time=1&test=boom',
+    waitFor: () => window.__zgBooted === true && window.__zgTestOk === 'boom',
+  },
+];
+
+const browser = await puppeteer.launch({ executablePath: chromePath, headless: true, args });
+let failed = 0;
+const shotDir = path.join(os.tmpdir(), 'zigong-smoke');
+fs.mkdirSync(shotDir, { recursive: true });
+for (const c of cases) {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1280, height: 720 });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    const t = m.text();
+    if (/AudioContext|ReadPixels|GL Driver|Failed to load resource/i.test(t)) return;
+    errors.push('console: ' + t);
+  });
+  const started = Date.now();
+  try {
+    await page.goto(c.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.waitForFunction(c.waitFor, { timeout: 180000, polling: 500 });
+    await new Promise((r) => setTimeout(r, 1500));
+    const shot = path.join(shotDir, c.name.replace(/[^\w\u4e00-\u9fa5]+/g, '_') + '.png');
+    await page.screenshot({ path: shot });
+    if (errors.length) throw new Error(errors.slice(0, 5).join(' | '));
+    console.log(`PASS  ${c.name}  (${((Date.now() - started) / 1000).toFixed(1)}s)  shot=${shot}`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL  ${c.name}  (${((Date.now() - started) / 1000).toFixed(1)}s)\n      ${String(e.message).slice(0, 500)}`);
+  }
+  await page.close();
+}
+await browser.close();
+console.log(failed ? `smoke failed: ${failed}/${cases.length}` : `smoke passed: ${cases.length}/${cases.length}`);
+process.exit(failed ? 1 : 0);

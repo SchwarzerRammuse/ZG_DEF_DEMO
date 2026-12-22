@@ -1,6 +1,16 @@
-# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.1 建筑精修版）
+# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V2.2 工程基建与在线试玩版）
 
 致敬《守护软件园》（Wreck Chengdu）玩法的自贡版 3D 开放世界沙盒网页游戏。**单文件、纯离线**：双击 `守护盐都.html` 用 Chrome / Edge 打开即可游玩（首次点击"开始探索"后自动锁定鼠标）。
+
+**在线试玩**：<https://schwarzerrammuse.github.io/ZG_DEF_DEMO/>（GitHub Pages，由 GitHub Actions 自动构建部署）。
+
+## V2.2 工程基建与在线试玩
+
+- **静态站点版（`zigong-game/dist/`）**：同一份源码同时产出「单文件离线版」和「拆分缓存版」——`index.html` + `style.css`（压缩 13 KB）+ `three.min.js`（589 KB）+ `data.js`（2.5 MB 地图数据，独立缓存）+ `app.js`（esbuild 压缩后仅 120 KB，源码改动后用户只需重新下载这一小块）。数据以 `data.js` 形式加载，本地 `file://` 直接打开 `dist/index.html` 也能玩。
+- **零依赖单文件版保持不变**：`node tools/build.mjs` 仍可直接生成 3.27 MB 的 `守护盐都.html`，不需要 `npm install`；只有压缩版构建与冒烟测试才用到 devDependencies（`esbuild`、`puppeteer-core`）。
+- **冒烟测试（`npm run smoke`）**：用本机 Chrome / Edge 无头模式（puppeteer-core 驱动，不下载浏览器）自动打开两种产物，校验启动完成、无控制台报错/未捕获异常，并跑一次「爆炸拆除」用例（`__zgBooted` / `__zgTestOk` 探针）。
+- **CI 与自动部署（`.github/workflows/ci-pages.yml`）**：推送到 `main` 或 PR 时自动 `npm ci → 构建单文件版 → 构建 dist → 冒烟测试 → 上传产物`；`main` 分支随后自动发布到 GitHub Pages。
+- **开源许可**：新增 `LICENSE`（MIT，含 Three.js 与 OSM/ODbL 第三方声明）。
 
 ## V2.1 建筑与地标精修（对照卫星影像与实景照片）
 
@@ -77,31 +87,43 @@ GTAZG_DEMO/                     （仓库：https://github.com/SchwarzerRammuse/
   守护盐都.html              # 单文件成品（约 3.2 MB，纯离线）
   守护盐都-README.md
   下一步开发计划.md          # 现状问题清单与后续迭代路线
+  LICENSE                    # MIT（含第三方声明）
+  .github/workflows/ci-pages.yml  # CI + GitHub Pages 自动部署
   zigong-game/
+    package.json / package-lock.json  # 仅构建与测试用 devDependencies
     tools/fetch-osm.mjs         # 拉取 OSM 道路/水系/绿地/POI 原始数据（需联网）
     tools/fetch-buildings.mjs   # 3×3 分块拉取全部建筑轮廓（需联网）
     tools/build-data.mjs        # 投影 + 清洗，输出 data/game-data.json
-    tools/build.mjs             # 内联 Three.js + 地图数据 + 源码 → 单文件 HTML
+    tools/build.mjs             # 内联 Three.js + 地图数据 + 源码 → 单文件 HTML（零依赖）
+    tools/build-dist.mjs        # 生成 dist/ 静态站点包（esbuild 压缩 CSS/JS）
+    tools/smoke.mjs             # 无头 Chrome 冒烟测试（单文件版启动 + dist 版启动并爆炸）
     src/index.html / style.css / game.js
     vendor/three.min.js         # Three.js r128 (MIT)
     data/game-data.json         # 清洗后的游戏数据（已入库，离线可直接重建）
     data/raw_*.json, tile_*.json# OSM 原始下载与瓦片（体积大，不入库，可用上面脚本重拉）
+    dist/                       # 构建产物（不入库，由 CI 发布到 Pages）
   ref/shrjy/                    # 《守护软件园》参考仓库本地克隆（MIT，不入库，仅作对照）
 ```
 
-重建命令（需 Node ≥ 18，无需安装任何 npm 依赖；`data/game-data.json` 已随仓库提供）：
+重建命令（需 Node ≥ 18）：
 
 ```powershell
 cd zigong-game
-node tools/build-data.mjs      # 仅在改了原始数据时需要
 node --check src/game.js
-node tools/build.mjs           # 输出 ..\守护盐都.html
+node tools/build.mjs           # 单文件版 → ..\守护盐都.html（零依赖）
+
+npm install                    # 仅首次：装 esbuild + puppeteer-core
+npm run build:dist             # 静态站点版 → dist/
+npm run smoke                  # 无头 Chrome 冒烟测试（可用 CHROME_PATH 指定浏览器）
+npm run build:all              # 两个版本一起构建
+node tools/build-data.mjs      # 仅在改了原始数据时需要
 ```
 
 调试参数：`?autostart=1`、`time=0|1|2`（黄昏/白天/夜晚）、`top=1`（鸟瞰）、`at=x,z`（传送）、`map=1`、`probe=1`（控制台车辆探针）、`test=boom|wave|car|dino`、`orbit=<地标id>,dx,dy,dz[,ty]`（固定机位环绕拍摄地标，如 `orbit=shenhai,56,30,86,17`）、`clean=1`（隐藏 HUD 截图）。
 
 ## 许可与致谢
 
+- 本作代码以 MIT License 开源（见 `LICENSE`）。
 - 地图数据 © OpenStreetMap contributors（ODbL 1.0）。
 - 渲染引擎 Three.js r128（MIT License）。
 - 玩法致敬《守护软件园》/ Wreck Chengdu（作者 PP，<https://shrjy.pangruitao.com/> ，开源地址 <https://github.com/Raytto/shrjy> ，MIT）；V2.0 的天空、立面、粒子、车辆动力学等实现思路参考了该仓库并针对本作架构重写，未直接拷贝其代码；本作代码、模型与文案均为独立实现。
