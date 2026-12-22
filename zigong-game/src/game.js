@@ -129,6 +129,7 @@ const state = {
   locked: false,
   ignoreUnlock: false,
   isTouch: false,
+  freeLook: false, lockFails: 0,   // 指针锁定失败时的自由鼠标视角回退
 };
 const keys = {};
 const touch = { moveX: 0, moveY: 0, fire: false, lookX: 0, lookY: 0 };
@@ -2572,6 +2573,7 @@ function createPlayer() {
   scene.add(model);
   player = {
     pos: new THREE.Vector3(0, 0, 0), vy: 0, grounded: true, heading: 0,
+    jumpBuf: 0, coyote: 0,   // 跳跃输入缓冲 / 离地宽限
     hp: 100, hpMax: 100, lastHurt: -99,
     model, walkT: 0, moving: 0,
     inCar: null, onDino: null,
@@ -3270,6 +3272,7 @@ function enterCar(car) {
   car.occupied = true; car.speed = 0; car.vx = 0; car.vz = 0; car.steer = 0; car.roll = 0; car.pitch = 0; car.smokeT = 0; car.prevVF = 0;
   player.inCar = car;
   player.model.visible = false;
+  player.vy = 0; player.grounded = true; player.jumpBuf = 0; keys[' '] = false;  // 空格是手刹：上车时清掉，避免误触发
   camDist = 13; camPos = null; camClipT = 1;
   toast(`已上车 · ${car.type.name}`, 'gold');
   sfx('honk');
@@ -3288,6 +3291,7 @@ function exitCar() {
   if (buildingAt(px, pz)) { px = car.x; pz = car.z + 2.4; }
   player.pos.set(px, groundH(px, pz), pz);
   player.inCar = null; player.model.visible = true;
+  player.vy = 0; player.grounded = true; player.jumpBuf = 0; keys[' '] = false;  // 下车时不继承手刹按键
   camDist = 8.5; camPos = null; camClipT = 1;
   toast('已下车', '');
   updateHint();
@@ -3834,10 +3838,17 @@ function initInput() {
         else if (state.mode === 'pause') resumeGame();
       }
       if (k === 'm' && state.mode === 'map') closeMap();
+      if (state.mode === 'map') {
+        if (k === '+' || k === '=') zoomMapAt(1.5);
+        else if (k === '-' || k === '_') zoomMapAt(1 / 1.5);
+        else if (k === '0') resetMapView();
+      }
       return;
     }
     if (e.repeat) { keys[k] = true; return; }
     keys[k] = true;
+    // 跳跃缓冲：低帧率时一次短按可能在两帧之间按下又松开，必须在 keydown 直接记账
+    if (k === ' ' && !player.inCar && !player.onDino) player.jumpBuf = 0.18;
     switch (k) {
       case '1': setWeapon(0); break;
       case '2': setWeapon(1); break;
@@ -3848,32 +3859,63 @@ function initInput() {
       case 'j': toggleWave(); break;
       case 'f': interact(); break;
       case 'h': if (player.inCar) sfx('honk'); break;
-      case 'l': if (document.pointerLockElement) { state.ignoreUnlock = true; document.exitPointerLock(); toast('鼠标已释放 · 点击画面继续', ''); } break;
+      case 'r': toggleLookMode(); break;
+      case 'l': if (state.freeLook) toggleLookMode(); else if (document.pointerLockElement) { state.ignoreUnlock = true; document.exitPointerLock(); toast('鼠标已释放 · 点击画面继续', ''); } break;
       case 'escape': if (document.pointerLockElement) { document.exitPointerLock(); } else pauseGame(); break;
     }
   });
   window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
 
+  // 鼠标视角：
+  //   1) 指针锁定成功 → 用 movementX/Y（最佳体验）
+  //   2) 指针锁定不可用/被内嵌浏览器拦截 → 自由鼠标视角 lookFree：直接移动鼠标转视角（光标隐藏）
+  //   3) 任意模式下按住右键拖拽也能转视角（兜底）
+  let lastMX = null, lastMY = null;
   document.addEventListener('mousemove', (e) => {
-    if (state.mode !== 'play' || !state.locked) return;
-    camYaw -= e.movementX * 0.0022;
-    camPitch += e.movementY * 0.0022;
+    const dxc = lastMX === null ? 0 : e.clientX - lastMX, dyc = lastMY === null ? 0 : e.clientY - lastMY;
+    lastMX = e.clientX; lastMY = e.clientY;
+    if (state.mode !== 'play') return;
+    let mx = 0, my = 0;
+    if (state.locked && document.pointerLockElement === canvas) { mx = e.movementX || 0; my = e.movementY || 0; }
+    else if (state.freeLook || keys.lookDrag) {
+      if (Math.abs(dxc) > 220 || Math.abs(dyc) > 220) return;  // 光标重新进入窗口造成的跳变
+      mx = dxc; my = dyc;
+    } else return;
+    if (!mx && !my) return;
+    camYaw -= mx * 0.0022;
+    camPitch += my * 0.0022;
     camPitch = clamp(camPitch, state.view === 'fps' ? -0.9 : 0.06, state.view === 'fps' ? 1.0 : 1.25);
   });
   document.addEventListener('mousedown', (e) => {
     if (state.mode !== 'play') return;
     if (e.target.closest && e.target.closest('button')) return;
-    if (!state.locked && !state.isTouch) { requestLock(); return; }
-    if (e.button === 0) keys.fire = true;
+    if (e.button === 2) { keys.lookDrag = true; return; }
+    if (e.button !== 0) return;
+    if (!state.locked && !state.freeLook && !state.isTouch) { requestLock(); return; }
+    keys.fire = true;
   });
-  document.addEventListener('mouseup', (e) => { if (e.button === 0) keys.fire = false; });
+  document.addEventListener('mouseup', (e) => {
+    if (e.button === 0) keys.fire = false;
+    if (e.button === 2) keys.lookDrag = false;
+  });
+  document.addEventListener('mouseleave', () => { keys.lookDrag = false; });
+  window.addEventListener('contextmenu', (e) => { if (state.mode === 'play') e.preventDefault(); });
   document.addEventListener('pointerlockchange', () => {
+    const wasLocked = state.locked;
     state.locked = document.pointerLockElement === canvas;
-    if (!state.locked) {
-      keys.fire = false;
-      if (state.ignoreUnlock) { state.ignoreUnlock = false; return; }
-      if (state.mode === 'play' && !state.isTouch) pauseGame();
-    }
+    lastMX = null; lastMY = null;
+    if (state.locked) { state.lockFails = 0; if (state.freeLook) { state.freeLook = false; } syncLookClass(); return; }
+    // 从自由视角主动退出锁定时不处理
+    if (!wasLocked && state.freeLook) return;
+    keys.fire = false;
+    if (state.ignoreUnlock) { state.ignoreUnlock = false; return; }
+    if (state.mode === 'play' && !state.isTouch) pauseGame();
+  });
+  document.addEventListener('pointerlockerror', () => {
+    if (state.mode !== 'play' || state.isTouch || state.freeLook) return;
+    state.lockFails++;
+    if (state.lockFails >= 2) enableFreeLook(false);
+    else toast('鼠标锁定未成功 · 点击画面重试，或按 R 切换自由鼠标视角', '');
   });
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
@@ -3887,6 +3929,7 @@ function initInput() {
   // touch
   state.isTouch = matchMedia('(pointer:coarse)').matches || new URLSearchParams(location.search).has('touch');
   if (state.isTouch) setupTouch();
+  else if (typeof canvas.requestPointerLock !== 'function') enableFreeLook(true);
 }
 
 function setupTouch() {
@@ -3930,7 +3973,7 @@ function setupTouch() {
     el.addEventListener('touchend', (e) => { e.preventDefault(); e.stopPropagation(); if (off) off(); }, { passive: false });
   };
   bind('tFire', () => { keys.fire = true; }, () => { keys.fire = false; });
-  bind('tJump', () => { keys[' '] = true; setTimeout(() => { keys[' '] = false; }, 120); });
+  bind('tJump', () => { keys[' '] = true; if (player && !player.inCar && !player.onDino) player.jumpBuf = 0.18; setTimeout(() => { keys[' '] = false; }, 120); });
   bind('tAct', () => interact());
   bind('tWeapon', () => setWeapon(state.weapon === 0 ? 1 : 0));
 }
@@ -4524,35 +4567,180 @@ function renderBigMap() {
 }
 
 const clickablePOIs = [];
-function buildBigMapScreen() {
-  const c = $('bigMap'), ctx = c.getContext('2d');
-  const W = c.width, H = c.height, k = W / MAP_SIZE;
+// 大地图视口：zoom=1 为全图，zoom 越大越近；cx/cy 是视口中心在 bigMapCanvas（3000×3000）里的像素坐标
+const mapView = { zoom: 1, cx: MAP_SIZE / 2, cy: MAP_SIZE / 2, drag: null };
+let mapCtlReady = false;
+const MAP_ZOOM_MIN = 1, MAP_ZOOM_MAX = 12;
+function mapSpan() { return MAP_SIZE / mapView.zoom; }
+function clampMapView() {
+  mapView.zoom = clamp(mapView.zoom, MAP_ZOOM_MIN, MAP_ZOOM_MAX);
+  const half = mapSpan() / 2;
+  mapView.cx = clamp(mapView.cx, half, MAP_SIZE - half);
+  mapView.cy = clamp(mapView.cy, half, MAP_SIZE - half);
+}
+function drawBigMapView() {
+  const c = $('bigMap'); if (!c) return;
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  clampMapView();
+  const span = mapSpan(), k = W / span;
+  const sx = mapView.cx - span / 2, sy = mapView.cy - span / 2;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  ctx.drawImage(bigMapCanvas, 0, 0, W, H);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(bigMapCanvas, sx, sy, span, span, 0, 0, W, H);
+  // 放大后叠一层细网格做空间参照（原生 3000px: 25px≈167m, 12.5px≈83m）
+  if (mapView.zoom >= 2.2) {
+    const step = mapView.zoom >= 5 ? 12.5 : 25;
+    ctx.strokeStyle = 'rgba(190,220,255,.08)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let gx = Math.floor(sx / step) * step; gx <= sx + span; gx += step) { const px = (gx - sx) * k; ctx.moveTo(px, 0); ctx.lineTo(px, H); }
+    for (let gy = Math.floor(sy / step) * step; gy <= sy + span; gy += step) { const py = (gy - sy) * k; ctx.moveTo(0, py); ctx.lineTo(W, py); }
+    ctx.stroke();
+  }
+  // POI 标记（屏幕坐标每次重算，点击命中直接用 p.px / p.pz）
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const p of clickablePOIs) {
+    const [mx, mz] = w2m(p.x, p.z);
+    p.px = (mx - sx) * k; p.pz = (mz - sy) * k;
+    if (p.px < -30 || p.px > W + 30 || p.pz < -30 || p.pz > H + 30) continue;
+    const zf = 1 + Math.min(0.75, (mapView.zoom - 1) * 0.16);
+    const rr = (p.major ? 8 : 5) * (p.major ? zf : Math.min(1.4, zf));
+    ctx.beginPath(); ctx.arc(p.px, p.pz, rr, 0, TAU);
+    ctx.fillStyle = p.major ? '#ffbc34' : '#93f5d6'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = '#0d1822'; ctx.stroke();
+    if (p.major) {
+      ctx.font = '800 15px "Microsoft YaHei UI",sans-serif';
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(6,12,20,.9)'; ctx.strokeText(p.name, p.px, p.pz - 17);
+      ctx.fillStyle = '#fff2c8'; ctx.fillText(p.name, p.px, p.pz - 17);
+    }
+  }
+  // 玩家位置标记
+  const plx = player.inCar ? player.inCar.x : player.pos.x, plz = player.inCar ? player.inCar.z : player.pos.z;
+  const [pmx, pmz] = w2m(plx, plz);
+  const ppx = (pmx - sx) * k, ppy = (pmz - sy) * k;
+  if (ppx > -24 && ppx < W + 24 && ppy > -24 && ppy < H + 24) {
+    ctx.beginPath(); ctx.arc(ppx, ppy, 7, 0, TAU); ctx.fillStyle = '#ff5a4a'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.font = '700 12px "Microsoft YaHei UI",sans-serif';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(6,12,20,.85)'; ctx.strokeText('你在这里', ppx, ppy + 20);
+    ctx.fillStyle = '#ffd9d3'; ctx.fillText('你在这里', ppx, ppy + 20);
+  }
+  const zl = $('mapZoomLabel'); if (zl) zl.textContent = mapView.zoom < 1.05 ? '全图' : mapView.zoom.toFixed(1) + '×';
+}
+// 以画布坐标 (cx, cy) 为焦点缩放；不传则用画布中心
+function zoomMapAt(factor, cx, cy) {
+  const c = $('bigMap');
+  const W = c.width, H = c.height;
+  const fx = clamp((cx === undefined ? W / 2 : cx) / W, 0, 1), fy = clamp((cy === undefined ? H / 2 : cy) / H, 0, 1);
+  const span0 = mapSpan();
+  const mx = mapView.cx - span0 / 2 + fx * span0, my = mapView.cy - span0 / 2 + fy * span0;
+  const nz = clamp(mapView.zoom * factor, MAP_ZOOM_MIN, MAP_ZOOM_MAX);
+  if (Math.abs(nz - mapView.zoom) < 1e-6) return;
+  mapView.zoom = nz;
+  const span1 = mapSpan();
+  mapView.cx = mx + (0.5 - fx) * span1;
+  mapView.cy = my + (0.5 - fy) * span1;
+  drawBigMapView();
+}
+function resetMapView() {
+  mapView.zoom = 1; mapView.cx = MAP_SIZE / 2; mapView.cy = MAP_SIZE / 2;
+  drawBigMapView();
+}
+function initMapCtl() {
+  if (mapCtlReady) return;
+  mapCtlReady = true;
+  const c = $('bigMap');
+  const ptrs = new Map();
+  let pinchD = 0;
+  const toCanvas = (ev) => {
+    const r = c.getBoundingClientRect();
+    return [(ev.clientX - r.left) * (c.width / r.width), (ev.clientY - r.top) * (c.height / r.height)];
+  };
+  c.addEventListener('wheel', (ev) => {
+    if (state.mode !== 'map') return;
+    ev.preventDefault();
+    const [cx, cy] = toCanvas(ev);
+    const d = ev.deltaY * (ev.deltaMode === 1 ? 0.05 : ev.deltaMode === 2 ? 0.5 : 0.0015);
+    zoomMapAt(Math.exp(-clamp(d, -0.6, 0.6)), cx, cy);
+  }, { passive: false });
+  c.addEventListener('dblclick', (ev) => {
+    if (state.mode !== 'map') return;
+    ev.preventDefault();
+    if (mapView.zoom >= MAP_ZOOM_MAX - 0.1) { resetMapView(); return; }
+    const [cx, cy] = toCanvas(ev);
+    zoomMapAt(1.9, cx, cy);
+  });
+  c.addEventListener('pointerdown', (ev) => {
+    if (state.mode !== 'map') return;
+    if (ev.button === 2) return;
+    try { c.setPointerCapture(ev.pointerId); } catch (e) {}
+    ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (ptrs.size === 1) {
+      mapView.drag = { x: ev.clientX, y: ev.clientY, cx: mapView.cx, cy: mapView.cy, moved: 0 };
+    } else if (ptrs.size === 2) {
+      const a = [...ptrs.values()];
+      pinchD = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+      mapView.drag = null;
+    }
+  });
+  c.addEventListener('pointermove', (ev) => {
+    if (state.mode !== 'map' || !ptrs.has(ev.pointerId)) return;
+    ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (ptrs.size === 2) {   // 双指捏合缩放
+      const a = [...ptrs.values()];
+      const d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+      if (pinchD > 0 && d > 0 && Math.abs(d - pinchD) > 0.5) {
+        const r = c.getBoundingClientRect();
+        const mxp = (a[0].x + a[1].x) / 2, myp = (a[0].y + a[1].y) / 2;
+        zoomMapAt(d / pinchD, (mxp - r.left) * c.width / r.width, (myp - r.top) * c.height / r.height);
+      }
+      pinchD = d;
+      return;
+    }
+    const d = mapView.drag; if (!d) return;
+    const r = c.getBoundingClientRect();
+    const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
+    d.moved = Math.max(d.moved, Math.hypot(dx, dy));
+    if (d.moved > 4) {
+      if (mapView.zoom <= 1) return;   // 全图时无需平移
+      mapView.cx = d.cx - dx * mapSpan() / r.width;
+      mapView.cy = d.cy - dy * mapSpan() / r.height;
+      clampMapView(); drawBigMapView();
+    }
+  });
+  const endPtr = (ev) => {
+    if (!ptrs.has(ev.pointerId)) return;
+    ptrs.delete(ev.pointerId);
+    if (ptrs.size === 1) {   // 捏合结束剩一指：重置拖拽基准
+      const p = [...ptrs.values()][0];
+      mapView.drag = { x: p.x, y: p.y, cx: mapView.cx, cy: mapView.cy, moved: 99 };
+      return;
+    }
+    if (ptrs.size > 0) return;
+    const d = mapView.drag; mapView.drag = null;
+    if (d && d.moved <= 4 && ev.type === 'pointerup') {
+      const [cx, cy] = toCanvas(ev);
+      let best = null, bd = 24 * 24;
+      for (const p of clickablePOIs) { const dd = (p.px - cx) ** 2 + (p.pz - cy) ** 2; if (dd < bd) { bd = dd; best = p; } }
+      if (best) { closeMap(); teleportTo(best.x, best.z); }
+    }
+  };
+  c.addEventListener('pointerup', endPtr);
+  c.addEventListener('pointercancel', endPtr);
+  $('mapZoomIn').addEventListener('click', (e) => { e.stopPropagation(); zoomMapAt(1.6); });
+  $('mapZoomOut').addEventListener('click', (e) => { e.stopPropagation(); zoomMapAt(1 / 1.6); });
+  $('mapZoomReset').addEventListener('click', (e) => { e.stopPropagation(); resetMapView(); });
+  $('mapClose').addEventListener('click', (e) => { e.stopPropagation(); closeMap(); });
+}
+function buildBigMapScreen() {
+  initMapCtl();
   clickablePOIs.length = 0;
   // extra pois from data
   const extras = DATA.pois.filter((p) => ['park', 'museum', 'attraction', 'theme_park', 'stadium', 'sports_centre', 'townhall', 'suburb'].includes(p.k) && !LM.some((l) => Math.abs(l.x - p.x) + Math.abs(l.z - p.z) < 220) && !/碑|匾|楹联|题诗|墓|铭/.test(p.n));
   const list = [...LM.map((l) => ({ name: l.name, x: l.x, z: l.z, desc: l.desc, major: true })),
     ...extras.filter((p) => p.k !== 'suburb').slice(0, 22).map((p) => ({ name: p.n, x: p.x, z: p.z, desc: kindLabel(p.k), major: false })),
     ...extras.filter((p) => p.k === 'suburb').slice(0, 10).map((p) => ({ name: p.n, x: p.x, z: p.z, desc: '街道', major: false }))];
-  ctx.font = '700 13px "Microsoft YaHei UI",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const p of list) {
-    const [mx, mz] = w2m(p.x, p.z);
-    const px = mx * k, pz = mz * k;
-    p.px = px; p.pz = pz;
-    clickablePOIs.push(p);
-    ctx.beginPath(); ctx.arc(px, pz, p.major ? 8 : 5, 0, TAU);
-    ctx.fillStyle = p.major ? '#ffbc34' : '#93f5d6'; ctx.fill();
-    ctx.lineWidth = 2; ctx.strokeStyle = '#0d1822'; ctx.stroke();
-    if (p.major) {
-      ctx.font = '800 15px "Microsoft YaHei UI",sans-serif';
-      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(6,12,20,.9)'; ctx.strokeText(p.name, px, pz - 17);
-      ctx.fillStyle = '#fff2c8'; ctx.fillText(p.name, px, pz - 17);
-    }
-  }
-  // player marker
-  const [pmx, pmz] = w2m(player.pos.x, player.pos.z);
-  ctx.beginPath(); ctx.arc(pmx * k, pmz * k, 7, 0, TAU); ctx.fillStyle = '#ff5a4a'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke();
+  for (const p of list) clickablePOIs.push(p);
   // side list
   const listEl = $('poiList'); listEl.innerHTML = '';
   for (const p of list) {
@@ -4562,13 +4750,7 @@ function buildBigMapScreen() {
     el.addEventListener('click', () => { closeMap(); teleportTo(p.x, p.z); });
     listEl.appendChild(el);
   }
-  $('bigMap').onclick = (ev) => {
-    const r = c.getBoundingClientRect();
-    const cx = (ev.clientX - r.left) * (W / r.width), cy = (ev.clientY - r.top) * (H / r.height);
-    let best = null, bd = 22 * 22;
-    for (const p of clickablePOIs) { const d = (p.px - cx) ** 2 + (p.pz - cy) ** 2; if (d < bd) { bd = d; best = p; } }
-    if (best) { closeMap(); teleportTo(best.x, best.z); }
-  };
+  resetMapView();
 }
 function kindLabel(k) {
   return ({ park: '公园', museum: '博物馆', attraction: '景点', theme_park: '主题乐园', stadium: '体育场', sports_centre: '体育中心', townhall: '政府', suburb: '街道' })[k] || '地点';
@@ -4783,11 +4965,18 @@ function updatePlayer(dt) {
   // jump / gravity（贴地：跟随地形高度，走上坡自动抬升，走下坡自然落回）
   const px0 = player.pos.x, pz0 = player.pos.z;
   const gh0 = groundH(px0, pz0);
-  if (keys[' '] && player.grounded) { player.vy = 10.5; player.grounded = false; sfx('tick'); }
+  if (player.grounded) player.coyote = 0.12; else player.coyote = Math.max(0, (player.coyote || 0) - dt);
+  if (player.jumpBuf > 0) player.jumpBuf = Math.max(0, player.jumpBuf - dt);
+  const wantJump = player.jumpBuf > 0 || keys[' '];
+  if (wantJump && (player.grounded || player.coyote > 0) && player.vy <= 0.01) {
+    player.vy = inWater ? 7.6 : 10.5;
+    player.grounded = false; player.coyote = 0; player.jumpBuf = 0;
+    sfx('tick');
+  }
   if (!player.grounded) {
     player.vy -= 30 * dt;
     player.pos.y += player.vy * dt;
-    if (player.pos.y <= gh0) { player.pos.y = gh0; player.vy = 0; player.grounded = true; }
+    if (player.pos.y <= gh0 && player.vy <= 0) { player.pos.y = gh0; player.vy = 0; player.grounded = true; }
   } else player.pos.y = gh0;
   player.model.position.copy(player.pos);
   player.model.rotation.y = player.heading;
@@ -5036,8 +5225,31 @@ function updateGame(dt) {
 // =====================================================================
 //  FLOW: START / PAUSE / MAP / LOAD
 // =====================================================================
-function requestLock() {
+function syncLookClass() {
+  document.body.classList.toggle('freelook', !!(state.freeLook && state.mode === 'play' && !state.isTouch));
+}
+function enableFreeLook(silent) {
+  if (state.freeLook) return;
+  state.freeLook = true; state.lockFails = 0;
+  if (document.pointerLockElement) { state.ignoreUnlock = true; document.exitPointerLock(); }
+  syncLookClass();
+  if (!silent && state.mode === 'play') toast('已切换自由鼠标视角：直接移动鼠标转视角 · 左键开火 · 右键拖拽亦可 · 按 R 切回指针锁定', 'mint');
+}
+function toggleLookMode() {
   if (state.isTouch) return;
+  if (state.freeLook) {
+    state.freeLook = false; state.lockFails = 0;
+    state.ignoreUnlock = true; if (document.pointerLockElement) document.exitPointerLock();
+    syncLookClass();
+    requestLock();
+    toast('鼠标视角：指针锁定 · 点击画面锁定鼠标', '');
+  } else {
+    enableFreeLook(true);
+    toast('鼠标视角：自由模式 · 移动鼠标即转视角（无需锁定），按 R 切回', 'mint');
+  }
+}
+function requestLock() {
+  if (state.isTouch || state.freeLook) return;
   try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
 }
 function startGame() {
@@ -5045,9 +5257,15 @@ function startGame() {
   startScreen.hidden = true;
   hud.hidden = false;
   state.mode = 'play';
+  state.lockFails = 0;
   if (state.isTouch) $('touchUI').hidden = false;
   applyTime();
   requestLock();
+  syncLookClass();
+  // 看门狗：有些内嵌浏览器会静默忽略 requestPointerLock（不报错也不锁定）→ 800ms 后仍未锁定则自动进入自由鼠标视角
+  setTimeout(() => {
+    if (state.mode === 'play' && !state.locked && !state.freeLook && !state.isTouch && !document.pointerLockElement) enableFreeLook(false);
+  }, 900);
   refreshAreaName();
   toast('欢迎来到盐都 · 点击画面锁定鼠标，按 J 开启守城挑战', 'gold');
   bigBannerShow('守护盐都', '自贡 · 盐都 · 恐龙 · 彩灯', 2.2);
@@ -5055,18 +5273,22 @@ function startGame() {
 function pauseGame() {
   if (state.mode !== 'play') return;
   state.mode = 'pause';
-  keys.fire = false;
+  keys.fire = false; keys.lookDrag = false;
   for (const k in keys) keys[k] = false;
   $('pauseInfo').innerHTML = `破坏积分 <b>${state.score}</b> · 已拆建筑 <b>${state.destroyed}</b> · 彩灯 <b>${state.lanterns}/${state.lanternTotal}</b><br>地图数据 © OpenStreetMap contributors`;
+  const lookBtn = $('btnPauseLook'); if (lookBtn) lookBtn.textContent = '鼠标视角：' + (state.freeLook ? '自由' : '指针锁定');
   pauseScreen.hidden = false;
   $('touchUI').hidden = true;
+  syncLookClass();
   if (document.pointerLockElement) { state.ignoreUnlock = true; document.exitPointerLock(); }
 }
 function resumeGame() {
   pauseScreen.hidden = true;
   state.mode = 'play';
+  state.lockFails = 0;
   if (state.isTouch) $('touchUI').hidden = false;
   requestLock();
+  syncLookClass();
   clock && (clock.last = performance.now());
   lastFrame = performance.now();
 }
@@ -5076,8 +5298,9 @@ function openMap() {
   else if (state.mode !== 'start') return;
   else state.mapOpenFrom = 'start';
   state.mode = 'map';
-  keys.fire = false;
+  keys.fire = false; keys.lookDrag = false;
   for (const k in keys) keys[k] = false;
+  syncLookClass();
   buildBigMapScreen();
   mapScreen.hidden = false;
   $('touchUI').hidden = true;
@@ -5089,6 +5312,7 @@ function closeMap() {
   state.mode = 'play';
   if (state.isTouch) $('touchUI').hidden = false;
   requestLock();
+  syncLookClass();
   lastFrame = performance.now();
 }
 
@@ -5235,6 +5459,14 @@ async function boot() {
   initInput();
   setLoad(100, '盐都已就绪');
   $('btnStart').disabled = false;
+  window.__zgCtl = {
+    state, keys,
+    get player() { return player; },
+    get yaw() { return camYaw; }, get pitch() { return camPitch; }, get dist() { return camDist; },
+    get t() { return clock.elapsed; },
+    gh: (x, z) => groundH(x, z),
+    mapView, clickablePOIs, zoomMapAt, resetMapView,
+  };
   window.__zgBooted = true;
 
   // events
@@ -5248,6 +5480,8 @@ async function boot() {
   $('btnPauseTime').addEventListener('click', () => cycleTime());
   const postBtn = $('btnPausePost');
   if (postBtn) { postBtn.textContent = '后处理：' + (postEnabled ? '开' : '关'); postBtn.addEventListener('click', () => togglePostFX()); }
+  const lookBtn0 = $('btnPauseLook');
+  if (lookBtn0) lookBtn0.addEventListener('click', () => { toggleLookMode(); lookBtn0.textContent = '鼠标视角：' + (state.freeLook ? '自由' : '指针锁定'); });
   $('btnPauseRestart').addEventListener('click', () => { pauseScreen.hidden = true; state.mode = 'play'; state.score = 0; state.destroyed = 0; state.kills = 0; state.lanterns = 0; state.waveActive = false; state.wave = 0; for (const m of monsters) scene.remove(m.model); monsters.length = 0; for (const p of pickups) { p.taken = false; p.group.visible = true; } for (const b of buildings) { b.alive = true; b.hp = b.hpMax; b.stage = 0; } for (const cl of clusters.values()) buildClusterMesh(cl); teleportTo(LM[0].x, LM[0].z, true); resumeGame(); toast('街区已重置', 'mint'); });
   // pause when map screen closed with Esc handled in keydown
 

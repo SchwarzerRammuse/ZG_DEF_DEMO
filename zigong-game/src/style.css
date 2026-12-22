@@ -137,7 +137,13 @@ kbd{font:700 11px var(--num);border:1px solid rgba(255,255,255,.35);display:inli
 
 #mapScreen .mapLayout{display:flex;gap:18px;max-width:96vw;max-height:94vh}
 .mapCanvasWrap{position:relative;background:#0e1824;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center}
-#bigMap{display:block;width:min(78vh,860px);height:min(78vh,860px);cursor:crosshair}
+#bigMap{display:block;width:min(78vh,860px);height:min(78vh,860px);cursor:grab;touch-action:none}
+#bigMap:active{cursor:grabbing}
+.mapZoom{position:absolute;right:10px;top:10px;display:flex;align-items:center;gap:5px;background:rgba(8,16,26,.86);padding:4px 8px;border-radius:12px;font-size:12px;color:#cfe0ee;user-select:none}
+.mapZoom button{padding:3px 9px;font-size:12.5px;border-radius:8px;background:rgba(255,255,255,.08);border:1px solid var(--line);color:#e8f1f8;cursor:pointer}
+.mapZoom button:hover{background:rgba(255,188,52,.2);border-color:rgba(255,188,52,.5)}
+#mapZoomLabel{min-width:42px;text-align:center;color:var(--gold-l);font-weight:700}
+body.freelook #world{cursor:none}
 .mapHint{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:rgba(8,16,26,.82);padding:4px 14px;border-radius:16px;font-size:12px;color:#cfe0ee;white-space:nowrap}
 .mapSide{width:280px;max-height:86vh;display:flex;flex-direction:column;background:#132131;border:1px solid var(--line);border-radius:14px;padding:16px}
 .mapSide h2{margin:0 0 8px;font-size:20px;color:var(--gold-l);letter-spacing:2px}
