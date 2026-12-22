@@ -11,6 +11,40 @@ const M_PER_LAT = 110540;
 const M_PER_LON = 111320 * Math.cos((LAT0 * Math.PI) / 180);
 const proj = (lat, lon) => [Math.round((lon - LON0) * M_PER_LON), Math.round((LAT0 - lat) * M_PER_LAT)];
 
+// ---- 世界可玩范围裁剪：西到贡井区艾叶古镇（x=-12399），东到彩灯大世界（x=+4108）----
+// OSM 跨边界道路会带出数公里以外的几何（曾把 bounds 撑到 ±15 km），统一在这里裁掉，保证地图视野与地形网格紧凑
+const CLIP = { minX: -13100, maxX: 7600, minZ: -11100, maxZ: 8200 };
+const inClip = (x, z) => x >= CLIP.minX && x <= CLIP.maxX && z >= CLIP.minZ && z <= CLIP.maxZ;
+function clipPolyline(flat) {
+  // 平铺 [x,z,x,z...] 按矩形做 Liang–Barsky 裁剪，返回若干段（每段平铺数组）
+  const out = [];
+  let cur = null;
+  const n = flat.length / 2;
+  for (let i = 0; i + 3 < n * 2; i += 2) {
+    const x1 = flat[i], z1 = flat[i + 1], x2 = flat[i + 2], z2 = flat[i + 3];
+    const dx = x2 - x1, dz = z2 - z1;
+    let t0 = 0, t1 = 1, ok = true;
+    for (const [p, q] of [[-dx, x1 - CLIP.minX], [dx, CLIP.maxX - x1], [-dz, z1 - CLIP.minZ], [dz, CLIP.maxZ - z1]]) {
+      if (p === 0) { if (q < 0) { ok = false; break; } }
+      else { const r = q / p; if (p < 0) { if (r > t1) { ok = false; break; } if (r > t0) t0 = r; } else { if (r < t0) { ok = false; break; } if (r < t1) t1 = r; } }
+    }
+    if (!ok) { cur = null; continue; }
+    const ax = x1 + dx * t0, az = z1 + dz * t0, bx = x1 + dx * t1, bz = z1 + dz * t1;
+    if (!cur) { cur = [ax, az]; out.push(cur); }
+    else {
+      const lx = cur[cur.length - 2], lz = cur[cur.length - 1];
+      if (Math.hypot(lx - ax, lz - az) > 0.5) { cur = [ax, az]; out.push(cur); }
+    }
+    cur.push(bx, bz);
+    if (t1 < 1) cur = null;
+  }
+  return out.filter((r) => {
+    let len = 0; for (let i = 2; i < r.length; i += 2) len += Math.hypot(r[i] - r[i - 2], r[i + 1] - r[i - 1]);
+    return len >= 3;
+  });
+}
+const polyCenter = (flat) => { let sx = 0, sz = 0; const n = flat.length / 2; for (let i = 0; i < flat.length; i += 2) { sx += flat[i]; sz += flat[i + 1]; } return [sx / n, sz / n]; };
+
 const rawFeat = JSON.parse(fs.readFileSync(path.join(dataDir, 'raw_osm_features.json'), 'utf8'));
 const rawBuild = JSON.parse(fs.readFileSync(path.join(dataDir, 'raw_osm_buildings.json'), 'utf8'));
 
@@ -74,21 +108,24 @@ for (const w of featWays.values()) {
     const raw = wayCoords(w);
     if (raw.length < 2) continue;
     const pts = raw.map(([la, lo]) => proj(la, lo));
-    // skip microscopic stubs
-    let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-    if (len < 3) continue;
-    const flat = []; for (const p of pts) flat.push(p[0], p[1]);
-    const rec = { c: ROAD_CLASS(hw), w: Math.round((ROAD_W[hw] || 5) * 10) / 10, p: flat, n: t.name || '' };
-    if (t.bridge && t.bridge !== 'no') rec.b = 1;
-    if (t.tunnel && t.tunnel !== 'no') rec.tn = 1;
-    roads.push(rec);
+    const flatAll = []; for (const p of pts) flatAll.push(p[0], p[1]);
+    for (const flat of clipPolyline(flatAll)) {
+      let len = 0; for (let i = 2; i < flat.length; i += 2) len += Math.hypot(flat[i] - flat[i - 2], flat[i + 1] - flat[i - 1]);
+      if (len < 3) continue;
+      const rec = { c: ROAD_CLASS(hw), w: Math.round((ROAD_W[hw] || 5) * 10) / 10, p: flat, n: t.name || '' };
+      if (t.bridge && t.bridge !== 'no') rec.b = 1;
+      if (t.tunnel && t.tunnel !== 'no') rec.tn = 1;
+      roads.push(rec);
+    }
   } else if (t.railway === 'rail' || t.railway === 'narrow_gauge' || t.railway === 'light_rail') {
     const raw = wayCoords(w);
     if (raw.length < 2) continue;
-    const flat = []; for (const [la, lo] of raw) { const p = proj(la, lo); flat.push(p[0], p[1]); }
-    const rr = { p: flat, k: t.railway };
-    if (t.bridge && t.bridge !== 'no') rr.b = 1;
-    rails.push(rr);
+    const flatAll = []; for (const [la, lo] of raw) { const p = proj(la, lo); flatAll.push(p[0], p[1]); }
+    for (const flat of clipPolyline(flatAll)) {
+      const rr = { p: flat, k: t.railway };
+      if (t.bridge && t.bridge !== 'no') rr.b = 1;
+      rails.push(rr);
+    }
   }
 }
 
@@ -115,6 +152,8 @@ for (const w of featWays.values()) {
   const flat = flatOf(pts);
   const area = polyArea(flat);
   if (area < 80) continue;
+  const [pcx, pcz] = polyCenter(flat);
+  if (!inClip(pcx, pcz)) continue;
   const geom = { p: flat, a: Math.round(area), n: t.name || '' };
   const isWater = (t.natural && WATER_KEEP.has(t.natural)) || t.waterway === 'riverbank' || t.landuse === 'reservoir' || t.landuse === 'basin';
   if (isWater) { water.push(geom); continue; }
@@ -138,6 +177,8 @@ for (const rel of relations) {
     const flat = flatOf(pts);
     const area = polyArea(flat);
     if (area < 200) continue;
+    const [pcx, pcz] = polyCenter(flat);
+    if (!inClip(pcx, pcz)) continue;
     const geom = { p: flat, a: Math.round(area), n: t.name || '' };
     if (t.natural === 'water' || t.waterway === 'riverbank') water.push(geom);
     else if (t.leisure === 'park' || t.leisure === 'garden') parks.push(geom);
@@ -152,8 +193,8 @@ for (const w of featWays.values()) {
   if (t.tunnel === 'culvert' || t.layer === '-1') continue;
   const raw = wayCoords(w);
   if (raw.length < 2) continue;
-  const flat = []; for (const [la, lo] of raw) { const p = proj(la, lo); flat.push(p[0], p[1]); }
-  waters.push({ p: flat, w: t.waterway === 'river' ? 26 : 7, n: t.name || '' });
+  const flatAll = []; for (const [la, lo] of raw) { const p = proj(la, lo); flatAll.push(p[0], p[1]); }
+  for (const flat of clipPolyline(flatAll)) waters.push({ p: flat, w: t.waterway === 'river' ? 26 : 7, n: t.name || '' });
 }
 
 // ---- buildings ----
@@ -195,6 +236,7 @@ for (const w of rawBuild.elements) {
   const bw = maxX - minX, bd = maxZ - minZ;
   if (bw < 3 && bd < 3) continue;
   if (bw > 600 || bd > 600) continue;
+  if (!inClip((minX + maxX) / 2, (minZ + maxZ) / 2)) continue;
   const flat = flatOf(pts);
   const area = polyArea(flat);
   if (area < 16) continue;
@@ -226,6 +268,7 @@ for (const el of rawFeat.elements) {
     let sx = 0, sz = 0; for (const [la, lo] of raw) { const p = proj(la, lo); sx += p[0]; sz += p[1]; }
     cx = Math.round(sx / raw.length); cz = Math.round(sz / raw.length);
   } else continue;
+  if (!inClip(cx, cz)) continue;
   const kind = t.tourism || t.leisure || t.historic || t.amenity || t.place || '';
   if (!['museum', 'attraction', 'theme_park', 'zoo', 'park', 'stadium', 'sports_centre', 'townhall', 'place_of_worship', 'historic', 'suburb', 'city', 'town'].includes(kind)) continue;
   pois.push({ n: t.name, k: kind, x: cx, z: cz, alt: t.alt_name || '' });

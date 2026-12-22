@@ -13,8 +13,9 @@ fs.mkdirSync(dataDir, { recursive: true });
 const LAT0 = 29.36, LON0 = 104.805;
 const M_PER_LAT = 110540;
 const M_PER_LON = 111320 * Math.cos((LAT0 * Math.PI) / 180);
-const X0 = -8500, X1 = 8000, Z0 = -11300, Z1 = 8000;   // 覆盖 OSM 数据全范围（meta.bounds ±8140/-10854/7430/7781）并留余量
-const NX = 151, NZ = 177;
+// 覆盖可玩范围（build-data.mjs 的 CLIP：x -13100..7600, z -11100..8200，含贡井区 / 艾叶古镇）并留余量
+const X0 = -13600, X1 = 8200, Z0 = -11400, Z1 = 8400;
+const NX = 199, NZ = 177;   // 约 110 m × 112 m 网格
 const DX = (X1 - X0) / (NX - 1), DZ = (Z1 - Z0) / (NZ - 1);
 const ZOOM = 13;
 

@@ -107,6 +107,10 @@ const LM = [
   { id: 'nanhu', name: '南湖公园', x: -2818, z: 4133, desc: '南湖 · 体育馆' },
   { id: 'laoyan', name: '老盐场1957', x: -2846, z: -1418, desc: '工业遗产' },
   { id: 'ziliujing', name: '自流井区政府', x: -2952, z: 2194, desc: '自流井老城' },
+  // V3.1 西扩贡井区（坐标取自 OSM：贡井老街-河街历史文化街区 / 张伯卿公馆 / 艾叶镇）
+  { id: 'gongjing', name: '贡井老街', x: -9370, z: 1046, desc: '河街盐运 · 贡井盐场' },
+  { id: 'zhangboqing', name: '张家花园', x: -8749, z: 1828, desc: '张伯卿公馆 · 民国园林' },
+  { id: 'aiye', name: '艾叶古镇', x: -12388, z: 409, desc: '盐运古道 · 艾叶滩' },
 ];
 const TIME_MODES = [
   { name: '黄昏', clock: '17:34', top: 0x263f86, horizon: 0xff9458, bottom: 0xb65a3c, sun: 0xffc98a, sunI: 0.84, skyH: 0xbcc4f0, groundH: 0x6a6058, hemiI: 0.94, fog: 0xd08a6c, near: 300, far: 3100, sunDir: [-0.6, 0.2, 0.34], sunVis: 1.0, night: 0.22, winNight: 0.0, cloudAmt: 0.9, cloudLit: 0xffb47e, cloudDark: 0x4c4674, haze: 0xff9c66, lamp: 1.0 },
@@ -119,7 +123,7 @@ const state = {
   mode: 'start',
   timeIdx: 0,
   score: 0, combo: 1, comboTimer: 0, hitStreak: 0,
-  destroyed: 0, kills: 0, lanterns: 0, lanternTotal: 36,
+  destroyed: 0, kills: 0, lanterns: 0, lanternTotal: 45,
   wave: 0, waveActive: false, waveAlive: 0, waveTotal: 0, waveTimer: 0, waveIntro: 0,
   weapon: 0, view: 'tps',
   cooldownQ: 0, fireCd: 0, rebuildHold: 0,
@@ -2431,6 +2435,190 @@ function buildLandmarkGov(lm) {
   addLandmarkBase(lm, g);
 }
 
+// ---------------------------------------------------------------------
+//  V3.1 贡井区地标 A：贡井老街（河街历史文化街区）—— 石牌坊 + 川南民居 + 盐码头
+// ---------------------------------------------------------------------
+// 找最近的一条宽河段（宽 ≥ 20 m 的水道线），返回最近点 / 方向，用于把古桥对齐到旭水河上
+function nearestRiverAt(x, z) {
+  let best = 1e9, res = null;
+  for (const w of DATA.waters) {
+    if (w.w < 20) continue;
+    const p = w.p;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], L2 = dx * dx + dz * dz || 1;
+      let t = ((x - p[i]) * dx + (z - p[i + 1]) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const px = p[i] + dx * t, pz = p[i + 1] + dz * t, d = Math.hypot(x - px, z - pz);
+      if (d < best) { best = d; res = { x: px, z: pz, dx, dz, d, n: w.n }; }
+    }
+  }
+  return res;
+}
+// 川南民居（青瓦坡顶 + 木穿斗 + 亮窗 + 檐下红灯笼），face=±1 表示门窗朝 ±x（朝街）
+function gongjingHouse(g, cx, cz, face, wallM, timberM, tileM, winM, lanternM) {
+  const W = 7.6, H = 6.4, D = 10.4, y0 = 0.6;
+  g.add(box(W, H, D, wallM, cx, y0 + H / 2, cz));
+  for (const yy of [y0 + 3.3, y0 + H + 0.05]) g.add(box(W + 0.25, 0.3, D + 0.25, timberM, cx, yy, cz));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(box(0.34, H, 0.34, timberM, cx + sx * (W / 2 - 0.1), y0 + H / 2, cz + sz * (D / 2 - 0.1)));
+  const fx = cx - face * (W / 2 + 0.07);
+  for (const yy of [y0 + 1.8, y0 + 4.7]) for (const sz of [-2.7, 2.7]) g.add(box(0.14, 1.25, 1.9, winM, fx, yy, cz + sz));
+  // 坡屋顶（屋脊沿 z 向）
+  const roofY = y0 + H + 1.15;
+  for (const sx of [-1, 1]) { const sl = box(4.7, 0.34, D + 1.0, tileM, cx + sx * 1.95, roofY, cz); sl.rotation.z = -sx * 0.58; g.add(sl); }
+  g.add(box(0.6, 0.4, D + 1.05, tileM, cx, roofY + 1.32, cz));
+  // 檐下红灯笼
+  const lx = cx - face * (W / 2 + 0.95);
+  for (const sz of [-3.4, 3.4]) {
+    g.add(cyl(0.03, 0.03, 0.5, 4, timberM, lx, y0 + H - 0.35, cz + sz));
+    const lan = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), lanternM); lan.position.set(lx, y0 + H - 0.9, cz + sz); g.add(lan);
+  }
+}
+function gongjingBoat(g, x, y, z, ry, wood, woodL) {
+  const b = new THREE.Group();
+  b.add(box(3.4, 1.1, 12, wood, 0, 0.55, 0));
+  b.add(box(2.8, 0.25, 11, woodL, 0, 1.12, 0));
+  b.add(box(2.2, 1.7, 3.4, wood, 0, 1.9, -2.6));
+  b.add(cyl(0.11, 0.14, 7, 6, lambert(0x4f3622), 0, 3.4, 2.2));
+  b.position.set(x, y, z); b.rotation.y = ry;
+  g.add(b);
+}
+function buildLandmarkGongjing(lm) {
+  const g = new THREE.Group();
+  const stone = lambert(0xb9b3a5), stoneD = lambert(0x9d978b), tile = lambert(0x474c50), timber = lambert(0x5d4632);
+  const wallM = lambert(0xdcd6c8), winM = lambert(0x3a2f26, 0xffc25a, 0.3), lanternM = lambert(0xd8352a, 0xff3a20, 1.25);
+  g.add(box(126, 0.6, 84, lambert(0x8a867c), 0, 0.3, 2));
+  g.add(box(10, 0.66, 66, lambert(0x9c968c), 0, 0.33, -4));           // 青石板老街
+  // ----- 三间四柱石牌坊（入口朝 +z）-----
+  const gz = 30;
+  for (const px of [-7.6, -2.7, 2.7, 7.6]) {
+    g.add(box(1.6, 1.1, 1.6, stoneD, px, 0.6 + 0.55, gz));
+    g.add(box(0.95, 8.4, 0.95, stone, px, 0.6 + 4.2, gz));
+    g.add(box(1.25, 0.35, 1.25, stoneD, px, 0.6 + 8.6, gz));
+  }
+  g.add(box(17.6, 0.95, 1.1, stone, 0, 0.6 + 7.4, gz));
+  g.add(box(17.0, 0.7, 0.8, stoneD, 0, 0.6 + 6.1, gz));
+  for (const [bw, bx, by] of [[8.8, 0, 10.6], [4.8, -5.2, 9.15], [4.8, 5.2, 9.15]]) {
+    g.add(box(bw, 0.36, 2.2, tile, bx, 0.6 + by, gz));
+    g.add(box(bw * 0.86, 0.5, 1.2, lambert(0x3c4044), bx, 0.6 + by + 0.4, gz));
+  }
+  const plaque = makeSign('贡井老街', '河街历史文化街区 · 贡井盐场', 9.4, 2.5, 'rgba(30,22,14,.95)', '#ffcf6a');
+  plaque.position.set(0, 0.6 + 9.9, gz + 0.3); g.add(plaque);
+  // ----- 街两侧川南民居（各 4 栋）-----
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) gongjingHouse(g, s * (10.8 + i * 7.95), 17 - i * 11.6, s, wallM, timber, tile, winM, lanternM);
+  // ----- 河街盐码头：下行石阶 + 系船桩 + 盐船 -----
+  for (let k = 0; k < 4; k++) g.add(box(18 - k * 2.2, 0.42, 1.9, stoneD, 0, 0.6 - k * 0.15, -31 - k * 1.9));
+  for (const bx of [-9.5, 9.5]) g.add(cyl(0.24, 0.3, 1.3, 8, timber, bx, 0.6 + 0.65, -31.5));
+  gongjingBoat(g, -8, 0.6, -38.5, 0.16, lambert(0x6a4a30), lambert(0x9a7a52));
+  gongjingBoat(g, 7.4, 0.6, -39.6, -0.1, lambert(0x5f4229), lambert(0x8f6f4a));
+  addLandmarkBase(lm, g);
+}
+
+// ---------------------------------------------------------------------
+//  V3.1 贡井区地标 B：张家花园（张伯卿公馆）—— 民国中西合璧公馆 + 园林
+// ---------------------------------------------------------------------
+function buildLandmarkZhangGarden(lm) {
+  const g = new THREE.Group();
+  const brick = lambert(0xa8a398), brickD = lambert(0x8e897e), stone = lambert(0xbdb7a8), white = lambert(0xece7db);
+  const tile = lambert(0x494d51), dark = lambert(0x32363a), glass = lambert(0x33526a, 0xffcf7a, 0.22);
+  const green = lambert(0x30573c), water = lambert(0x2c6a88, 0x0d3a55, 0.3), red = lambert(0xb2372c, 0x8a1e16, 0.4);
+  const y0 = 0.5;
+  g.add(box(112, 0.5, 84, lambert(0x777a70), 0, 0.25, 2));
+  // ----- 围墙 + 门楼 -----
+  g.add(box(104, 1.9, 0.7, white, 0, y0 + 0.95, 36));
+  g.add(box(104, 1.9, 0.7, white, 0, y0 + 0.95, -34));
+  for (const sx of [-1, 1]) g.add(box(0.7, 1.9, 70, white, sx * 52, y0 + 0.95, 1));
+  g.add(box(12, 5.2, 2.4, brick, 0, y0 + 2.6, 36));
+  g.add(box(13.8, 0.5, 3.2, tile, 0, y0 + 5.45, 36));
+  g.add(box(6.4, 3.2, 0.3, dark, 0, y0 + 1.6, 37.25));
+  const gateSign = signPlane('张家花园', null, 7.2, 1.9, 'rgba(28,22,14,.94)', '#ffd27a');
+  gateSign.position.set(0, y0 + 4.5, 37.3); g.add(gateSign);
+  // ----- 主楼：二层公馆（台基 + 拱券外廊 + 四坡顶 + 穹顶小亭）-----
+  g.add(box(44, 1.1, 23, stone, 0, y0 + 0.55, -10));
+  g.add(box(32, 11.4, 15, brick, 0, y0 + 1.1 + 5.7, -10));
+  for (let i = 0; i <= 6; i++) g.add(box(0.8, 5.6, 0.8, white, -13.5 + i * 4.5, y0 + 1.1 + 2.8, 0.4));
+  for (let i = 0; i < 6; i++) {
+    const arch = new THREE.Mesh(new THREE.CylinderGeometry(2.25, 2.25, 0.8, 12, 1, false, 0, Math.PI), white);
+    arch.rotation.set(Math.PI / 2, 0, Math.PI / 2); arch.position.set(-11.25 + i * 4.5, y0 + 1.1 + 5.6, 0.4); g.add(arch);
+  }
+  g.add(box(33, 0.5, 3.6, white, 0, y0 + 1.1 + 6.45, 1.2));          // 外廊檐板 / 二层阳台
+  g.add(box(33, 0.55, 0.35, white, 0, y0 + 1.1 + 7.15, 2.85));        // 阳台栏杆
+  for (let i = 0; i < 6; i++) g.add(box(2.0, 1.6, 0.2, glass, -11.25 + i * 4.5, y0 + 1.1 + 8.6, -2.4));
+  for (let i = 0; i < 5; i++) g.add(box(1.4, 2.2, 0.2, dark, -10 + i * 5, y0 + 1.1 + 2.0, -2.4));
+  for (const s of [-1, 1]) {
+    g.add(box(9, 8.6, 12.5, brickD, s * 20.5, y0 + 1.1 + 4.3, -10));
+    const r = new THREE.Mesh(new THREE.ConeGeometry(8.8, 3.0, 4), tile); r.rotation.y = Math.PI / 4; r.scale.z = 0.84; r.position.set(s * 20.5, y0 + 1.1 + 8.6 + 1.5, -10); g.add(r);
+    g.add(box(4.6, 1.6, 0.2, glass, s * 20.5, y0 + 1.1 + 5.4, -3.7));
+  }
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(23.2, 4.8, 4), tile);
+  roof.rotation.y = Math.PI / 4; roof.scale.z = 0.5; roof.position.set(0, y0 + 1.1 + 11.4 + 2.4, -10); g.add(roof);
+  g.add(cyl(2.4, 2.6, 2.6, 12, white, 0, y0 + 1.1 + 11.4 + 5.8, -10));
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(2.5, 14, 10, 0, TAU, 0, Math.PI / 2), lambert(0x8a8f83));
+  dome.position.set(0, y0 + 1.1 + 11.4 + 7.1, -10); g.add(dome);
+  g.add(cyl(0.1, 0.14, 2.6, 6, dark, 0, y0 + 1.1 + 11.4 + 10.9, -10));
+  // ----- 园林：池塘 + 亭 + 假山 + 树 + 甬道 -----
+  g.add(box(24, 0.26, 15, water, 26, y0 + 0.16, 16));
+  for (const [bx, bz, bw, bd] of [[26, 8.2, 25, 0.7], [26, 23.8, 25, 0.7], [13.8, 16, 0.7, 15.6], [38.2, 16, 0.7, 15.6]]) g.add(box(bw, 0.5, bd, stone, bx, y0 + 0.25, bz));
+  const px = -26, pz = 14;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(cyl(0.24, 0.28, 4.4, 8, red, px + sx * 2.5, y0 + 2.4, pz + sz * 2.5));
+  g.add(box(6.6, 0.35, 6.6, red, px, y0 + 4.7, pz));
+  const pr = new THREE.Mesh(new THREE.ConeGeometry(5.4, 2.6, 4), tile); pr.rotation.y = Math.PI / 4; pr.position.set(px, y0 + 6.2, pz); g.add(pr);
+  g.add(cyl(0.12, 0.2, 1.6, 6, dark, px, y0 + 8.3, pz));
+  for (const [rx, rz, rr] of [[-12, 22, 2.6], [-15.5, 24, 1.9], [-9, 24.5, 1.6]]) { const rock = new THREE.Mesh(new THREE.SphereGeometry(rr, 8, 6), lambert(0x8c8a84)); rock.position.set(rx, y0 + rr * 0.7, rz); rock.scale.y = 0.8; g.add(rock); }
+  for (const [tx, tz, th] of [[12, 28, 5.5], [-36, 27, 6], [-42, -22, 5], [42, -24, 5.5], [6, 10, 4.6]]) {
+    g.add(cyl(0.28, 0.38, th, 6, lambert(0x5a4330), tx, y0 + th / 2, tz));
+    const cn = new THREE.Mesh(new THREE.SphereGeometry(th * 0.42, 10, 8), green); cn.position.set(tx, y0 + th + th * 0.2, tz); g.add(cn);
+  }
+  g.add(box(3.2, 0.2, 30, lambert(0xbcb6a8), 0, y0 + 0.1, 20));
+  const sign = makeSign('张家花园', '张伯卿公馆 · 民国九年', 18, 5, 'rgba(24,30,22,.92)', '#ffcf6a');
+  sign.position.set(0, 22, -10); g.add(sign);
+  addLandmarkBase(lm, g);
+}
+
+// ---------------------------------------------------------------------
+//  V3.1 贡井区地标 C：艾叶古镇（艾叶滩）—— 门楼 + 古镇街屋 + 旭水河古石桥
+// ---------------------------------------------------------------------
+function buildLandmarkAiye(lm) {
+  const g = new THREE.Group();
+  const stone = lambert(0xb3ada0), stoneD = lambert(0x938d82), tile = lambert(0x474c50), timber = lambert(0x5d4632);
+  const wallM = lambert(0xd7d1c2), winM = lambert(0x3a2f26, 0xffc25a, 0.3), lanternM = lambert(0xd8352a, 0xff3a20, 1.25);
+  g.add(box(110, 0.6, 60, lambert(0x8a867c), 0, 0.3, 4));
+  g.add(box(8, 0.66, 52, lambert(0x9c968c), 0, 0.33, 2));
+  // ----- 古镇门楼（朝 +z）-----
+  for (const px of [-5.4, 5.4]) { g.add(box(1.4, 1.0, 1.4, stoneD, px, 0.6 + 0.5, 22)); g.add(box(0.9, 8.0, 0.9, stone, px, 0.6 + 4.0, 22)); }
+  g.add(box(13.2, 0.95, 1.05, stone, 0, 0.6 + 7.3, 22));
+  g.add(box(13.8, 0.4, 2.0, tile, 0, 0.6 + 8.5, 22));
+  g.add(box(11.6, 0.55, 1.1, lambert(0x3c4044), 0, 0.6 + 8.95, 22));
+  const plaque = signPlane('艾叶滩', null, 6.8, 1.9, 'rgba(30,22,14,.95)', '#ffcf6a');
+  plaque.position.set(0, 0.6 + 6.3, 22.56); g.add(plaque);
+  // ----- 街两侧古镇街屋（各 3 栋）-----
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) gongjingHouse(g, s * (11 + i * 7.95), 10 - i * 11.5, s, wallM, timber, tile, winM, lanternM);
+  // ----- 码头木船 -----
+  for (const bx of [-8.5, 8.5]) g.add(cyl(0.24, 0.3, 1.3, 8, timber, bx, 0.6 + 0.65, -21));
+  gongjingBoat(g, -7.5, 0.6, -27, 0.14, lambert(0x6a4a30), lambert(0x9a7a52));
+  gongjingBoat(g, 6.6, 0.6, -27.8, -0.12, lambert(0x5f4229), lambert(0x8f6f4a));
+  // ----- 旭水河古石桥（自动对齐最近的宽河段，桥面沿水流垂直方向跨河）-----
+  const rv = nearestRiverAt(lm.x, lm.z);
+  if (rv && rv.d < 1500 && rv.d > 30) {
+    const bg = new THREE.Group();
+    const deckY = 2.7;   // 河面 y≈0，平坦石梁桥抬高
+    bg.add(box(36, 0.85, 7.4, stone, 0, deckY, 0));
+    for (const sz of [-1, 1]) {
+      bg.add(box(36, 0.42, 0.42, stoneD, 0, deckY + 0.78, sz * 3.5));
+      for (let i = 0; i <= 8; i++) bg.add(box(0.42, 1.05, 0.42, stoneD, -17 + i * 4.25, deckY + 0.62, sz * 3.5));
+    }
+    for (const px of [-9, 0, 9]) bg.add(box(2.6, deckY, 7.9, stoneD, px, deckY / 2, 0));
+    for (const px of [-4.5, 4.5]) {
+      const a = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, 7.05, 12, 1, false, 0, Math.PI), lambert(0x252c33));
+      a.rotation.set(Math.PI / 2, 0, Math.PI / 2); a.position.set(px, 1.9, 0); bg.add(a);
+    }
+    bg.position.set(rv.x - lm.x, 0, rv.z - lm.z);
+    bg.rotation.y = Math.atan2(rv.dx, rv.dz);
+    g.add(bg);
+  }
+  const sign = makeSign('艾叶古镇', '旭水河古码头 · 盐运古道', 16, 4.6, 'rgba(26,20,12,.92)', '#ffcf6a');
+  sign.position.set(0, 18, 0); g.add(sign);
+  addLandmarkBase(lm, g);
+}
+
 // =====================================================================
 //  DINO MODEL (statue + rideable + mount)
 // =====================================================================
@@ -2721,7 +2909,7 @@ function spawnCars() {
   const candidates = DATA.roads.filter((r) => r.c <= 2 && r.w >= 5 && r.p.length >= 6 && /[\u4e00-\u9fa5]/.test(r.n));
   let placed = 0, guard = 0;
   const used = new Set();
-  while (placed < 46 && guard++ < 4000) {
+  while (placed < 58 && guard++ < 4000) {
     const r = candidates[Math.floor(rng() * candidates.length)];
     if (!r || used.has(r)) continue;
     used.add(r);
@@ -2755,7 +2943,7 @@ function buildTraffic() {
   const rng = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
   const cands = DATA.roads.filter((r) => r.c <= 1 && r.w >= 9 && r.p.length >= 18);
   let guard = 0;
-  while (traffic.length < 12 && cands.length && guard++ < 400) {
+  while (traffic.length < 18 && cands.length && guard++ < 400) {
     const k = Math.floor(rng() * cands.length);
     const r = cands[k];
     let L = 0;
@@ -3028,7 +3216,13 @@ function spawnPeds() {
     const n = r.p.length / 2, i = (Math.floor(n / 2) * 2) | 0;
     return r._len >= 40 && Math.hypot(r.p[i] - (-3772), r.p[i + 1] - 451) < 2600;
   });
-  const target = 360;
+  // V3.1 第二热点：贡井老街 1.6 km 内道路（贡井城区）
+  const gjHot = cands.filter((r) => {
+    if (down.includes(r)) return false;
+    const n = r.p.length / 2, i = (Math.floor(n / 2) * 2) | 0;
+    return r._len >= 40 && Math.hypot(r.p[i] - (-9370), r.p[i + 1] - 1046) < 1600;
+  });
+  const target = 420;
   let guard = 0;
   const P = _pp;
   while (peds.length < target && guard++ < 40000) {
@@ -3039,7 +3233,8 @@ function spawnPeds() {
       r = o.road;
       t = clamp(o.t + (rng() < 0.5 ? -1 : 1) * (4 + rng() * 18), 3, r._len - 3);
     } else {
-      const pool = (down.length && rng() < 0.62) ? down : cands;
+      const pick = rng();
+      const pool = (down.length && pick < 0.5) ? down : (gjHot.length && pick < 0.72) ? gjHot : cands;
       r = pool[Math.floor(rng() * pool.length)];
       if (r._len < 40) continue;
       t = 4 + rng() * (r._len - 8);
@@ -4530,7 +4725,11 @@ function applyTime() {
 // =====================================================================
 //  HUD / MINIMAP / MAP
 // =====================================================================
-const MAP_SIZE = 3000, MAP_SCALE = 0.15, MAP_CX = -355, MAP_CZ = -1536;
+const MAP_SIZE = 3000;
+// 地图投影中心 / 比例由数据实际包围盒推导（V3.1 西扩到贡井区后自动适配；当前约 x -13100..7600, z -11100..8200）
+const _MB = DATA.meta.bounds;
+const MAP_CX = (_MB[0] + _MB[2]) / 2, MAP_CZ = (_MB[1] + _MB[3]) / 2;
+const MAP_SCALE = Math.min(0.15, (MAP_SIZE - 130) / Math.max(_MB[2] - _MB[0], _MB[3] - _MB[1], 1));
 function w2m(x, z) { return [(x - MAP_CX) * MAP_SCALE + MAP_SIZE / 2, (z - MAP_CZ) * MAP_SCALE + MAP_SIZE / 2]; }
 
 function renderBigMap() {
@@ -5435,6 +5634,9 @@ async function boot() {
   buildLandmarkNanhu(LM[6]);
   buildLandmarkLaoyan(LM[7]);
   buildLandmarkGov(LM[8]);
+  buildLandmarkGongjing(LM[9]);
+  buildLandmarkZhangGarden(LM[10]);
+  buildLandmarkAiye(LM[11]);
   // rideable dinos
   spawnRideableDino(LM[0].x, LM[0].z, '盐都霸王龙');
   spawnRideableDino(LM[3].x, LM[3].z, '恐龙博物馆霸王龙');
