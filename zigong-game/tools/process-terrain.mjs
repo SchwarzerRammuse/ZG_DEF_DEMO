@@ -32,6 +32,7 @@ const P = {
   VALLEY_H: envN('ZG_T_VALLEY_H', 11), VALLEY_IN: envN('ZG_T_VALLEY_IN', 10), VALLEY_PEAK: envN('ZG_T_VALLEY_PEAK', 55),
   VALLEY_OUT: envN('ZG_T_VALLEY_OUT', 180), VALLEY_END: envN('ZG_T_VALLEY_END', 300),
   BRIDGE_CLEAR: envN('ZG_T_BRIDGE_CLEAR', 130),
+  LAND_FLOOR: envN('ZG_T_LAND_FLOOR', 0.8),   // 陆地最低台面（防洪堤 / 驳岸基座，m），水面强制 0
 };
 const x0 = raw.x0, z0 = raw.z0;
 const X1 = raw.x0 + (raw.nx - 1) * raw.dx, Z1 = raw.z0 + (raw.nz - 1) * raw.dz;
@@ -127,6 +128,50 @@ function pointInPoly(x, z, p) {
 }
 const smoothstep = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const inWaterPoly = (x, z) => { for (const wp of waterPolys) { if (x < wp.bb[0] || x > wp.bb[2] || z < wp.bb[1] || z > wp.bb[3]) continue; if (pointInPoly(x, z, wp.p)) return true; } return false; };
+// V3.8 水面掩膜（修「55 m 网格抓不住 26 m 宽河 → 岸外台地高程插值把河面埋掉」）：
+//   ① 沿 waters 河道中线按 w/2 + WAT_MARGIN（默认 40 m ≈ 半格对角线）强制 h=0；
+//   ② 与水域多边形（data.water）相交的网格单元，其 4 个角节点全部强制 h=0（膨胀半格）。
+const WAT_MARGIN = envN('ZG_T_WAT_MARGIN', 40);
+const cpBuckets = new Map();
+for (const w of data.waters || []) {
+  if (!w.p || w.p.length < 4) continue;
+  const hw = (w.w || 10) / 2 + WAT_MARGIN;
+  for (let i = 0; i + 3 < w.p.length; i += 2) addSegment(cpBuckets, w.p[i], w.p[i + 1], w.p[i + 2], w.p[i + 3], { hw });
+}
+function minDistHw(map, x, z, limit) {
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+  let best = limit + 1;
+  for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
+    const arr = map.get(keyOf(cx + ox, cz + oz)); if (!arr) continue;
+    for (const s of arr) { const d = distSeg(x, z, s) - s.hw; if (d < best) best = d; }
+  }
+  return best;
+}
+const waterMask = new Uint8Array(N);
+{
+  const mark = (ix, iz) => { if (ix >= 0 && ix < nx && iz >= 0 && iz < nz) waterMask[iz * nx + ix] = 1; };
+  for (const wp of waterPolys) {
+    const [bx0, bz0, bx1, bz1] = wp.bb;
+    const i0 = Math.max(0, Math.floor((bx0 - x0) / dx) - 1), i1 = Math.min(nx - 2, Math.floor((bx1 - x0) / dx) + 1);
+    const j0 = Math.max(0, Math.floor((bz0 - z0) / dz) - 1), j1 = Math.min(nz - 2, Math.floor((bz1 - z0) / dz) + 1);
+    // 多边形顶点所在的单元直接标记（处理窄小 / 尖角）
+    for (let k = 0; k < wp.p.length; k += 2) {
+      const vx = Math.floor((wp.p[k] - x0) / dx), vz = Math.floor((wp.p[k + 1] - z0) / dz);
+      mark(vx, vz); mark(vx + 1, vz); mark(vx, vz + 1); mark(vx + 1, vz + 1);
+    }
+    // 单元 9 采样点（格心 / 四角 / 四边中点）任一位于多边形内 → 4 角节点清零
+    for (let iz = j0; iz <= j1; iz++) for (let ix = i0; ix <= i1; ix++) {
+      const cx0 = x0 + ix * dx, cz0 = z0 + iz * dz, mx = cx0 + dx / 2, mz = cz0 + dz / 2;
+      let hit = false;
+      for (let a = 0; a < 3 && !hit; a++) for (let b = 0; b < 3 && !hit; b++) {
+        const X = a === 0 ? cx0 : a === 1 ? mx : cx0 + dx, Z = b === 0 ? cz0 : b === 1 ? mz : cz0 + dz;
+        if (X < bx0 || X > bx1 || Z < bz0 || Z > bz1) continue;
+        if (pointInPoly(X, Z, wp.p)) hit = true;
+      }
+      if (hit) { mark(ix, iz); mark(ix + 1, iz); mark(ix, iz + 1); mark(ix + 1, iz + 1); }
+    }
+  }
+}
 const SPAN_ROAD = Math.ceil(P.ROAD_BLEND / CELL) + 1;
 const SPAN_WAT = Math.ceil(P.VALLEY_END / CELL) + 1;
 const SPAN_BR = Math.ceil(P.BRIDGE_CLEAR / CELL) + 2;
@@ -170,8 +215,9 @@ for (let iz = 0; iz < nz; iz++) {
     const x = x0 + ix * dx, z = z0 + iz * dz;
     const idx = iz * nx + ix;
     // ---- 自然地形保留遮罩 m（1 自然，0 压平）----
+    const forcedWater = waterMask[idx] === 1 || minDistHw(cpBuckets, x, z, 0) <= 0;
     let m = 1;
-    if (!inWaterPoly(x, z)) {
+    if (!forcedWater) {
       const dR = minDist(segBuckets, x, z, SPAN_ROAD, P.ROAD_BLEND);
       if (dR < P.ROAD_FLAT) m = 0; else if (dR < P.ROAD_BLEND) m = Math.min(m, smoothstep(P.ROAD_FLAT, P.ROAD_BLEND, dR));
       if (m > 0) {
@@ -201,13 +247,16 @@ for (let iz = 0; iz < nz; iz++) {
     maskStat[idx] = m;
     const natural = Math.max(0, sampleRaw(x, z) - BASE);
     let hh;
-    if (inWaterPoly(x, z)) hh = 0;
-    else if (lmFlat) hh = lmT;
+    if (forcedWater) hh = 0;
     else {
-      const t = terraceAt(x, z);
-      hh = Math.max(natural * m, t);
-      if (nearRim < 1) hh = nearLmT * (1 - nearRim) + hh * nearRim;
-      if (hh > 0 && natural * m <= 0.05 && t > 0.05) terNodes++;
+      if (lmFlat) hh = lmT;
+      else {
+        const t = terraceAt(x, z);
+        hh = Math.max(natural * m, t);
+        if (nearRim < 1) hh = nearLmT * (1 - nearRim) + hh * nearRim;
+        if (hh > 0 && natural * m <= 0.05 && t > 0.05) terNodes++;
+      }
+      if (hh < P.LAND_FLOOR) hh = P.LAND_FLOOR;   // V3.8: 陆地最低台面，河面被烘托出 0.8 m 驳岸
     }
     hh = Math.round(hh * 10) / 10;
     h[idx] = hh;

@@ -864,7 +864,7 @@ function buildUrbanGround() {
       w._a = a; w._b = b; w._c = c; w._d = d;
     }
   };
-  prep(DATA.parks); prep(DATA.waters);
+  prep(DATA.parks); prep(DATA.water || []); // V3.8: 水域多边形是 DATA.water（DATA.waters 是河道中线）
   const insideAny = (polys, x, z) => {
     for (const w of polys || []) {
       if (x < w._a || x > w._b || z < w._c || z > w._d) continue;
@@ -878,11 +878,15 @@ function buildUrbanGround() {
     return false;
   };
   const pos = [], col = [], uv = [], idx = [];
+  const RZ = { minX: -4750, maxX: -2700, minZ: 100, maxZ: 4700 }; // 红圈片区（与 tools/landmarks.mjs ZILIUJING_ZONE 一致）
+  const rzAreaKm2 = (RZ.maxX - RZ.minX) * (RZ.maxZ - RZ.minZ) / 1e6;
+  let redTiles = 0;
   for (const [k, kind] of cells) {
     const i = Math.round(k / 100003), j = k - i * 100003;
     const xa = i * CS, za = j * CS, xb = xa + CS, zb = za + CS;
     const cx = xa + CS / 2, cz = za + CS / 2;
-    if (insideAny(DATA.waters, cx, cz) || insideAny(DATA.parks, cx, cz)) continue;
+    if (insideAny(DATA.water || [], cx, cz) || insideAny(DATA.parks, cx, cz)) continue;
+    if (cx >= RZ.minX && cx <= RZ.maxX && cz >= RZ.minZ && cz <= RZ.maxZ) redTiles++;
     const ya = terrSample(xa, za) + 0.04, yb = terrSample(xb, za) + 0.04, yc = terrSample(xa, zb) + 0.04, yd = terrSample(xb, zb) + 0.04;
     const n = hash01(xa * 0.031 + za * 0.017);
     // kind 1 沥青（暗冷灰）/ 2 混凝土院坝（浅暖灰）——整体压暗，避免过曝发白
@@ -904,7 +908,8 @@ function buildUrbanGround() {
   const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: makeUrbanTexture(), vertexColors: true }));
   mesh.frustumCulled = false; mesh.receiveShadow = true;
   scene.add(mesh);
-  window.__zgUrban = { tiles: pos.length / 12, km2: +((pos.length / 12) * CS * CS / 1e6).toFixed(2), cs: CS };
+  const okTiles = pos.length / 12;
+  window.__zgUrban = { tiles: okTiles, km2: +(okTiles * CS * CS / 1e6).toFixed(2), cs: CS, redZoneTiles: redTiles, redZoneKm2: +(redTiles * CS * CS / 1e6).toFixed(2), redZoneAreaKm2: +rzAreaKm2.toFixed(2), zoneShare: +(redTiles * CS * CS / 1e6 / rzAreaKm2 * 100).toFixed(1) };
 }function buildRoads() {
   const ROAD_COL = [
     [64, 70, 78],   // major

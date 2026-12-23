@@ -20,7 +20,7 @@ description: 《守护盐都》地理数据管线：坐标系换算、data/game-
 
 | 键 | 形态 | 说明 |
 | --- | --- | --- |
-| `buildings` | `{p:[x,z,x,z…] 足迹、h 高度、t 类型 0 低层 / 1 高层 / 2 商铺、n 名称可空、r 来源 id}` | 当前 9771 栋。`r` 为 OSM way id（实测可到 1.57e9！）；程序填充为 `800000000+`（贡井/艾叶）、`900000000+`（自流井沿街）、**`2000000000+`（街坊级填充，绝不能低于 1.6e9）** |
+| `buildings` | `{p:[x,z,x,z…] 足迹、h 高度、t 类型 0 低层 / 1 高层 / 2 商铺、n 名称可空、r 来源 id}` | 当前 9735 栋。`r` 为 OSM way id（实测可到 1.57e9！）；程序填充为 `800000000+`（贡井/艾叶）、**`1900000000+`（自流井沿街，V3.8 从 900049423+7i 迁来，旧段与 OSM id 重叠）**、`2000000000+`（街坊级填充）。规则：程序 id 段一律 ≥1.9e9 |
 | `roads` | `{p, w 宽度, c 等级, n 名称, b 桥, tn 隧道}` | 6373 条。`c1/c2` 等为等级；查某条街用 `r.n === '解放路'` |
 | `rails` / `water`(线) / `waters`(面) / `parks` / `greens` / `forests` | 同上 flat 数组 | 公园 `parks` 是面多边形，可做点在多边形内判定 |
 | `pois` | 130 个 POI | 地图注记 |
@@ -31,9 +31,12 @@ description: 《守护盐都》地理数据管线：坐标系换算、data/game-
 
 - `fetch-osm.mjs` / `fetch-buildings.mjs`：抓 OSM（overpass），写 `data/raw_osm_features.json` / `raw_osm_buildings.json`（**不入库**，gitignored）。
 - `build-data.mjs`：raw → `game-data.json`。含 `ZONES` 沿街填充（`gongjing` 贡井、`aiye` 艾叶、`ziliujing` 自流井）与 `NOBUILD` 地标禁建圆。**前提是 `data/` 有完整东西两块 raw 文件**。在缺 raw 的机器上跑会把贡井数据弄丢——先 `git status` 看 `data/game-data.json` 是否被改坏，必要时 `git checkout -- data/game-data.json`。
-- `landmarks.mjs`：**15 处地标单一数据源**（`LANDMARKS` id/name/x/z/r(压平半径)/nb(禁建半径)/zone、`LM_BY_ID`、`NOBUILD`、`LANDMARK_XY`、`ZILIUJING_ZONE`）。加地标先改这里；`process-terrain.mjs` 已 import，`build-data.mjs`/`infill-*.mjs` 仍持旧表（待切换）。
-- `infill-blocks.mjs`：**街坊级填充**（V3.7，不依赖 raw，幂等：每次先删 `r>=2e9` 再按 seed 20261223 生成）。1 km² 样板区 `BOX={minX:-4250,maxX:-3250,minZ:1250,maxZ:2250}`，沿最近路成排 3–8 栋，避让路 3.4 m / 水系公园林地 / 地标 nb / 既有建筑 0.9 m；`--stats` 只统计不写盘；当前 placed 962、样板区覆盖 13.36%。
-- `fetch-terrain-hires.mjs` → `data/raw_terrain_hires.json`（199×177，AWS terrarium，可直连）；`process-terrain.mjs` → 从 raw 重采样到 397×353 并写回 `terrain`（参数化压平 ROAD 14/52、BLD 9/40、WAT 6/22、LM 按 `r`/70 + 沿河 11 m 台地剖面 VALLEY_H/VALLEY_IN/VALLEY_PEAK/VALLEY_OUT/VALLEY_END + 桥梁 130 m 抑制；环境变量 `ZG_T_*` 可覆盖；耗时 ~4.6 s）。
+- `landmarks.mjs`：**15 处地标单一数据源**（`LANDMARKS` id/name/x/z/r(压平半径)/nb(禁建半径)/zone、`LM_BY_ID`、`NOBUILD`、`LANDMARK_XY`、`ZILIUJING_ZONE`）。加地标先改这里；V3.8 起 `process-terrain.mjs`、`build-data.mjs`、`infill-blocks.mjs`、`infill-ziliujing.mjs` 全部 import，`tools/check-landmarks.mjs` 校验与 `game.js` LM 一致（`npm run check:landmarks`）。
+- `infill-blocks.mjs`：**街坊级填充**（V3.7 引入，不依赖 raw，幂等：每次先删 `r>=2e9` 再按 seed 20261223 生成）。1 km² 样板区 `BOX={minX:-4250,maxX:-3250,minZ:1250,maxZ:2250}`，PITCH 6 m、巷缝 0.7 m；**逐栋 4 角 + 中心四不压**：距车行道边缘 ≥2.5 m（非隧道路/w≥3.5 + 轨道 hw3.2）、不在 `water`/`greens`/`parks`/`forests`、距 `waters` 中线 ≥w/2+5 m、全在框内，先 `Math.round` 再校验；`--stats` 只统计并打印四不压 audit；当前 placed 926、四不压 0/0/0/0、样板区覆盖 25.97%。
+- `infill-ziliujing.mjs`：**不依赖 raw** 的补丁脚本，直接读 `game-data.json` 重建自流井沿街填充 1750 栋（seed 20261223，**V3.8 起幂等**：先删 `r` 在 1.9e9–2e9 或旧序列 `900049423+7i` 的旧批再建）；删掉 OSM 旧「王爷庙」轮廓。
+- `check-stats.mjs`：**对外数字的唯一复算口径**——覆盖（BOX / CORE）、四不压（仅 r≥2e9）、水域埋没（`water` 多边形 8 m 采样 h>0.15）、红圈压平率、硬地（复刻 `game.js buildUrbanGround` 的 18 m 栅格，全图 + 红圈分区）；`--strict` 未达标退出码 1；`npm run check` = check-landmarks + check-stats --strict。
+- `check-landmarks.mjs`：校验 15 处地标在 `landmarks.mjs` 与 `game.js` LM、各工具脚本 import、`meta.counts` 一致，可进 CI。
+- `fetch-terrain-hires.mjs` → `data/raw_terrain_hires.json`（199×177，AWS terrarium，可直连）；`process-terrain.mjs` → 从 raw 重采样到 397×353 并写回 `terrain`（参数化压平 ROAD 14/52、BLD 9/40、WAT 6/22、LM 按 `r`/70 + 沿河 11 m 台地剖面 + 桥梁 130 m 抑制；**V3.8 水面掩膜**：`waters` 中线 w/2+40 m 与 `water` 多边形相交单元 4 角节点强制 0；**陆地最低台面** `ZG_T_LAND_FLOOR=0.8`；环境变量 `ZG_T_*` 可覆盖；耗时 ~5 s）。
 
 ## 数据统计的常用口径
 
@@ -44,7 +47,7 @@ const polyArea = p => { let a = 0; for (let i=0,j=p.length-2;i<p.length;j=i,i+=2
 // 建筑足迹合计、核心区（x −4700..−2800, z 120..4650）覆盖率等
 ```
 
-- 已知基线（V3.7 第一轮，2026-12-23）：建筑 9771 栋；自流井核心（x −4700..−2800, z 120..4650）覆盖率 6.06%（旧 4.89%；Reviewer 口径旧值 9.51%——口径不同，引用时注明）；样板区（x −4250..−3250, z 1250..2250）13.36%；红圈地形 h<0.05 占 36.9%（旧 ~96%）。Reviewer（`workbuddy/reviews/评审意见_2026-12-23.md`）目标：核心覆盖 ≥20–25%、硬地 ≥60%、压平率 ≤40%；标准见根目录 `红圈片区城市设计导则.md`。
+- 已知基线（V3.8 前置修复，2026-12-23，`node tools/check-stats.mjs`）：建筑 9735 栋；原型区（BOX 1 km²）25.97%；自流井核心 11.70%；四不压 0/0/0/0；水域 h>0.15 占比 0.0%（173 片全正常）；红圈压平率 10.4%（全图 7.6%）；硬地全图 49.76 km²、红圈 4.87 km²/9.43 km² = 51.7%。注意：V3.7 文档里写的 13.36% / 6.06% 是面积函数少算一半的错误数字，已撤回。Reviewer（`workbuddy/reviews/评审意见_2026-12-23_R2.md`）目标：核心覆盖 ≥20%、红圈硬地 ≥60%、街墙率 ≥80%；标准见根目录 `红圈片区城市设计导则.md`。
 
 ## 加一个新地标 / 新填充时的检查清单
 

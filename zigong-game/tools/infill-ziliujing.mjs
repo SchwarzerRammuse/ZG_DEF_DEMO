@@ -7,16 +7,24 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NOBUILD } from './landmarks.mjs'; // 地标禁建圆单一数据源（V3.8）
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataFile = path.resolve(__dirname, '..', 'data', 'game-data.json');
 const d = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
 const { roads, rails, waters, water, parks, greens, buildings } = d;
-
+// V3.8 幂等 + id 段迁移：
+//   旧版自流井填充 r = 900049423 + 7*i（与 OSM way id 9–10 亿段重叠，有碰撞风险）→ 按精确序列删除迁移；
+//   新版 r = 1900000000 + i（OSM 最大 1.57e9 之上、街坊级填充 2e9 之下），重跑先删再建。
+{
+  const legacy = (r) => r >= 900049423 && r <= 900061666 && (r - 900049423) % 7 === 0;
+  let nOld = 0;
+  for (let i = buildings.length - 1; i >= 0; i--) { const r = buildings[i].r; if ((r >= 1900000000 && r < 2000000000) || legacy(r)) { buildings.splice(i, 1); nOld++; } }
+  if (nOld) console.log('removed', nOld, 'old ziliujing infill buildings');
+}
 const mul = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const rng = mul(20261223);
-const NOBUILD = [[-3772, 451, 72], [-3559, 911, 62], [-1917, -1866, 54], [2060, -4330, 96], [1864, -4866, 126], [4108, -1258, 140], [-2818, 4133, 84], [-2846, -1418, 82], [-2952, 2194, 72], [-9370, 1046, 74], [-8749, 1828, 68], [-12388, 409, 62],
-  [-3620, 1198, 52], [-3759, 623, 46]];   // 末尾两处为 V3.6 新增单体：王爷庙、彩灯博物馆
+// NOBUILD：15 处地标禁建圆由 tools/landmarks.mjs 统一提供（V3.8 起不再硬编码，曾缺自流井老街、王爷庙 x 偏差 5 m）
 const inPoly = (x, z, flat) => { let inside = false; for (let i = 0, j = flat.length - 2; i < flat.length; j = i, i += 2) { const xi = flat[i], zi = flat[i + 1], xj = flat[j], zj = flat[j + 1]; if (((zi > z) !== (zj > z)) && (x < ((xj - xi) * (z - zi)) / (zj - zi) + xi)) inside = !inside; } return inside; };
 const blockers = [...water.map((w) => w.p), ...parks.map((p) => p.p), ...greens.map((g) => g.p)];
 const blockerBB = blockers.map((p) => { let a = 1e9, b = -1e9, c = 1e9, e = -1e9; for (let i = 0; i < p.length; i += 2) { a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 1]); e = Math.max(e, p[i + 1]); } return [a, c, b, e]; });
@@ -115,7 +123,7 @@ for (const r of cand) {
         h = Math.round(Math.max(6, Math.min(40, h)) * 10) / 10;
         const pt = (su, sv) => [Math.round(cx + tx * hx0 * su + nx * hz0 * sv), Math.round(cz + tz * hx0 * su + nz * hz0 * sv)];
         const A = pt(-1, -1), B = pt(1, -1), C = pt(1, 1), D = pt(-1, 1);
-        buildings.push({ p: [A[0], A[1], B[0], B[1], C[0], C[1], D[0], D[1]], h, t, n: '', r: 900000000 + buildings.length * 7 + 3 });
+        buildings.push({ p: [A[0], A[1], B[0], B[1], C[0], C[1], D[0], D[1]], h, t, n: '', r: 1900000000 + placed });
         occAdd2(cx, cz, rad);
         placed++;
         const key = (oldCore ? 'old:' : 'new:') + 't' + t;
