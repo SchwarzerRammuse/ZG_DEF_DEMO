@@ -1,12 +1,23 @@
-# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V3.6 自流井街景版）
+# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V3.7 城市底子版）
 
 致敬《守护软件园》（Wreck Chengdu）玩法的自贡版 3D 开放世界沙盒网页游戏。**单文件、纯离线**：双击 `守护盐都.html` 用 Chrome / Edge 打开即可游玩（首次点击"开始探索"后自动锁定鼠标；内嵌浏览器锁不了鼠标时自动切到自由鼠标视角）。
 
 **在线试玩**：<https://schwarzerrammuse.github.io/ZG_DEF_DEMO/>（GitHub Pages，由 GitHub Actions 自动构建部署）。
 
-> **当前进度总览与下一阶段计划（V3.7 → V4.2）**：见 [`下一步开发计划.md`](下一步开发计划.md) 开头的「最新现状总览（V3.6 · 2026-12-23）」与「下一阶段开发计划（V3.7 → V4.2，采纳 WorkBuddy Reviewer 评审修订）」；本文档下方按版本倒序保留每版改动说明。
+> **当前进度总览与下一阶段计划（V3.7 → V4.2）**：见 [`下一步开发计划.md`](下一步开发计划.md) 开头的「最新现状总览（V3.7 · 2026-12-23）」与「下一阶段开发计划（V3.7 → V4.2，采纳 WorkBuddy Reviewer 评审修订）」；另见根目录 [`红圈片区城市设计导则.md`](红圈片区城市设计导则.md)；本文档下方按版本倒序保留每版改动说明。
 >
 > **协作与技能**：项目根目录 `workbuddy/` 为 Review 助手（WorkBuddy）的评审与指导工作区（`reviews/评审意见_*.md`、`reviews/指导_豆包work_*.md`、`进度主文件.md`、`skills/`）；开发侧技能在 [`zigong-game/skills/`](zigong-game/skills/SKILLS.md)（自有 4 个流程技能 + `external/` 8 个引入的开源 gamedev 技能），其他 session 接手先读 `zigong-game/skills/SKILLS.md`。约定：每轮任务结束都同步更新本文件与 `下一步开发计划.md`。
+
+## V3.7 红圈片区城市底子 I：河谷台地 + 建成区地表 + 街坊级填充原型
+
+采纳 WorkBuddy Reviewer 首轮评审（`workbuddy/reviews/评审意见_2026-12-23.md`），暂停单点地标精修，先补「地形 + 密度 + 地表 + 街道」四件城市底子；先出 [`红圈片区城市设计导则.md`](红圈片区城市设计导则.md)（重点街道实测宽度/长度 + 街墙率/树距/人行道/层数/铺装标准 + 填充规则），本版落地其中三项：
+
+- **地形参数化压平 + 河谷台地剖面**（重写 `tools/process-terrain.mjs`）：网格 199×177(~110 m) → **397×353(~55 m)**，高程以 Int16(0.1 m) base64 存 `terrain.hb`（`game.js` 加载时解码，兼容旧 `terrain.h`）；压平半径由道路 100 m / 建筑 95 m / 地标 150 m 大圆盘改为 道路 14→52 m、建筑 9→40 m、地标按 `tools/landmarks.mjs` 的 `r`；新增**河谷台地剖面**：水面 0 → 岸外 10→55 m 抬升 11 m → 55–180 m 台地 → 300 m 渐隐，桥梁道路 130 m 内抑制、贡井/艾叶（x<−6000）不做、地标压平区取中心台地高度保持水平。实测红圈片区节点 h<0.05 占比 **96% → 36.9%**，红圈地标台地高度：盐博 11.0 m、彩灯博物馆 11.0 m、自流井老街 8.6 m、彩灯公园 6.4 m、王爷庙 0 m（临水石矶）。
+- **建成区地表铺装**（`game.js` 新增 `buildUrbanGround` / `makeUrbanTexture`）：18 m 栅格罩面——沿道路（半幅+3.5 m，主干再+2 m）与建筑外包+5 m 铺沥青（暗冷灰 0.46）/混凝土（浅暖灰 0.60）并加程序化噪点与墩缝纹理；公园、水域不铺；贴地 +0.04 m，单次 draw call。调试句柄 `window.__zgUrban = { tiles, km2, cs }`。
+- **街坊级填充原型**（新脚本 `tools/infill-blocks.mjs`，幂等：程序 id 从 20 亿起，重跑先删旧批）：在解放路南 1 km² 样板区（x −4250..−3250，z 1250..2250）沿最近道路走向成「排」布置 3–8 栋连续川南院落民居（t=0，13–18×10–12.5 m，7.2–12.4 m）/ 沿巷铺面（t=2，14–19 m 面宽，10.5–17 m）/ 多层点式住宅（t=1，24–32×11–14 m，18–30 m），避让道路 3.4 m、水系/公园/林地、地标 nb 半径、既有建筑 0.9 m 巷缝；新增 **962 栋**（总建筑 8809 → 9771），样板区覆盖率 **3.76% → 13.36%**，自流井核心 4.89% → 6.06%。
+- **地标单一数据源** `tools/landmarks.mjs`：15 处地标 id/名称/坐标/压平半径 r/禁建半径 nb/片区；`process-terrain.mjs`、`build-data.mjs`、`infill-blocks.mjs` 改为从此处取（`NOBUILD`、`LANDMARK_XY` 兼容导出）。
+- 校验：`node --check` 通过、`npm run build:all`（app.js 251 KB / data.js 3713 KB / game-data.json 3.38 MB）、`npm run smoke` 2/2 通过（无头 swiftshader 下启动耗时 35–40 s → 91–110 s，建筑 +962 与 4 倍地形网格所致，真实 GPU 待实测，列入 V3.7 余留）。
+- 新增预览图：`preview_v37_terrain_overview.png`（红圈片区俯视：河谷台地 + 建成区地表 + 填充街区）、`preview_v37_river_valley.png`（王爷庙—釜溪河台地与东岸街区）、`preview_v37_block_aerial.png`（1 km² 样板区俯视）、`preview_v37_block_street.png`（样板区街景）。
 
 ## V3.6 自流井区街景细化（上）：沿街填充 · 王爷庙 · 中国彩灯博物馆 · 自流井老街
 

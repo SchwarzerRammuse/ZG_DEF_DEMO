@@ -1,12 +1,19 @@
-// 把 raw_terrain_hires.json（AWS Terrain Tiles，~110 m 网格）加工成游戏用「山城台地」高度场，
-// 写入 data/game-data.json 的 terrain 字段。
-// 思路：真实高程 × 城市平整度遮罩 —— 九大地标广场、建筑周边、道路走廊、水系岸线压平为 0，
-// 其余空地保留真实起伏，形成自贡丘陵城市「谷地平坦 + 坡地/山包保留」的天际线。
-// 说明：网格间距约 110 m，压平半径必须 ≥ 网格对角（~78 m）+ 余量，才能保证路面/建筑脚下插值高度≈0。
-// 用法：node tools/process-terrain.mjs
+// V3.7 地形高度场（参数化压平 + 河谷台地剖面 + 55 m 细网格）
+// 输入：data/raw_terrain_hires.json（AWS Terrain Tiles，~110 m 重采样）+ data/game-data.json（道路/建筑/水系/地标）
+// 输出：写回 data/game-data.json 的 terrain 字段 { x0,z0,dx,dz,nx,nz,hb }（hb = Int16(0.1 m) 小端 base64）
+//
+// 与 V2.4–V3.6 的差别：
+//   ① 网格 ~110 m → ~55 m（397×353，自然高程由 raw 双线性插值，压平/台地边缘更精细）
+//   ② 压平不再"大圆盘全压 0"：道路只压路廊（ROAD_FLAT 14 m→渐变 52 m）、建筑只压 9 m→40 m、
+//      地标按压平半径（tools/landmarks.mjs 单一数据源）、水系面内压 0；
+//   ③ 新增「河谷台地剖面」：河道水面 0 → 岸外 10→55 m 抬升 VALLEY_H（红圈片区 11 m）→ 55–180 m 台地
+//      → 300 m 渐隐回自然地形；桥梁道路 130 m 内抑制（避免埋掉固定标高的桥面 / 引道）；
+//      地标压平区内取地标中心的台地高度（广场保持水平）。
+// 用法：node tools/process-terrain.mjs             （可用环境变量 ZG_T_H=11 等覆盖参数）
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LANDMARKS, ZILIUJING_ZONE } from './landmarks.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.resolve(__dirname, '..', 'data');
@@ -15,43 +22,46 @@ if (!fs.existsSync(rawPath)) { console.error('缺少 raw_terrain_hires.json，�
 const raw = JSON.parse(fs.readFileSync(rawPath, 'utf8'));
 const data = JSON.parse(fs.readFileSync(path.join(dataDir, 'game-data.json'), 'utf8'));
 
-const { nx, nz, x0, z0, dx, dz } = raw;
-const N = nx * nz;
-
-const LANDMARKS = {
-  caideng: [-3772, 451], salt: [-3559, 911], shenhai: [-1917, -1866], dinomuseum: [2060, -4330],
-  fangte: [1864, -4866], lanternworld: [4108, -1258], nanhu: [-2818, 4133], laoyan: [-2846, -1418], ziliujing: [-2952, 2194],
-  // V3.1 贡井区：贡井老街（河街历史文化街区）、张家花园（张伯卿公馆）、艾叶古镇
-  gongjing: [-9370, 1046], zhangboqing: [-8749, 1828], aiye: [-12388, 409],
-  // V3.6 自流井区：王爷庙（石矶入河）、中国彩灯博物馆、自流井老街
-  wangyemiao: [-3625, 1198], cldmuseum: [-3759, 623], zilaostreet: [-3560, 800],
+const envN = (k, d) => (process.env[k] !== undefined ? +process.env[k] : d);
+const P = {
+  NX: envN('ZG_T_NX', 397), NZ: envN('ZG_T_NZ', 353),
+  ROAD_FLAT: envN('ZG_T_ROAD_FLAT', 14), ROAD_BLEND: envN('ZG_T_ROAD_BLEND', 52),
+  BLD_FLAT: envN('ZG_T_BLD_FLAT', 9), BLD_BLEND: envN('ZG_T_BLD_BLEND', 40),
+  WAT_FLAT: envN('ZG_T_WAT_FLAT', 6), WAT_BLEND: envN('ZG_T_WAT_BLEND', 22),
+  LM_BLEND: envN('ZG_T_LM_BLEND', 70),
+  VALLEY_H: envN('ZG_T_VALLEY_H', 11), VALLEY_IN: envN('ZG_T_VALLEY_IN', 10), VALLEY_PEAK: envN('ZG_T_VALLEY_PEAK', 55),
+  VALLEY_OUT: envN('ZG_T_VALLEY_OUT', 180), VALLEY_END: envN('ZG_T_VALLEY_END', 300),
+  BRIDGE_CLEAR: envN('ZG_T_BRIDGE_CLEAR', 130),
 };
+const x0 = raw.x0, z0 = raw.z0;
+const X1 = raw.x0 + (raw.nx - 1) * raw.dx, Z1 = raw.z0 + (raw.nz - 1) * raw.dz;
+const nx = P.NX, nz = P.NZ, N = nx * nz;
+const dx = (X1 - x0) / (nx - 1), dz = (Z1 - z0) / (nz - 1);
 
-// ---------- 1) 轻度平滑原始高程（保留山形，去掉像素噪声）----------
+// ---------- 1) 原始高程轻度平滑 ----------
 let e = Float32Array.from(raw.elev);
 {
-  const out = new Float32Array(N);
-  for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
+  const out = new Float32Array(raw.nx * raw.nz);
+  for (let iz = 0; iz < raw.nz; iz++) for (let ix = 0; ix < raw.nx; ix++) {
     let s = 0, w = 0;
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
       const jx = ix + b, jz = iz + a;
-      if (jx < 0 || jx >= nx || jz < 0 || jz >= nz) continue;
+      if (jx < 0 || jx >= raw.nx || jz < 0 || jz >= raw.nz) continue;
       const wt = (a === 0 ? 2 : 1) * (b === 0 ? 2 : 1);
-      s += e[jz * nx + jx] * wt; w += wt;
+      s += e[jz * raw.nx + jx] * wt; w += wt;
     }
-    out[iz * nx + ix] = s / w;
+    out[iz * raw.nx + ix] = s / w;
   }
   e = out;
 }
 const sampleRaw = (x, z) => {
-  let fx = (x - x0) / dx, fz = (z - z0) / dz;
-  fx = Math.max(0, Math.min(nx - 1.001, fx)); fz = Math.max(0, Math.min(nz - 1.001, fz));
+  let fx = (x - raw.x0) / raw.dx, fz = (z - raw.z0) / raw.dz;
+  fx = Math.max(0, Math.min(raw.nx - 1.001, fx)); fz = Math.max(0, Math.min(raw.nz - 1.001, fz));
   const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz;
-  const i0 = iz * nx + ix, i1 = i0 + nx;
+  const i0 = iz * raw.nx + ix, i1 = i0 + raw.nx;
   const a = e[i0] + (e[i0 + 1] - e[i0]) * tx, b = e[i1] + (e[i1 + 1] - e[i1]) * tx;
   return a + (b - a) * tz;
 };
-
 // 基准面 = 主要河道（宽河段）沿线平均高程，让河面接近 y=0
 let riverSum = 0, riverN = 0;
 for (const w of data.waters || []) {
@@ -60,13 +70,13 @@ for (const w of data.waters || []) {
 }
 const BASE = riverN ? riverSum / riverN : 292;
 let hMin = 1e9, hMax = -1e9;
-for (let i = 0; i < N; i++) { hMin = Math.min(hMin, e[i] - BASE); hMax = Math.max(hMax, e[i] - BASE); }
-console.log(`base(河面高程)=${BASE.toFixed(1)}m  world relief ${hMin.toFixed(1)} .. ${hMax.toFixed(1)} m`);
+for (let i = 0; i < raw.nx * raw.nz; i++) { hMin = Math.min(hMin, e[i] - BASE); hMax = Math.max(hMax, e[i] - BASE); }
+console.log(`base(河面高程)=${BASE.toFixed(1)}m  world relief ${hMin.toFixed(1)} .. ${hMax.toFixed(1)} m  grid ${nx}x${nz} (${dx.toFixed(1)} m x ${dz.toFixed(1)} m)`);
 
-// ---------- 2) 空间桶：道路线段 / 建筑中心 / 水系边界 ----------
+// ---------- 2) 空间桶 ----------
 const CELL = 220;
 const keyOf = (cx, cz) => cx + ',' + cz;
-const segBuckets = new Map(), bldBuckets = new Map(), watBuckets = new Map();
+const segBuckets = new Map(), bldBuckets = new Map(), watBuckets = new Map(), brBuckets = new Map();
 function bucketAdd(map, cx, cz, item) { const k = keyOf(cx, cz); let a = map.get(k); if (!a) { a = []; map.set(k, a); } a.push(item); }
 function addSegment(map, x1, z1, x2, z2, extra) {
   const c0x = Math.floor(Math.min(x1, x2) / CELL), c1x = Math.floor(Math.max(x1, x2) / CELL);
@@ -81,15 +91,14 @@ function distSeg(px, pz, s) {
   t = t < 0 ? 0 : t > 1 ? 1 : t;
   return Math.hypot(px - (s.x1 + dx2 * t), pz - (s.z1 + dz2 * t));
 }
-// 压平参数（单位：米）：FLAT 内完全压平为 0，FLAT→BLEND 平滑过渡到自然地形
-const ROAD_FLAT = 100, ROAD_BLEND = 185;
-const BLD_FLAT = 95, BLD_BLEND = 175;
-const WAT_FLAT = 95, WAT_BLEND = 175;
-const LM_FLAT = 150, LM_BLEND = 265;
 for (const r of data.roads || []) {
-  if (!(r.c <= 2 || r.w >= 5) || r.w < 3.5) continue;
+  if (r.w < 3.5) continue;
   const p = r.p;
-  for (let i = 0; i + 3 < p.length; i += 2) addSegment(segBuckets, p[i], p[i + 1], p[i + 2], p[i + 3], {});
+  for (let i = 0; i + 3 < p.length; i += 2) {
+    const extra = {};
+    if (r.w >= 5) addSegment(segBuckets, p[i], p[i + 1], p[i + 2], p[i + 3], extra);
+    if (r.b && r.c <= 2 && r.w >= 6 && !r.tn) addSegment(brBuckets, p[i], p[i + 1], p[i + 2], p[i + 3], {});
+  }
 }
 for (const b of data.buildings || []) {
   const p = b.p;
@@ -117,75 +126,110 @@ function pointInPoly(x, z, p) {
   return inside;
 }
 const smoothstep = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-const SPAN = Math.ceil(ROAD_BLEND / CELL) + 1;
+const inWaterPoly = (x, z) => { for (const wp of waterPolys) { if (x < wp.bb[0] || x > wp.bb[2] || z < wp.bb[1] || z > wp.bb[3]) continue; if (pointInPoly(x, z, wp.p)) return true; } return false; };
+const SPAN_ROAD = Math.ceil(P.ROAD_BLEND / CELL) + 1;
+const SPAN_WAT = Math.ceil(P.VALLEY_END / CELL) + 1;
+const SPAN_BR = Math.ceil(P.BRIDGE_CLEAR / CELL) + 2;
 
-// ---------- 3) 逐格点计算遮罩与最终高度 ----------
-const h = new Array(N);
-let flatCount = 0, raisedCount = 0, maxMasked = 0, slopeMax = 0;
-const mask = new Float32Array(N);
+// 沿桶扫最小距离（>limit 时返回 limit+1）
+function minDist(buckets, x, z, span, limit) {
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+  let best = limit + 1;
+  for (let ox = -span; ox <= span; ox++) for (let oz = -span; oz <= span; oz++) {
+    const arr = buckets.get(keyOf(cx + ox, cz + oz)); if (!arr) continue;
+    for (const s of arr) { const d = distSeg(x, z, s); if (d < best) best = d; }
+  }
+  return best;
+}
+// 河谷台地剖面（不含地标校正）：d 为到最近水岸线距离
+function terraceAt(x, z) {
+  const dW = Math.min(minDist(watBuckets, x, z, SPAN_WAT, P.VALLEY_END), P.VALLEY_END + 1);
+  if (dW <= P.VALLEY_IN) return 0;
+  let t = Math.max(0, sampleRaw(x, z) - BASE); // 占位保证 natural 已在外面算；这里只算剖面
+  const prof = smoothstep(P.VALLEY_IN, P.VALLEY_PEAK, dW) * (1 - smoothstep(P.VALLEY_OUT, P.VALLEY_END, dW));
+  if (prof <= 0) return 0;
+  // 片区权重：贡井/艾叶（x < −6000）不做台地；−6000..−5600 线性过渡
+  const zf = smoothstep(-6000, -5600, x);
+  if (zf <= 0) return 0;
+  // 桥梁抑制：桥梁道路 BRIDGE_CLEAR 内不做台地（0..130 m）
+  const dB = minDist(brBuckets, x, z, SPAN_BR, P.BRIDGE_CLEAR);
+  const bf = dB >= P.BRIDGE_CLEAR ? 1 : smoothstep(40, P.BRIDGE_CLEAR, dB);
+  if (bf <= 0) return 0;
+  return P.VALLEY_H * prof * zf * bf;
+}
+// 地标中心的台地高度（压平区内广场取这个高度，保持水平）
+const lmInfo = LANDMARKS.map((l) => ({ ...l, tC: terraceAt(l.x, l.z) }));
+
+// ---------- 3) 逐格点 ----------
+const h = new Float32Array(N);
+let flatNodes = 0, raisedNodes = 0, terNodes = 0, maxH = 0, maxMasked = 0;
+let coreTot = 0, coreZero = 0, coreLow = 0;      // 红圈片区平面率
+const maskStat = new Float32Array(N);
 for (let iz = 0; iz < nz; iz++) {
   for (let ix = 0; ix < nx; ix++) {
     const x = x0 + ix * dx, z = z0 + iz * dz;
-    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    const idx = iz * nx + ix;
+    // ---- 自然地形保留遮罩 m（1 自然，0 压平）----
     let m = 1;
-    let bestRoad = 1e9;
-    for (let ox = -SPAN; ox <= SPAN; ox++) for (let oz = -SPAN; oz <= SPAN; oz++) {
-      const arr = segBuckets.get(keyOf(cx + ox, cz + oz)); if (!arr) continue;
-      for (const s of arr) { const d = distSeg(x, z, s); if (d < ROAD_FLAT) { bestRoad = 0; } else if (d < ROAD_BLEND) bestRoad = Math.min(bestRoad, smoothstep(ROAD_FLAT, ROAD_BLEND, d)); }
-      if (bestRoad === 0) break;
-    }
-    m = Math.min(m, bestRoad);
-    if (m > 0) {
-      let bestB = 1e9;
-      for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
-        const arr = bldBuckets.get(keyOf(cx + ox, cz + oz)); if (!arr) continue;
-        for (const b of arr) { const d = Math.hypot(x - b.cx, z - b.cz); if (d < BLD_FLAT) { bestB = 0; } else if (d < BLD_BLEND) bestB = Math.min(bestB, smoothstep(BLD_FLAT, BLD_BLEND, d)); }
-      }
-      m = Math.min(m, bestB);
-    }
-    for (const k of Object.keys(LANDMARKS)) {
-      const lm = LANDMARKS[k];
-      const d = Math.hypot(x - lm[0], z - lm[1]);
-      if (d < LM_FLAT) m = 0; else if (d < LM_BLEND) m = Math.min(m, smoothstep(LM_FLAT, LM_BLEND, d));
-    }
-    if (m > 0) {
-      let inWater = false;
-      for (const wp of waterPolys) {
-        if (x < wp.bb[0] - WAT_BLEND || x > wp.bb[2] + WAT_BLEND || z < wp.bb[1] - WAT_BLEND || z > wp.bb[3] + WAT_BLEND) continue;
-        if (pointInPoly(x, z, wp.p)) { inWater = true; break; }
-      }
-      if (inWater) m = 0;
-      else {
-        let bestW = 1e9;
+    if (!inWaterPoly(x, z)) {
+      const dR = minDist(segBuckets, x, z, SPAN_ROAD, P.ROAD_BLEND);
+      if (dR < P.ROAD_FLAT) m = 0; else if (dR < P.ROAD_BLEND) m = Math.min(m, smoothstep(P.ROAD_FLAT, P.ROAD_BLEND, dR));
+      if (m > 0) {
+        const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+        let bestB = 1e9;
         for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
-          const arr = watBuckets.get(keyOf(cx + ox, cz + oz)); if (!arr) continue;
-          for (const s of arr) { const d = distSeg(x, z, s); if (d < WAT_FLAT) { bestW = 0; } else if (d < WAT_BLEND) bestW = Math.min(bestW, smoothstep(WAT_FLAT, WAT_BLEND, d)); }
-          if (bestW === 0) break;
+          const arr = bldBuckets.get(keyOf(cx + ox, cz + oz)); if (!arr) continue;
+          for (const b of arr) { const d = Math.hypot(x - b.cx, z - b.cz); if (d < P.BLD_FLAT) { bestB = 0; } else if (d < P.BLD_BLEND) bestB = Math.min(bestB, smoothstep(P.BLD_FLAT, P.BLD_BLEND, d)); }
         }
-        m = Math.min(m, bestW);
+        m = Math.min(m, bestB);
+      }
+      if (m > 0) {
+        const dW = minDist(watBuckets, x, z, Math.ceil(P.WAT_BLEND / CELL) + 1, P.WAT_BLEND);
+        if (dW < P.WAT_FLAT) m = 0; else if (dW < P.WAT_BLEND) m = Math.min(m, smoothstep(P.WAT_FLAT, P.WAT_BLEND, dW));
+      }
+    } else m = 0;
+    let lmFlat = false, lmT = 0, nearRim = 1, nearLmT = 0;
+    for (const l of lmInfo) {
+      const d = Math.hypot(x - l.x, z - l.z);
+      if (d < l.r) { m = 0; lmFlat = true; lmT = l.tC; nearRim = 0; nearLmT = l.tC; break; }
+      if (d < l.r + P.LM_BLEND) {
+        const w = smoothstep(l.r, l.r + P.LM_BLEND, d); // 0 在地标边缘 → 1 在过渡带外
+        m = Math.min(m, w);
+        if (w < nearRim) { nearRim = w; nearLmT = l.tC; }
       }
     }
-    mask[iz * nx + ix] = m;
+    maskStat[idx] = m;
     const natural = Math.max(0, sampleRaw(x, z) - BASE);
-    const hh = Math.max(0, natural * m);
-    h[iz * nx + ix] = Math.round(hh * 10) / 10;
-    if (m <= 0.001) flatCount++; else raisedCount++;
-    if (hh > maxMasked) maxMasked = hh;
+    let hh;
+    if (inWaterPoly(x, z)) hh = 0;
+    else if (lmFlat) hh = lmT;
+    else {
+      const t = terraceAt(x, z);
+      hh = Math.max(natural * m, t);
+      if (nearRim < 1) hh = nearLmT * (1 - nearRim) + hh * nearRim;
+      if (hh > 0 && natural * m <= 0.05 && t > 0.05) terNodes++;
+    }
+    hh = Math.round(hh * 10) / 10;
+    h[idx] = hh;
+    if (hh < 0.05) flatNodes++; else raisedNodes++;
+    if (hh > maxH) maxH = hh;
+    if (natural * m > maxMasked) maxMasked = natural * m;
+    if (x >= ZILIUJING_ZONE.minX && x <= ZILIUJING_ZONE.maxX && z >= ZILIUJING_ZONE.minZ && z <= ZILIUJING_ZONE.maxZ) {
+      coreTot++; if (hh < 0.05) coreZero++; if (hh < 1.0) coreLow++;
+    }
   }
 }
+let slopeMax = 0;
 for (let iz = 0; iz < nz - 1; iz++) for (let ix = 0; ix < nx - 1; ix++) {
   const a = h[iz * nx + ix], b = h[iz * nx + ix + 1];
   const sl = Math.abs(a - b) / dx; if (sl > slopeMax) slopeMax = sl;
 }
-
-data.terrain = { x0, z0, dx, dz, nx, nz, h };
+// Int16 0.1 m 量化 + base64（比 JSON 数组省 ~55%）
+const q = new Int16Array(N);
+for (let i = 0; i < N; i++) q[i] = Math.round(h[i] * 10);
+data.terrain = { x0, z0, dx: Math.round(dx * 100) / 100, dz: Math.round(dz * 100) / 100, nx, nz, hb: Buffer.from(q.buffer).toString('base64') };
 fs.writeFileSync(path.join(dataDir, 'game-data.json'), JSON.stringify(data));
-console.log(`terrain ${nx}x${nz}: flat nodes ${flatCount}, raised nodes ${raisedCount}, max hill ${maxMasked.toFixed(1)} m, max slope ${(slopeMax * 100).toFixed(1)}%, base ${BASE.toFixed(1)} m`);
-// ASCII 预览（每格字符：数字=高度 12m 一档，'.' = 平地）
-let art = '';
-for (let iz = 0; iz < nz; iz++) {
-  for (let ix = 0; ix < nx; ix++) { const v = h[iz * nx + ix]; art += v < 0.8 ? '.' : Math.min(9, Math.floor(v / 8)); }
-  art += '\n';
-}
-console.log(art);
+console.log(`terrain ${nx}x${nz}: flat(h<0.05) ${(flatNodes / N * 100).toFixed(1)}% / raised ${(raisedNodes / N * 100).toFixed(1)}% / terrace-only ${(terNodes / N * 100).toFixed(1)}% / max hill ${maxMasked.toFixed(1)} m / max H ${maxH.toFixed(1)} m / max slope ${(slopeMax * 100).toFixed(1)}%`);
+console.log(`红圈片区节点 ${coreTot}: h<0.05 ${(coreZero / coreTot * 100).toFixed(1)}%  h<1m ${(coreLow / coreTot * 100).toFixed(1)}%  (旧值约 96% 压平为 0)`);
+console.log(`landmarks terrace at center: ` + lmInfo.map((l) => `${l.id}=${l.tC.toFixed(1)}`).join(' '));
 console.log('game-data.json', (fs.statSync(path.join(dataDir, 'game-data.json')).size / 1048576).toFixed(2), 'MB');

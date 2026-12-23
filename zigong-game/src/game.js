@@ -35,7 +35,19 @@ const bigBanner = $('bigBanner');
 const _dataEl = $('map-data');
 const DATA = _dataEl ? JSON.parse(_dataEl.textContent) : window.__MAP_DATA_TEXT__;
 // ---- 真实高程地形（SRTM → 山城台地高度场，见 tools/process-terrain.mjs）----
-const TERR = DATA.terrain && DATA.terrain.h ? DATA.terrain : null;
+// V3.7 起高程序列以 Int16(0.1 m) 小端 base64 存于 terrain.hb（省体积）；兼容旧版 terrain.h 数组
+const TERR = (() => {
+  const t = DATA.terrain;
+  if (!t || !(t.h || t.hb)) return null;
+  if (!t.h && t.hb) {
+    const bin = atob(t.hb), n = t.nx * t.nz, buf = new ArrayBuffer(n * 2), dv = new DataView(buf);
+    for (let i = 0; i < n; i++) dv.setInt16(i * 2, bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8), true);
+    const q = new Int16Array(buf), h = new Float32Array(n);
+    for (let i = 0; i < n; i++) h[i] = q[i] / 10;
+    t.h = h;
+  }
+  return t;
+})();
 function terrSample(x, z) {
   if (!TERR) return 0;
   let fx = (x - TERR.x0) / TERR.dx, fz = (z - TERR.z0) / TERR.dz;
@@ -787,7 +799,113 @@ function buildGround() {
   scene.add(mesh);
 }
 
-function buildRoads() {
+// V3.7 建成区地表：沿道路 / 建筑周边铺设混凝土·沥青罩面（18 m 细单元；公园与水域不铺）
+// 只生成"有道路或建筑"的单元（稀疏集合），整块空地 / 山坡保留原有草地
+function makeUrbanTexture() {
+  const c = makeCanvas(256, 256), x = c.getContext('2d');
+  x.fillStyle = '#9d9992'; x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1500; i++) {
+    const g = 120 + Math.random() * 70 | 0;
+    x.fillStyle = `rgba(${g},${g - 3},${g - 7},${0.10 + Math.random() * 0.22})`;
+    const s = 1 + Math.random() * 5;
+    x.fillRect(Math.random() * 256, Math.random() * 256, s, s);
+  }
+  x.strokeStyle = 'rgba(70,66,60,.20)'; x.lineWidth = 1.2;
+  for (let k = 0; k <= 4; k++) { const p = k * 64 + 0.5; x.beginPath(); x.moveTo(p, 0); x.lineTo(p, 256); x.moveTo(0, p); x.lineTo(256, p); x.stroke(); }
+  for (let i = 0; i < 30; i++) {
+    x.fillStyle = `rgba(60,58,56,${0.06 + Math.random() * 0.12})`;
+    x.fillRect(Math.random() * 256, Math.random() * 256, 14 + Math.random() * 46, 10 + Math.random() * 30);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  return t;
+}
+function buildUrbanGround() {
+  if (!TERR || !TERR.h || !DATA.buildings) return;
+  const CS = 18; // 铺装单元边长（米）
+  const cells = new Map(); // key(i,j) -> 1 道路沥青 / 2 建筑混凝土
+  const put = (cx, cz, kind) => {
+    const i = Math.floor(cx / CS), j = Math.floor(cz / CS), k = i * 100003 + j;
+    const old = cells.get(k);
+    if (!old || kind > old) cells.set(k, kind);
+  };
+  const stamp = (x, z, r, kind) => {
+    if (r < CS * 0.5) r = CS * 0.5;
+    const i0 = Math.floor((x - r) / CS), i1 = Math.floor((x + r) / CS), j0 = Math.floor((z - r) / CS), j1 = Math.floor((z + r) / CS);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const cx = (i + 0.5) * CS, cz = (j + 0.5) * CS;
+      if (Math.hypot(cx - x, cz - z) <= r + CS * 0.35) put(cx, cz, kind);
+    }
+  };
+  // 1) 道路：沿折线每 6 m 落圆，半径 = 半幅 + 3.5 m（宽路再加 2 m）
+  for (const r of DATA.roads) {
+    if (r.w < 4) continue;
+    if (r.tn) continue;                       // 隧道段不铺地面
+    const p = r.p, rad = r.w / 2 + 3.5 + (r.c <= 1 ? 2 : 0);
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const x1 = p[i], z1 = p[i + 1], x2 = p[i + 2], z2 = p[i + 3];
+      const L = Math.hypot(x2 - x1, z2 - z1), n = Math.max(1, Math.ceil(L / 6));
+      for (let k = 0; k <= n; k++) stamp(x1 + ((x2 - x1) * k) / n, z1 + ((z2 - z1) * k) / n, rad, 1);
+    }
+  }
+  // 2) 建筑：轮廓包围盒外扩 5 m 的单元铺混凝土
+  for (const b of DATA.buildings) {
+    const p = b.p; let a = 1e9, bb = -1e9, c = 1e9, d = -1e9;
+    for (let i = 0; i < p.length; i += 2) { a = Math.min(a, p[i]); bb = Math.max(bb, p[i]); c = Math.min(c, p[i + 1]); d = Math.max(d, p[i + 1]); }
+    if (bb - a > 180 || d - c > 180) continue;
+    const i0 = Math.floor((a - 5) / CS), i1 = Math.floor((bb + 5) / CS), j0 = Math.floor((c - 5) / CS), j1 = Math.floor((d + 5) / CS);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) put((i + 0.5) * CS, (j + 0.5) * CS, 2);
+  }
+  // 公园 / 水域：命中的单元不铺
+  const prep = (polys) => {
+    for (const w of polys || []) {
+      const p = w.p; let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
+      for (let i = 0; i < p.length; i += 2) { a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 1]); d = Math.max(d, p[i + 1]); }
+      w._a = a; w._b = b; w._c = c; w._d = d;
+    }
+  };
+  prep(DATA.parks); prep(DATA.waters);
+  const insideAny = (polys, x, z) => {
+    for (const w of polys || []) {
+      if (x < w._a || x > w._b || z < w._c || z > w._d) continue;
+      const p = w.p; let ins = false;
+      for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+        const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1];
+        if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) ins = !ins;
+      }
+      if (ins) return true;
+    }
+    return false;
+  };
+  const pos = [], col = [], uv = [], idx = [];
+  for (const [k, kind] of cells) {
+    const i = Math.round(k / 100003), j = k - i * 100003;
+    const xa = i * CS, za = j * CS, xb = xa + CS, zb = za + CS;
+    const cx = xa + CS / 2, cz = za + CS / 2;
+    if (insideAny(DATA.waters, cx, cz) || insideAny(DATA.parks, cx, cz)) continue;
+    const ya = terrSample(xa, za) + 0.04, yb = terrSample(xb, za) + 0.04, yc = terrSample(xa, zb) + 0.04, yd = terrSample(xb, zb) + 0.04;
+    const n = hash01(xa * 0.031 + za * 0.017);
+    // kind 1 沥青（暗冷灰）/ 2 混凝土院坝（浅暖灰）——整体压暗，避免过曝发白
+    const base = kind === 2 ? 0.60 : 0.46;
+    const tone = base * (0.86 + n * 0.24);
+    pos.push(xa, ya, za, xb, yb, za, xa, yc, zb, xb, yd, zb);
+    for (let q = 0; q < 4; q++) col.push(tone * 1.0, tone * 0.985, tone * 0.955);
+    uv.push(xa / 30, za / 30, xb / 30, za / 30, xa / 30, zb / 30, xb / 30, zb / 30);
+    const b0 = pos.length / 3 - 4;
+    idx.push(b0, b0 + 2, b0 + 1, b0 + 1, b0 + 2, b0 + 3);
+  }
+  if (!pos.length) return;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: makeUrbanTexture(), vertexColors: true }));
+  mesh.frustumCulled = false; mesh.receiveShadow = true;
+  scene.add(mesh);
+  window.__zgUrban = { tiles: pos.length / 12, km2: +((pos.length / 12) * CS * CS / 1e6).toFixed(2), cs: CS };
+}function buildRoads() {
   const ROAD_COL = [
     [64, 70, 78],   // major
     [70, 76, 84],   // secondary
@@ -6406,6 +6524,7 @@ async function boot() {
   await tick();
   buildSky();
   buildGround();
+  buildUrbanGround(); // V3.7 建成区地表铺装罩面（建筑 / 道路覆盖格）
   setLoad(16, '正在铺设 {n} 条道路'.replace('{n}', DATA.roads.length));
   await tick();
   buildBridges(); // 先登记桥面段，buildRoads / buildNature 的贴地要素才能避开桥面投影
