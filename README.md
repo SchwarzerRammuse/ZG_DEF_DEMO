@@ -1,0 +1,110 @@
+# 守护盐都 · ZIGONG GUARDIANS（WRECK ZIGONG）
+
+> 以 **OpenStreetMap 自贡市地理数据** 为底图的 3D 开放世界沙盒网页游戏：**单文件、纯离线**，双击 `守护盐都.html` 用 Chrome / Edge 打开即玩。
+> 玩法致敬 [《守护软件园》Wreck Chengdu](https://shrjy.pangruitao.com/)（开源仓库 [Raytto/shrjy](https://github.com/Raytto/shrjy)，MIT），只借鉴思路与体验标准，不拷贝代码与素材。
+
+**在线试玩**：<https://schwarzerrammuse.github.io/ZG_DEF_DEMO/>（GitHub Pages，CI 自动构建部署）
+**当前版本**：V3.6 自流井街景版 · **构建产物**：单文件 HTML 约 4.5 MB（three.js 已内联，零运行时依赖）
+
+![王爷庙](zigong-game/preview_v36_wangyemiao.png)
+![中国彩灯博物馆](zigong-game/preview_v36_cldmuseum.png)
+
+## 这是什么
+
+- **地图**：OSM 自贡核心区 + 贡井 / 艾叶，世界范围约 20.5 km × 19.3 km（x −13100..7430，z −11100..8200），6373 条道路（含 186 座桥、31 条隧道共 7345 m）、118 段轨道、釜溪河 / 旭水河水系与 1713 片绿地。
+- **城市**：8809 栋建筑（OSM 真实轮廓 + 贡井 / 艾叶 / 自流井沿街程序化填充 3520 栋）+ 15 处带悬浮名牌的地标；199×177 高程网格（约 110 m 间距）驱动的"山城台地"地形。
+- **画面**：Shader 天空（云 / 太阳 / 月亮 / 星空）、PCFSoft 实时阴影、后处理 Bloom + ACES 调色 + FXAA、标线道路 + 人行道、动态水面、约 5200 棵树 + 2600 盏路灯（夜间光斑）与车流前照灯。
+- **玩法**：拆楼破坏积分、45 盏彩灯收集、守城挑战（5 波 + 首领"沉钟盐龙"）、盐晶震退、按 E 重建周边建筑；步行 / 打车（手刹漂移）/ 骑霸王龙；18 辆 AI 车流（车让人、互避绕行）、420 名行人；M 键大地图点地标传送、T 切换黄昏 / 白天 / 夜晚、V 切换视角。触屏自动显示虚拟摇杆。
+
+## 操作
+
+| 操作 | 按键 |
+| --- | --- |
+| 移动 / 奔跑 / 跳跃 | W A S D + Shift + 空格 |
+| 开火（脉冲炮 / 裂隙重炮），切换武器 | 鼠标左键；1 / 2 |
+| 盐晶震退（5 秒冷却） | Q |
+| 按住重建周边建筑（约 260 m） | E（按住 0.8 秒） |
+| 上车 / 下车、骑乘 / 下霸王龙 | F |
+| 鸣笛 | H |
+| 驾驶：油门 / 刹车倒车 / 转向 / 手刹漂移 | W / S / A·D / 空格 |
+| 开启 / 停止守城挑战 | J |
+| 盐都地图（点地标传送） | M |
+| 第一 / 第三人称、切换时间 | V / T |
+| 暂停 / 释放鼠标 | Esc / L |
+
+## 版本进度
+
+| 版本 | 主题 |
+| --- | --- |
+| V2.x | 对照实景照片重做 9 大地标、真实地形、桥梁隧道、后处理、行人车流、夜景 |
+| V3.0 | 操作手感修复（鼠标视角 / 跳跃 / 地图缩放）+ 盐都大地图 |
+| V3.1–V3.5 | 地图西扩贡井区、艾叶古镇、贡井老街：穿斗铺面 / 吊脚楼 / 南华宫 / 陈家祠堂 / 独脚天车 / 陡岩与瓦垄屋面 |
+| **V3.6** | **自流井区街景（上）**：沿街填充 1750 栋、王爷庙、中国彩灯博物馆、自流井老街穿斗铺面街、西秦会馆翘角与金脊精修 |
+| V3.7 → V4.2 | 红圈片区城市底子（河谷高差 / 建成区地表 / 街坊级填充）→ 街道化 → 地标补全精修 → 贡井台地 → 玩法与系统 → 工程拆分（详见 `下一步开发计划.md`） |
+
+### 已对照实景照片精修的地标
+
+- **自流井（V3.6）**：王爷庙（釜溪河石矶条石高台 + 重檐翘角楼阁 + 黄桷树）、中国彩灯博物馆（阶梯方体块 + 圆盘花窗 + 红褐挑檐框 + 大台阶前广场）、自流井老街（解放路 / 中华路穿斗铺面）、盐业历史博物馆 / 西秦会馆（四重檐黑瓦金脊 + 三段上扬翘角）。
+- **贡井（V3.1–V3.5）**：贡井老街（牌坊 + 穿斗街 + 河街吊脚楼 + 陡岩大石梯 + 南华宫 / 陈家祠堂 / 大公井 / 顺岩井独脚天车 / 千佛寺）、张家花园券廊洋楼、艾叶古镇。
+
+> 所有模型均为游戏化演绎的程序化建模（Canvas 材质，零外部贴图），不是测绘级复原；实景参照来自自贡网、贡井区政府、图虫等公开照片，已在 `守护盐都-README.md` 逐版注明来源。
+
+<p>
+  <img src="zigong-game/preview_v36_oldstreet.png" width="49%" />
+  <img src="zigong-game/preview_v36_salt.png" width="49%" />
+</p>
+<p>
+  <img src="zigong-game/preview_v36_wangyemiao_aerial.png" width="49%" />
+  <img src="zigong-game/preview_v36_area_aerial.png" width="49%" />
+</p>
+
+其余 70+ 张各版本预览图在 `zigong-game/preview_*.png`。
+
+## 直接游玩 / 本地构建
+
+```powershell
+# 直接玩：双击仓库根目录的 守护盐都.html（Chrome / Edge）
+
+cd zigong-game
+npm install          # 只有 esbuild 和 puppeteer-core 两个 devDependencies
+npm run build:all    # 产出 dist/（静态站点版）并重新生成根目录 守护盐都.html
+npm run smoke        # 无头 Chrome 冒烟测试（单文件版启动 / dist 版启动+爆炸，期望 2/2）
+```
+
+调试 URL 参数（单文件版或 `dist/index.html` 后追加）：`?autostart=1&clean=1&time=1`（0 黄昏 / 1 白天 / 2 夜晚）、`?orbit=<地标id>,dx,dy,dz,ty`、`?cam=x,y,z,tx,ty,tz`、`?at=x,z`、`?map`、`?post=0`。地标 id：`caideng / salt / shenhai / dinomuseum / fangte / lanternworld / nanhu / laoyan / ziliujing / gongjing / zhangboqing / aiye / wangyemiao / cldmuseum / zilaostreet`。
+
+## 目录结构
+
+```
+GTAZG_DEMO/
+├─ README.md                 本文件（GitHub 首页）
+├─ 守护盐都-README.md         按版本倒序的详细改动史（含实景参照来源）
+├─ 下一步开发计划.md           最新现状总览 + 下一阶段计划（V3.7→V4.2）+ 每轮「进度更新」
+├─ 守护盐都.html              单文件离线成品（由构建生成，入库）
+├─ zigong-game/
+│  ├─ src/                    game.js（单 IIFE，Three.js 场景/物理/玩法/地标）、index.html、style.css
+│  ├─ data/game-data.json     OSM 处理后的地理数据（约 3.3 MB，入库）；raw_* 原始抓取不入库
+│  ├─ tools/                  fetch-*（OSM / 地形）、build-data、infill-ziliujing、process-terrain、build、smoke 等
+│  ├─ dist/                   静态站点构建产物（不入库，由 CI 生成）
+│  ├─ preview_*.png           各版本预览截图
+│  └─ skills/                 开发侧技能库（自有 4 个 + external/ 8 个开源 gamedev 技能，见 skills/SKILLS.md）
+├─ workbuddy/                 Review 助手（WorkBuddy）工作区：reviews/ 评审意见与指导、进度主文件、skills/
+├─ ref/shrjy/                 《守护软件园》参考仓库（不计入版本管理）
+└─ .github/workflows/         CI：构建 + 冒烟 + GitHub Pages 自动部署
+```
+
+## 数据与致谢
+
+- 地理数据来自 **© OpenStreetMap contributors**（ODbL），地形高程来自 AWS Terrain Tiles（terrarium）。
+- 灵感来源：**《守护软件园》Wreck Chengdu**（MIT）——<https://github.com/Raytto/shrjy>。
+- 开源技能：`zigong-game/skills/external/` 下 8 个技能引自 [gamedev-skills/awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills)（Apache-2.0）。
+
+## 协作约定
+
+- **Review**：`workbuddy/` 由独立 Review 助手维护，每轮产出 `reviews/评审意见_*.md` 与 `reviews/指导_豆包work_*.md`；开发计划需采纳其意见（见 `下一步开发计划.md` 顶部修订后的 V3.7→V4.2 表）。
+- **交接**：新 session / 新电脑接手，先读 `zigong-game/skills/SKILLS.md`（构建验证、数据管线、地标建模、Git 交接四个自有技能），再读 `下一步开发计划.md` 最新一条进度更新与 `workbuddy/reviews/` 最新评审。
+- **纪律**：每轮任务结束必须同步更新 md 文档（`守护盐都-README.md`、`下一步开发计划.md`、必要时本文件）并提交推送；每次交付给出「实测数字 + 截图 + `npm run smoke` 通过」。
+
+## License
+
+[MIT](LICENSE)

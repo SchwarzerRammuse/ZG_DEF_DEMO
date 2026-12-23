@@ -4,7 +4,9 @@
 
 **在线试玩**：<https://schwarzerrammuse.github.io/ZG_DEF_DEMO/>（GitHub Pages，由 GitHub Actions 自动构建部署）。
 
-> **当前进度总览与下一阶段计划（V3.6 → V4.2）**：见 [`下一步开发计划.md`](下一步开发计划.md) 开头的「最新现状总览（V3.5 · 2026-12-23）」与「下一阶段开发计划」；本文档下方按版本倒序保留每版改动说明。
+> **当前进度总览与下一阶段计划（V3.7 → V4.2）**：见 [`下一步开发计划.md`](下一步开发计划.md) 开头的「最新现状总览（V3.6 · 2026-12-23）」与「下一阶段开发计划（V3.7 → V4.2，采纳 WorkBuddy Reviewer 评审修订）」；本文档下方按版本倒序保留每版改动说明。
+>
+> **协作与技能**：项目根目录 `workbuddy/` 为 Review 助手（WorkBuddy）的评审与指导工作区（`reviews/评审意见_*.md`、`reviews/指导_豆包work_*.md`、`进度主文件.md`、`skills/`）；开发侧技能在 [`zigong-game/skills/`](zigong-game/skills/SKILLS.md)（自有 4 个流程技能 + `external/` 8 个引入的开源 gamedev 技能），其他 session 接手先读 `zigong-game/skills/SKILLS.md`。约定：每轮任务结束都同步更新本文件与 `下一步开发计划.md`。
 
 ## V3.6 自流井区街景细化（上）：沿街填充 · 王爷庙 · 中国彩灯博物馆 · 自流井老街
 

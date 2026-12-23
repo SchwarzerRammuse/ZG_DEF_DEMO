@@ -264,7 +264,7 @@ const infill = (() => {
   const mul = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const rng = mul(20261222);
   // 地标广场禁建圆（与 game.js 的 LM 坐标一致，半径为地标底座大小）
-  const NOBUILD = [[-3772, 451, 72], [-3559, 911, 62], [-1917, -1866, 54], [2060, -4330, 96], [1864, -4866, 126], [4108, -1258, 140], [-2818, 4133, 84], [-2846, -1418, 82], [-2952, 2194, 72], [-9370, 1046, 74], [-8749, 1828, 68], [-12388, 409, 62]];
+  const NOBUILD = [[-3772, 451, 72], [-3559, 911, 62], [-1917, -1866, 54], [2060, -4330, 96], [1864, -4866, 126], [4108, -1258, 140], [-2818, 4133, 84], [-2846, -1418, 82], [-2952, 2194, 72], [-9370, 1046, 74], [-8749, 1828, 68], [-12388, 409, 62], [-3625, 1198, 52], [-3759, 623, 46], [-3560, 800, 38]];
   const polyPts = (flat) => { const out = []; for (let i = 0; i < flat.length; i += 2) out.push([flat[i], flat[i + 1]]); return out; };
   const inPoly = (x, z, flat) => { let inside = false; for (let i = 0, j = flat.length - 2; i < flat.length; j = i, i += 2) { const xi = flat[i], zi = flat[i + 1], xj = flat[j], zj = flat[j + 1]; if (((zi > z) !== (zj > z)) && (x < ((xj - xi) * (z - zi)) / (zj - zi) + xi)) inside = !inside; } return inside; };
   const blockers = [...water.map((w) => w.p), ...parks.map((p) => p.p), ...greens.map((g) => g.p)];
