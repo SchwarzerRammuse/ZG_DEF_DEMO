@@ -1,0 +1,62 @@
+# workbuddy/ · 《守护盐都》项目 Review 与改进指导工作区
+
+> 建立时间：2026-12-23 10:19 (+0800)
+> 角色：项目 Reviewer / 改进意见提出者（为承担开发工作的 豆包 work 提供审阅意见与下一步工作指导）
+> 仓库：<https://github.com/SchwarzerRammuse/ZG_DEF_DEMO>（提交走本地 SSH key：`git@github.com:SchwarzerRammuse/ZG_DEF_DEMO.git`）
+
+## 1. 项目核心目标（评审一切工作的最高准绳）
+
+1. **第一目标：还原自贡市，尤其是核心城区的地形地貌与城市风景。**
+   - 地形：山城台地、釜溪河 / 旭水河河谷与岸线、坡坎石梯、贡井—自流井的真实高差。
+   - 城市风景：真实路网之上的连续街面、街区密度、城市地表铺装、盐运 / 灯会 / 恐龙等自贡符号、可步行可辨认的街景。
+2. **第二目标：在可信的城市底子之上做沙盒向游戏内容**（破坏、驾驶、收集、守城、自贡特色活动等）。
+3. **灵感来源**：《守护软件园》（Wreck Chengdu，<https://shrjy.pangruitao.com/> ，开源 <https://github.com/Raytto/shrjy> ，MIT）。只借鉴思路与体验标准，不拷贝代码与素材。
+4. **评审原则**：先看"整体城市底子"，再看"单点地标样板间"；先看可量化指标（覆盖率、压平率、帧率、启动时间），再看截图观感；每个意见必须给出证据、优先级、验收标准。
+
+## 2. 工作流（每个 session 必须遵守）
+
+1. **审阅**：读项目源码、`tools/`、`data/game-data.json`、`守护盐都-README.md`、`下一步开发计划.md`、预览图，必要时跑 `npm run smoke` / 无头探针，量化取证。
+2. **先列给用户审阅**：任何"评审意见 / 改进指导"写入文件之前，必须先在对话里把要写的内容列出来给用户审阅，得到明确同意后再写入。
+3. **写入**：意见落到 `workbuddy/reviews/评审意见_YYYY-MM-DD.md`（或按轮次编号 `R01_...md`）；同一轮需要给开发者的"可执行清单"单独放 `workbuddy/reviews/指导_豆包work_YYYY-MM-DD.md`，与评审正文分开。
+4. **记录**：本地写 `.workbuddy/memory/YYYY-MM-DD.md`（只追加）与 `workbuddy/进度主文件.md`（带时间戳）。
+5. **提交 GitHub**：每次修改后 `git add → git commit → git push origin main`，使用本地 SSH key（见第 5 节）。提交信息用 `docs(review): ...` / `chore(workbuddy): ...`。
+6. **同步在线资料库**：把 `workbuddy/进度主文件.md` 与 WorkBuddy 在线资料库里的主文件互相同步——先比较两边谁更新（在线文档的 `update_time` / version 与本地文件时间戳），以较新者为基底追加本轮记录，再覆盖上传并回写本地镜像。**在线文档只允许用 `document.py create --node-id ... --content-file <本地 md>` 整篇覆盖，禁止把正文塞进命令行参数或 JSON 字符串**（历史上出现过反斜杠转义膨胀把正文冲坏的事故）。
+
+## 3. 目录结构
+
+```
+workbuddy/
+  README.md                 本文件：角色、目标、流程、交接说明
+  SKILLS.md                 本项目引入的技能清单与使用约定
+  skills/                   技能副本（随工程入库，便于其他 session 接替）
+    ssh-passwordless/       SSH 免密登录配置（含 scripts/ references/）
+    github-manage/          GitHub 管理（提交、推送、排错规范）
+  进度主文件.md              本地进度主文件（与在线资料库主文件同步的镜像）
+  reviews/
+    评审意见_YYYY-MM-DD.md   每轮评审正文（先经用户审阅批准后写入）
+    指导_豆包work_YYYY-MM-DD.md  给开发者的可执行任务清单（可选拆分）
+```
+
+> 说明：`reviews/` 目录先建好占位；第一轮评审正文在用户审阅批准后才写入。
+
+## 4. 新 session 接替指引（Handover）
+
+1. 先读本文件 → `SKILLS.md` → `进度主文件.md` 最新一条 → `reviews/` 里最近一份评审意见。
+2. 核对仓库最新提交与 `下一步开发计划.md` 顶部「最新现状总览」，确认当前版本号与开发进度（豆包 work 可能已推进若干版本）。
+3. 需要 SSH 推送时：`ssh -T git@github.com` 自检（应返回 `Hi SchwarzerRammuse!`），远端必须是 `git@github.com:SchwarzerRammuse/ZG_DEF_DEMO.git`，**不要改用 HTTPS**。
+4. 在线资料库：主文件标题 `守护盐都_工作进度主文件_2026-12-23`，在个人空间 `yLX7B8BQY18UfTrvwLD6AX` 下；用 `library_search` 找到 nodeId 后按第 2 节第 6 条同步。
+5. 遵循「先列给用户审阅、再写入」的硬规则；不要直接改 `src/game.js` 等开发代码（Reviewer 只提意见；用户明确要求修改时除外）。
+
+## 5. Git / SSH 约定
+
+- 远端：`origin git@github.com:SchwarzerRammuse/ZG_DEF_DEMO.git`，主分支 `main`。
+- 本机 `~/.ssh/config` 已配好：`Host github.com` → `HostName ssh.github.com`、`Port 443`、`User git`、`IdentityFile ~/.ssh/id_rsa`、`IdentitiesOnly yes`、经本地代理 `127.0.0.1:7897`。
+- 已验证：`ssh -T git@github.com` 返回 `Hi SchwarzerRammuse! You've successfully authenticated`。
+- 提交前先 `git status` / `git pull --rebase`（如远端有新提交）；不 `--force` 推送 main；不改写已有历史。
+- 详细规范见 `skills/github-manage/SKILL.md`；SSH 排错见 `skills/ssh-passwordless/SKILL.md`。
+
+## 6. 评审产出约定
+
+- 每条问题：`编号 · 现象（证据/数据/截图）→ 影响（对照核心目标）→ 建议（可执行）→ 优先级（P0/P1/P2）→ 验收标准`。
+- 每轮评审结尾给出「下一阶段版本计划修订表」与「给豆包 work 的 1–3 天任务清单」。
+- 结论必须可被复核：给出复现命令、数据统计口径或截图文件名。

@@ -11,3 +11,6 @@ zigong-game/dist/
 *.log
 .DS_Store
 Thumbs.db
+
+# 本地工作记忆（Reviewer 内部日志；对外产出在 workbuddy/）
+.workbuddy/
