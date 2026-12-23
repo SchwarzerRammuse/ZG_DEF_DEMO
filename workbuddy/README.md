@@ -44,7 +44,7 @@ workbuddy/
 1. 先读本文件 → `SKILLS.md` → `进度主文件.md` 最新一条 → `reviews/` 里最近一份评审意见。
 2. 核对仓库最新提交与 `下一步开发计划.md` 顶部「最新现状总览」，确认当前版本号与开发进度（豆包 work 可能已推进若干版本）。
 3. 需要 SSH 推送时：`ssh -T git@github.com` 自检（应返回 `Hi SchwarzerRammuse!`），远端必须是 `git@github.com:SchwarzerRammuse/ZG_DEF_DEMO.git`，**不要改用 HTTPS**。
-4. 在线资料库：主文件标题 `守护盐都_工作进度主文件_2026-12-23`，在个人空间 `yLX7B8BQY18UfTrvwLD6AX` 下；用 `library_search` 找到 nodeId 后按第 2 节第 6 条同步。
+4. 在线资料库：主文件标题 `守护盐都_工作进度主文件_2026-12-23`，在个人空间 `yLX7B8BQY18UfTrvwLD6AX` 下，链接 <https://www.workbuddy.cn/space/d/R19F732FxRdJVdojhEwuWg>（nodeBlockId `R19F732FxRdJVdojhEwuWg`）；用 `library_search` 找到 nodeId 后按第 2 节第 6 条同步。
 5. 遵循「先列给用户审阅、再写入」的硬规则；不要直接改 `src/game.js` 等开发代码（Reviewer 只提意见；用户明确要求修改时除外）。
 
 ## 5. Git / SSH 约定
