@@ -111,6 +111,10 @@ const LM = [
   { id: 'gongjing', name: '贡井老街', x: -9370, z: 1046, desc: '河街盐运 · 贡井盐场' },
   { id: 'zhangboqing', name: '张家花园', x: -8749, z: 1828, desc: '张伯卿公馆 · 民国园林' },
   { id: 'aiye', name: '艾叶古镇', x: -12388, z: 409, desc: '盐运古道 · 艾叶滩' },
+  // V3.6 自流井区精修（坐标取自 OSM POI：王爷庙 / 中国彩灯博物馆）
+  { id: 'wangyemiao', name: '王爷庙', x: -3625, z: 1198, desc: '釜溪河 · 盐运古庙' },
+  { id: 'cldmuseum', name: '中国彩灯博物馆', x: -3759, z: 623, desc: '彩灯公园 · 宫灯造型' },
+  { id: 'zilaostreet', name: '自流井老街', x: -3560, z: 800, desc: '解放路 · 川南穿斗铺面' },
 ];
 const TIME_MODES = [
   { name: '黄昏', clock: '17:34', top: 0x263f86, horizon: 0xff9458, bottom: 0xb65a3c, sun: 0xffc98a, sunI: 0.84, skyH: 0xbcc4f0, groundH: 0x6a6058, hemiI: 0.94, fog: 0xd08a6c, near: 300, far: 3100, sunDir: [-0.6, 0.2, 0.34], sunVis: 1.0, night: 0.22, winNight: 0.0, cloudAmt: 0.9, cloudLit: 0xffb47e, cloudDark: 0x4c4674, haze: 0xff9c66, lamp: 1.0 },
@@ -1789,14 +1793,20 @@ function makeChineseRoof(w, d, h, tileMat, trimMat, opt) {
   // 上段：陡而收的顶坡
   const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.03, rM * 1.01, h * 0.62, 4), tileMat);
   upper.rotation.y = Math.PI / 4; upper.scale.z = kz; upper.position.y = 1.05 + h * 0.52 + h * 0.31; grp.add(upper);
-  // 四角翘檐：沿对角线向外上方挑起
+  // 四角翘檐：三段渐次上扬的弧形起翘（V3.6 由直木条升级为曲线翘角），沿对角线向外上方挑起
+  const hornSegs = [[1.45, 0.26, 0.5, 0.46], [1.25, 0.62, 0.4, 0.4], [1.05, 1.06, 0.32, 0.34]];
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const pivot = new THREE.Group();
     pivot.position.set(sx * (w / 2 + 0.9), 0.7, sz * (d / 2 + 0.9));
     pivot.rotation.y = -Math.atan2(sz, sx);
-    const horn = box(3.4 * kw, 0.42, 0.46, tm, 1.3 * kw, 0.45 * kw, 0);
-    horn.rotation.z = 0.62 * kw;
-    pivot.add(horn);
+    let hx = 0, hy = 0;
+    for (const [sl, ang, sth, stw] of hornSegs) {
+      const len = sl * kw, ex = hx + Math.cos(ang) * len, ey = hy + Math.sin(ang) * len;
+      const seg = box(len, sth * Math.sqrt(kw), stw, tm, (hx + ex) / 2, (hy + ey) / 2, 0);
+      seg.rotation.z = ang;
+      pivot.add(seg);
+      hx = ex - Math.cos(ang) * len * 0.08; hy = ey - Math.sin(ang) * len * 0.08;
+    }
     grp.add(pivot);
   }
   // 正脊与两端吻兽
@@ -1845,7 +1855,7 @@ function doubleLambert(color, emissive, intensity) {
 function buildLandmarkSalt(lm) {
   const g = new THREE.Group();
   const stone = lambert(0x9d9a92), stoneL = lambert(0xc7c1b3), red = lambert(0xa83a2c);
-  const tile = lambert(0x30343c), trim = lambert(0x4c535e), wood = lambert(0x4a3227);
+  const tile = lambert(0x23262c), trim = lambert(0x8a6c34), wood = lambert(0x4a3227);
   const gold = lambert(0xe0aa3e, 0x7a5310, 0.55), wallW = lambert(0xe2dccf);
   const black = lambert(0x1b1a1c);
   // 台基与台阶
@@ -1881,18 +1891,21 @@ function buildLandmarkSalt(lm) {
       med.rotation.x = Math.PI / 2; g.add(med);
     }
   }
-  // 三重檐屋顶：门楼正中最高，两侧逐级跌落
-  const r1 = makeChineseRoof(36, 15, 4.2, tile, trim, { corner: 1.1 }); r1.position.set(0, 1.6 + 13.0, gz); g.add(r1);
+  // 三重檐屋顶：门楼正中最高，两侧逐级跌落（V3.6：金褐色脊饰 + 增大的弧形翘角 + 檐下金色雕花额枋）
+  const r1 = makeChineseRoof(36, 15, 4.2, tile, trim, { corner: 1.25 }); r1.position.set(0, 1.6 + 13.0, gz); g.add(r1);
+  g.add(box(33, 0.7, 0.5, gold, 0, 1.6 + 12.7, gz + 7.4));
   g.add(box(20, 3.4, 9, wood, 0, 1.6 + 16.6, gz));
-  const r2 = makeChineseRoof(24, 12, 4.4, tile, trim, { corner: 1.2 }); r2.position.set(0, 1.6 + 18.2, gz); g.add(r2);
+  g.add(box(24, 0.6, 0.45, gold, 0, 1.6 + 17.9, gz + 4.6));
+  const r2 = makeChineseRoof(24, 12, 4.4, tile, trim, { corner: 1.35 }); r2.position.set(0, 1.6 + 18.2, gz); g.add(r2);
   g.add(box(11, 3.0, 6, wood, 0, 1.6 + 21.8, gz));
-  const r3 = makeChineseRoof(14, 9, 4.6, tile, trim, { corner: 1.25 }); r3.position.set(0, 1.6 + 23.2, gz); g.add(r3);
+  g.add(box(11.4, 0.55, 0.4, gold, 0, 1.6 + 23.05, gz + 3.0));
+  const r3 = makeChineseRoof(14, 9, 4.6, tile, trim, { corner: 1.4 }); r3.position.set(0, 1.6 + 23.2, gz); g.add(r3);
   // 两侧跌落的翼檐
   for (const s of [-1, 1]) {
     g.add(box(9, 3.0, 7, wood, s * 20.5, 1.6 + 13.0, gz));
-    const rs = makeChineseRoof(11, 10, 3.2, tile, trim, { corner: 1.0 }); rs.position.set(s * 20.5, 1.6 + 14.2, gz); g.add(rs);
+    const rs = makeChineseRoof(11, 10, 3.2, tile, trim, { corner: 1.1 }); rs.position.set(s * 20.5, 1.6 + 14.2, gz); g.add(rs);
     g.add(box(5, 2.6, 6, wood, s * 26.5, 1.6 + 11.2, gz));
-    const ro = makeChineseRoof(7, 9, 2.6, tile, trim, { corner: 0.9 }); ro.position.set(s * 26.5, 1.6 + 12.2, gz); g.add(ro);
+    const ro = makeChineseRoof(7, 9, 2.6, tile, trim, { corner: 1.0 }); ro.position.set(s * 26.5, 1.6 + 12.2, gz); g.add(ro);
   }
   // 檐下红灯笼
   for (const xx of [-13, -6.5, 6.5, 13]) {
@@ -2432,6 +2445,185 @@ function buildLandmarkGov(lm) {
   g.add(cyl(0.14, 0.2, 16, 8, lambert(0xd7dadc), 0, 0.5 + 8.6, 28));
   const sign = makeSign('自流井区', '自贡市 · 老城核心', 22, 6, 'rgba(18,30,44,.92)', '#ffbc34');
   sign.position.set(0, 48, 6); g.add(sign);
+  addLandmarkBase(lm, g);
+}
+
+// ---------------------------------------------------------------------
+//  V3.6 自流井区精修 A：王爷庙 —— 釜溪河石矶上的重檐楼阁（川盐运道「镇江王爷庙」）
+//  局部坐标：正面朝 -x（面向釜溪河，河中心线约在 local x=-34），原点在台前街面地面
+// ---------------------------------------------------------------------
+function buildLandmarkWangyemiao(lm) {
+  const g = new THREE.Group();
+  const stoneTex = lmTexMat('stone', 4, 2), stoneTop = lmTexMat('stone', 6, 2);
+  const stoneD = lambert(0x8f897c), stoneL = lambert(0xb9b2a2);
+  const red = lambert(0xa8362a), redD = lambert(0x7c2a20), woodD = lambert(0x3a2a1c), wood = lambert(0x5a3e2a);
+  const white = lambert(0xe4ddcd), tileM = lmTexMat('roof', 3, 2), trim = lambert(0x4f4a40);
+  const gold = lambert(0xd8a840, 0x7a5310, 0.5), dark = lambert(0x1c1a18);
+  const lattice = lmTexMat('lattice', 1, 1), woodrail = lmTexMat('woodrail', 2, 1), woodwall = lmTexMat('woodwall', 2, 1);
+  // ---- 石砌高台（条石台基，临水侧直立入河，东侧石阶下到街面）----
+  const TX = -24;
+  g.add(box(18, 8.2, 26, stoneTex, TX, 2.9, 0));          // y -1.2 .. 7.0
+  g.add(box(18.8, 0.45, 26.8, stoneTop, TX, 7.05, 0));   // 台顶压面石
+  const TOP = 7.25;
+  for (const zz of [-8, -2.5, 3, 8.5]) g.add(box(0.4, 0.9, 1.5, dark, TX - 9.05, 1.3, zz));   // 临水方洞
+  // 台顶临水石栏（望柱 + 栏板）
+  for (let i = 0; i <= 6; i++) g.add(box(0.42, 1.15, 0.42, stoneL, TX - 8.7, TOP + 0.57, -12.5 + i * 4.17));
+  g.add(box(0.28, 0.62, 25.2, stoneL, TX - 8.7, TOP + 0.4, 0));
+  // 东侧下行石阶（台顶 → 街面）
+  for (let k = 0; k < 7; k++) g.add(box(1.45, 0.4, 9, stoneD, TX + 9.6 + k * 1.35, TOP - 0.55 - k * 0.98, 0));
+  // ---- 一层殿身：白墙 + 红柱 + 铺板大门 + 木格窗 ----
+  const bx = -24.5;
+  g.add(box(10, 4.8, 17, white, bx, TOP + 2.4, 0));
+  for (const zz of [-8.2, -4.9, -1.65, 1.65, 4.9, 8.2]) g.add(cyl(0.36, 0.42, 4.8, 10, red, -29.6, TOP + 2.4, zz));
+  g.add(box(0.5, 0.7, 17.6, redD, -29.6, TOP + 4.55, 0));         // 红色额枋
+  g.add(box(0.3, 0.26, 17.6, gold, -29.86, TOP + 4.62, 0));       // 金色饰带
+  g.add(box(0.36, 3.5, 3.0, dark, -29.42, TOP + 1.75, 0));       // 大门洞
+  g.add(box(0.5, 0.5, 3.6, woodD, -29.5, TOP + 3.62, 0));         // 门楣
+  for (const zz of [-6.5, -3.3, 3.3, 6.5]) g.add(box(0.22, 2.3, 2.5, lattice, -29.47, TOP + 2.7, zz));
+  // 匾额「王爷庙」
+  const plaque = signPlane('王爷庙', null, 5.6, 1.6, '#1a140e', '#f2c85a');
+  plaque.rotation.y = -Math.PI / 2; plaque.position.set(-29.98, TOP + 4.52, 0); g.add(plaque);
+  // ---- 腰檐（楼层托檐，绕楼一周）----
+  const skirt = makeChineseRoof(20.6, 14.4, 2.3, tileM, trim, { corner: 1.05, ridge: 0.001 });
+  skirt.position.set(bx, TOP + 4.8, 0); skirt.rotation.y = Math.PI / 2; g.add(skirt);
+  // ---- 二层楼阁：木构楼身 + 临河挑廊（挑 2.8 m）+ 木栏杆 + 木格窗 ----
+  const y2 = TOP + 5.1;
+  g.add(box(9.6, 4.0, 16.2, woodwall, bx, y2 + 2.0, 0));
+  g.add(box(2.8, 0.32, 17.4, woodD, -30.7, y2 + 0.16, 0));        // 挑廊楼板
+  for (const zz of [-7.5, -5, -2.5, 0, 2.5, 5, 7.5]) beamBetween(g, -29.4, y2 - 1.25, zz, -31.9, y2 - 0.05, zz, 0.22, woodD);   // 木斜撑
+  g.add(box(0.16, 1.05, 17.4, woodrail, -31.95, y2 + 0.72, 0));   // 木栏杆
+  for (const zz of [-8.5, -4.25, 0, 4.25, 8.5]) g.add(cyl(0.16, 0.18, 3.6, 8, redD, -31.9, y2 + 0.3 + 1.8, zz));   // 廊柱
+  for (const zz of [-6.4, -3.2, 0, 3.2, 6.4]) g.add(box(0.2, 1.9, 2.3, lattice, -29.42, y2 + 2.2, zz));   // 木格窗
+  // ---- 主屋顶（歇山翘角，瓦垄纹理）----
+  const roof = makeChineseRoof(18.6, 13.2, 3.4, tileM, trim, { corner: 1.35 });
+  roof.position.set(bx, y2 + 4.0, 0); roof.rotation.y = Math.PI / 2; g.add(roof);
+  // 檐下红灯笼
+  for (const zz of [-7.6, -2.6, 2.6, 7.6]) {
+    const lan = new THREE.Mesh(new THREE.SphereGeometry(0.58, 10, 8), lambert(0xe23a2a, 0xd42a1c, 1.4));
+    lan.scale.y = 0.85; lan.position.set(-30.8, y2 - 0.55, zz); g.add(lan);
+    g.add(cyl(0.05, 0.05, 0.6, 5, gold, -30.8, y2 - 0.05, zz));
+  }
+  // ---- 黄桷树（大冠幅，台顶 + 岸边）----
+  const treeAt = (x, y, z, s) => {
+    g.add(cyl(0.32 * s, 0.55 * s, 4.4 * s, 7, lambert(0x5b4936), x, y + 2.2 * s, z));
+    const leafA = lambert(0x3d6a38), leafB = lambert(0x4a7a42);
+    [[0, 6.4, 0, 3.4, leafA], [1.9, 5.6, 0.8, 2.5, leafB], [-1.8, 5.7, -0.7, 2.4, leafB], [0.3, 5.4, -1.9, 2.2, leafA], [-0.4, 5.8, 1.9, 2.3, leafB]].forEach(([dx, dy, dz, r, m]) => {
+      const sp = new THREE.Mesh(new THREE.SphereGeometry(r * s, 9, 7), m); sp.position.set(x + dx * s, y + dy * s, z + dz * s); g.add(sp);
+    });
+  };
+  treeAt(TX - 5, TOP, -11.2, 0.95); treeAt(TX + 5.5, TOP, 11.4, 1.0); treeAt(TX + 4.5, TOP, -11.6, 0.85);
+  treeAt(TX + 14.5, 0, -12.5, 1.15); treeAt(TX + 15.0, 0, 12.0, 1.1); treeAt(TX + 13.0, 0, 11.8, 0.9);
+  const sign = makeSign('王爷庙', '釜溪河 · 盐运古道镇江王爷庙', 32, 8, 'rgba(22,14,10,.94)', '#ffcf6a');
+  sign.position.set(bx - 2, 27, 0); g.add(sign);
+  addLandmarkBase(lm, g);
+}
+
+// ---------------------------------------------------------------------
+//  V3.6 自流井区精修 B：中国彩灯博物馆 —— 彩灯公园南山的「宫灯造型」建筑群
+//  米黄色阶梯式方体块 + 红褐色挑檐框 + 圆形花窗 / 圆盘 + 大台阶。局部坐标：正面朝 -z
+// ---------------------------------------------------------------------
+function buildLandmarkCldMuseum(lm) {
+  const g = new THREE.Group();
+  const cream = lambert(0xe6dcc2), creamD = lambert(0xd8cdb2), maroon = lambert(0x7a3026), maroonD = lambert(0x5a221c);
+  const darkGlass = lambert(0x243a4a, 0x3a6a88, 0.3), stoneL = lambert(0xc9c3b4), stone = lambert(0xb0aa9a);
+  const discD = lambert(0x2f4a52), gold = lambert(0xd8a840, 0x7a5310, 0.5);
+  // 圆盘花窗（深色圆盘 + 金环）：垂直贴墙，dz 为墙面 z 坐标，朝 -z
+  const disc = (x, y, z, r) => {
+    const ring = cyl(r * 1.18, r * 1.18, 0.16, 18, gold, x, y, z - 0.04); ring.rotation.x = Math.PI / 2; g.add(ring);
+    const d = cyl(r, r, 0.24, 18, discD, x, y, z + 0.06); d.rotation.x = Math.PI / 2; g.add(d);
+  };
+  // 红褐色挑檐框（宫灯顶部方框）：挑檐板 + 上框 + 四角立柱
+  const cap = (w, d, x, yTop, z, fh) => {
+    g.add(box(w + 2.0, 0.55, d + 2.0, maroon, x, yTop + 0.27, z));
+    g.add(box(w + 1.6, 0.3, d + 1.6, maroonD, x, yTop + fh, z));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(box(0.34, fh, 0.34, maroon, x + sx * (w + 1.6) / 2, yTop + fh / 2, z + sz * (d + 1.6) / 2));
+  };
+  // ---- 前广场铺地（覆盖草地、托住台阶侧面） ----
+  g.add(box(66, 0.2, 46, stoneL, 0, 0.0, -4));
+  // ---- 台基与大台阶 ----
+  g.add(box(48, 1.2, 30, stone, 0, 0.6, 0));
+  for (let k = 0; k < 8; k++) g.add(box(22 - k * 0.7, 0.16, 1.15, stoneL, 0, 1.12 - k * 0.15, -15.4 - k * 1.15));
+  for (const s of [-1, 1]) g.add(box(0.9, 0.9, 9.6, stone, s * 11.6, 0.75, -19.4));
+  // ---- 下层基座体块：一排圆窗 + 入口 ----
+  g.add(box(40, 5.4, 16, cream, 0, 1.2 + 2.7, 0));
+  for (let i = -4; i <= 4; i++) disc(i * 4.0, 4.2, -8.18, 1.06);
+  g.add(box(5.2, 3.6, 0.6, darkGlass, 0, 1.2 + 1.8, -8.22));
+  g.add(box(5.8, 0.45, 0.8, maroon, 0, 1.2 + 3.8, -8.25));
+  cap(40, 16, 0, 6.6, 0, 1.0);
+  // ---- 中层退台体块：3 个圆盘 ----
+  g.add(box(30, 4.8, 13, cream, 0, 6.6 + 2.4, 1.5));
+  for (const xx of [-9, 0, 9]) disc(xx, 9.0, -5.12, 1.7);
+  for (const xx of [-4.5, 4.5]) g.add(box(2.6, 1.5, 0.3, darkGlass, xx, 8.1, -5.08));
+  cap(30, 13, 0, 11.4, 1.5, 1.0);
+  // ---- 顶层中央体块 + 两侧阶梯翼楼 + 角楼 ----
+  g.add(box(14, 4.4, 11, cream, 0, 11.4 + 2.2, 0.5));
+  disc(0, 13.5, -5.12, 2.1);
+  for (const xx of [-4.6, 4.6]) g.add(box(2.4, 1.8, 0.3, darkGlass, xx, 13.4, -5.08));
+  cap(14, 11, 0, 15.8, 0.5, 1.1);
+  for (const s of [-1, 1]) {
+    g.add(box(9, 3.8, 11, cream, s * 19, 6.6 + 1.9, 0));
+    disc(s * 19, 8.7, -5.62, 1.4);
+    cap(9, 11, s * 19, 10.4, 0, 0.9);
+    g.add(box(6, 3.4, 6, cream, s * 20.5, 10.4 + 1.7, -2.5));
+    disc(s * 20.5, 12.2, -5.62, 1.05);
+    cap(6, 6, s * 20.5, 13.8, -2.5, 0.9);
+  }
+  // 檐下红灯笼
+  for (const xx of [-17, -8.5, 8.5, 17]) {
+    const lan = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8), lambert(0xe23a2a, 0xd42a1c, 1.4));
+    lan.scale.y = 0.85; lan.position.set(xx, 6.0, -8.6); g.add(lan);
+  }
+  const sign = makeSign('中国彩灯博物馆', '彩灯公园 · 宫灯造型建筑群', 38, 9.5, 'rgba(30,16,12,.94)', '#ffcf6a');
+  sign.position.set(0, 27.5, 0); g.add(sign);
+  addLandmarkBase(lm, g);
+}
+
+// ---------------------------------------------------------------------
+//  V3.6 自流井老街：沿解放路 / 中华路 两侧的川南穿斗二层铺面（只在沿街空档摆放，避开已有建筑 / 公园 / 水域 / 地标）
+//  复用 V3.4 gongjingHouse；局部坐标 = 世界坐标 - lm
+// ---------------------------------------------------------------------
+function buildLandmarkZiliujingOldStreet(lm) {
+  const g = new THREE.Group();
+  const wallM = lambert(0xe3dccb), timberM = lambert(0x4c3323), tileM = lambert(0x3a3f45), winM = lambert(0x2c1d12), lanternM = lambert(0xe23a2a, 0xd42a1c, 1.4);
+  const bl = [];
+  for (const b of DATA.buildings) { let sx = 0, sz = 0; const n = b.p.length / 2; for (let i = 0; i < b.p.length; i += 2) { sx += b.p[i]; sz += b.p[i + 1]; } bl.push([sx / n, sz / n]); }
+  const inPoly = (x, z, flat) => { let inside = false; for (let i = 0, j = flat.length - 2; i < flat.length; j = i, i += 2) { const xi = flat[i], zi = flat[i + 1], xj = flat[j], zj = flat[j + 1]; if (((zi > z) !== (zj > z)) && (x < ((xj - xi) * (z - zi)) / (zj - zi) + xi)) inside = !inside; } return inside; };
+  const blocked = (x, z) => {
+    for (const b of bl) if (Math.hypot(b[0] - x, b[1] - z) < 6.2) return true;
+    for (const l of LM) if (Math.hypot(x - l.x, z - l.z) < 56) return true;
+    for (const p of DATA.parks) if (inPoly(x, z, p.p)) return true;
+    for (const w of DATA.water) if (inPoly(x, z, w.p)) return true;
+    return false;
+  };
+  const by = terrSample(lm.x, lm.z);
+  let placed = 0;
+  for (const r of DATA.roads) {
+    if (!r.n || !/^(解放路|中华路)/.test(r.n) || r.b || r.tn || r.w < 6) continue;
+    const p = r.p, hw = r.w / 2;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const x1 = p[i], z1 = p[i + 1], x2 = p[i + 2], z2 = p[i + 3];
+      const L = Math.hypot(x2 - x1, z2 - z1); if (L < 14) continue;
+      const tx = (x2 - x1) / L, tz = (z2 - z1) / L, nx = -tz, nz = tx;
+      const n = Math.floor(L / 10.7);
+      for (let k = 0; k < n; k++) {
+        const d = (k + 0.5) * (L / n);
+        const px = x1 + tx * d, pz = z1 + tz * d;
+        for (const side of [-1, 1]) {
+          const off = hw + 1.6 + 3.8;
+          const cx = px + nx * side * off, cz = pz + nz * side * off;
+          if (blocked(cx, cz)) continue;
+          const ry = Math.atan2(-nz * side, nx * side);     // 正面（局部 -x）朝向街道
+          const y0 = Math.max(0, terrSample(cx, cz) - by);
+          gongjingHouse(g, cx - lm.x, cz - lm.z, 1, wallM, timberM, tileM, winM, lanternM, ry, y0);
+          bl.push([cx, cz]);
+          placed++;
+        }
+      }
+    }
+  }
+  window.__zgOldStreet = placed;
+  const sign = makeSign('自流井老街', '解放路 · 川南穿斗铺面', 30, 7.5, 'rgba(24,16,10,.94)', '#ffcf6a');
+  sign.position.set(0, 26, 0); g.add(sign);
   addLandmarkBase(lm, g);
 }
 
@@ -6255,6 +6447,9 @@ async function boot() {
   buildLandmarkGongjing(LM[9]);
   buildLandmarkZhangGarden(LM[10]);
   buildLandmarkAiye(LM[11]);
+  buildLandmarkWangyemiao(LM[12]);
+  buildLandmarkCldMuseum(LM[13]);
+  buildLandmarkZiliujingOldStreet(LM[14]);
   // rideable dinos
   spawnRideableDino(LM[0].x, LM[0].z, '盐都霸王龙');
   spawnRideableDino(LM[3].x, LM[3].z, '恐龙博物馆霸王龙');

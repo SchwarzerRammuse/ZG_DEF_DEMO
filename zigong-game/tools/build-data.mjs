@@ -250,6 +250,7 @@ for (const w of rawBuild.elements) {
   h *= 0.85 + hash01(w.id) * 0.45;
   h = Math.max(4.5, Math.min(125, Math.round(h * 10) / 10));
   const ty = typeOf(t);
+  if (t.name === '王爷庙') continue; // V3.6：王爷庙改为手工建模地标（buildLandmarkWangyemiao），跳过 OSM 轮廓避免重叠
   const rec = { p: flat, h, t: TYPE_IDX[ty], n: t.name || '', r: w.id };
   if (t.name) landmarkCenters[t.name] = [(minX + maxX) / 2, (minZ + maxZ) / 2];
   buildings.push(rec);
@@ -301,6 +302,8 @@ const infill = (() => {
   const ZONES = [
     { name: 'gongjing', minX: -11150, maxX: -7250, minZ: -450, maxZ: 5250, target: 1550 },
     { name: 'aiye', minX: -12950, maxX: -11850, minZ: -350, maxZ: 940, target: 220 },
+    // V3.6：自流井区（红圈片区：自流井老城 — 汇东 — 南湖），OSM 建筑极稀，按街景风格沿路补齐
+    { name: 'ziliujing', minX: -4750, maxX: -2800, minZ: 120, maxZ: 4650, target: 1750 },
   ];
   const distOld = (x, z) => Math.min(Math.hypot(x + 9370, z - 1046), Math.hypot(x + 8749, z - 1828), Math.hypot(x + 12388, z - 409));
   const stats = {};
@@ -359,7 +362,22 @@ const infill = (() => {
             // ---- 造型：老城/古镇周边低层川南民居为主，主干道旁穿插多层住宅与商铺 ----
             const dOld = distOld(cx, cz);
             let t = 0, h;
-            if (zn.name === 'aiye' || dOld < 950) {
+            if (zn.name === 'ziliujing') {
+              // 自流井老城（釜溪河以北、彩灯公园/盐业历史博物馆/王爷庙一带）以川南低层民居、沿街铺面为主；
+              // 汇东新区 / 南湖片区以多层住宅、沿街商铺与少量高层为主
+              const oldCore = cz < 1450 && cx > -4700;
+              const u = rng();
+              if (oldCore) {
+                if (u < 0.66) { t = 0; h = 7.0 + rng() * 6.5; }
+                else if (u < 0.9) { t = 2; h = 10.0 + rng() * 6.0; }
+                else { t = 1; h = 18 + rng() * 10; }
+              } else {
+                if (r.c === 0 && u < 0.24) { t = 1; h = 22 + rng() * 18; }
+                else if (u < 0.06) { t = 1; h = 18 + rng() * 8; }
+                else if (r.c <= 1 && u < 0.44) { t = 2; h = 11 + rng() * 9; }
+                else { t = 0; h = 9 + rng() * 9; }
+              }
+            } else if (zn.name === 'aiye' || dOld < 950) {
               if (rng() < 0.84) { t = 0; h = 6.8 + rng() * 6.8; }
               else if (rng() < 0.55) { t = 0; h = 13.5 + rng() * 4; }
               else { t = 2; h = 9.5 + rng() * 4.5; }
