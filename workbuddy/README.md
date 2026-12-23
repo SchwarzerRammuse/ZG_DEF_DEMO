@@ -28,6 +28,7 @@
 workbuddy/
   README.md                 本文件：角色、目标、流程、交接说明
   SKILLS.md                 本项目引入的技能清单与使用约定
+  环境问题排查_鼠标接管_2026-12-23.md  本机工具侧排查记录（豆包工作 computer_use 接管鼠标 + 操作边框，非工程缺陷）
   skills/                   技能副本（随工程入库，便于其他 session 接替）
     ssh-passwordless/       SSH 免密登录配置（含 scripts/ references/）
     github-manage/          GitHub 管理（提交、推送、排错规范）
