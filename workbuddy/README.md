@@ -28,7 +28,7 @@
 workbuddy/
   README.md                 本文件：角色、目标、流程、交接说明
   SKILLS.md                 本项目引入的技能清单与使用约定
-  环境问题排查_鼠标接管_2026-12-23.md  本机工具侧排查记录（豆包工作 computer_use 接管鼠标 + 操作边框，非工程缺陷）
+  环境问题排查_鼠标接管_2026-12-23.md  鼠标被限制在矩形区域的排查（根因：游戏 autostart 的 requestPointerLock 在无头 Chrome 触发 ClipCursor；含历史误判留档）
   skills/                   技能副本（随工程入库，便于其他 session 接替）
     ssh-passwordless/       SSH 免密登录配置（含 scripts/ references/）
     github-manage/          GitHub 管理（提交、推送、排错规范）
@@ -38,10 +38,11 @@ workbuddy/
     指导_豆包work_YYYY-MM-DD.md  给开发者的可执行任务清单（可选拆分）
 ```
 
-> 说明：`reviews/` 下已有三轮评审（均经用户审阅批准后写入）：
+> 说明：`reviews/` 下已有四轮评审（均经用户审阅批准后写入）：
 > - 第 1 轮（V3.6）：`reviews/评审意见_2026-12-23.md`、`reviews/指导_豆包work_2026-12-23.md`
 > - 第 2 轮（V3.7，`b117107`）：`reviews/评审意见_2026-12-23_R2.md`、`reviews/指导_豆包work_2026-12-23_R2.md`（验收核对 + 四不压/水面埋没等 P0 缺陷 + V3.8 修订建议）
 > - 第 3 轮（V3.8 前置修复，`60172d5`）：`reviews/评审意见_2026-12-23_R3.md`、`reviews/指导_豆包work_2026-12-23_R3.md`（水掩膜过度/地标台地破坏/压平率口径失真 + **性能专项 P0：Mesh 20,382、draw calls 13,117、老街 11,666 个 Mesh、HUD 20 fps 封顶** + 地形三修与性能修复包验收门槛）
+> - 第 4 轮（V3.8.1，`ba7b62a`）：`reviews/评审意见_2026-12-23_R4.md`、`reviews/指导_豆包work_2026-12-23_R4.md`（性能修复确认有效；地形三修 P0 返工：BASE_DROP=7 全图抬升、0 m 干地 99.6% 在贡井/艾叶、0.8 m 平台带 10,791 节点、7 处地标 0 m 圆盘、桥中跨被埋 35.4%；P1：tailMat 共享改坏车头灯、运行时画质不重建、无头 Pointer Lock 触发 ClipCursor、perf 门槛/CI）
 
 ## 4. 新 session 接替指引（Handover）
 
