@@ -100,6 +100,96 @@ for (let iz = 0; iz < T.nz; iz++) for (let ix = 0; ix < T.nx; ix++) {
   rzN++; if (H(iz * T.nx + ix) < 0.05) rzFlat++;
 }
 
+// ---- ④b V3.8.1 地形硬闸（相对 V3.7 基线 tools/terrain_v37.baseline.b64）----
+const baseBuf = Buffer.from(fs.readFileSync(path.resolve(__dirname, 'terrain_v37.baseline.b64'), 'utf8').trim(), 'base64');
+const q37 = new Int16Array(baseBuf.buffer, baseBuf.byteOffset, baseBuf.length / 2);
+const H37 = (i) => q37[i] / 10;
+const isoBuf = Buffer.from(fs.readFileSync(path.resolve(__dirname, 'terrain_v37iso.baseline.b64'), 'utf8').trim(), 'base64');
+const qIso = new Int16Array(isoBuf.buffer, isoBuf.byteOffset, isoBuf.length / 2);
+const HIso = (i) => qIso[i] / 10;
+function terrIso(x, z) {
+  let fx = (x - T.x0) / T.dx, fz = (z - T.z0) / T.dz;
+  fx = Math.max(0, Math.min(T.nx - 1.001, fx)); fz = Math.max(0, Math.min(T.nz - 1.001, fz));
+  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i0 = iz * T.nx + ix, i1 = i0 + T.nx;
+  const a = HIso(i0) + (HIso(i0 + 1) - HIso(i0)) * tx, b = HIso(i1) + (HIso(i1 + 1) - HIso(i1)) * tx;
+  return a + (b - a) * tz;
+}
+function terr37(x, z) {
+  let fx = (x - T.x0) / T.dx, fz = (z - T.z0) / T.dz;
+  fx = Math.max(0, Math.min(T.nx - 1.001, fx)); fz = Math.max(0, Math.min(T.nz - 1.001, fz));
+  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i0 = iz * T.nx + ix, i1 = i0 + T.nx;
+  const a = H37(i0) + (H37(i0 + 1) - H37(i0)) * tx, b = H37(i1) + (H37(i1 + 1) - H37(i1)) * tx;
+  return a + (b - a) * tz;
+}
+// 水域内 = 落在 water 多边形内的节点 ∪ 与 water 多边形相交的网格单元（与 process-terrain waterMask 同定义）
+const wCell = new Uint8Array(T.nx * T.nz);
+{
+  const mark = (a, b) => { if (a >= 0 && a < T.nx && b >= 0 && b < T.nz) wCell[b * T.nx + a] = 1; };
+  for (const wp of waterP) {
+    for (let k = 0; k < wp.p.length; k += 2) {
+      const vx = Math.floor((wp.p[k] - T.x0) / T.dx), vz = Math.floor((wp.p[k + 1] - T.z0) / T.dz);
+      mark(vx, vz); mark(vx + 1, vz); mark(vx, vz + 1); mark(vx + 1, vz + 1);
+    }
+    const [bx0, bx1, bz0, bz1] = wp.bb;
+    for (let k = 0; k < wp.p.length; k += 2) {
+      const vx = Math.floor((wp.p[k] - T.x0) / T.dx), vz = Math.floor((wp.p[k + 1] - T.z0) / T.dz);
+      mark(vx, vz); mark(vx + 1, vz); mark(vx, vz + 1); mark(vx + 1, vz + 1);
+    }
+    const i0 = Math.max(0, Math.floor((bx0 - T.x0) / T.dx) - 1), i1 = Math.min(T.nx - 2, Math.floor((bx1 - T.x0) / T.dx) + 1);
+    const j0 = Math.max(0, Math.floor((bz0 - T.z0) / T.dz) - 1), j1 = Math.min(T.nz - 2, Math.floor((bz1 - T.z0) / T.dz) + 1);
+    for (let iz = j0; iz <= j1; iz++) for (let ix = i0; ix <= i1; ix++) {
+      const cx0 = T.x0 + ix * T.dx, cz0 = T.z0 + iz * T.dz;
+      let hit = false;
+      for (let a = 0; a < 3 && !hit; a++) for (let b = 0; b < 3 && !hit; b++) {
+        const X = a === 0 ? cx0 : a === 1 ? cx0 + T.dx / 2 : cx0 + T.dx, Z = b === 0 ? cz0 : b === 1 ? cz0 + T.dz / 2 : cz0 + T.dz;
+        if (X < bx0 || X > bx1 || Z < bz0 || Z > bz1) continue;
+        if (inPoly(X, Z, wp.p)) hit = true;
+      }
+      if (hit) { mark(ix, iz); mark(ix + 1, iz); mark(ix, iz + 1); mark(ix + 1, iz + 1); }
+    }
+  }
+}
+const isWaterNode = (x, z, idx) => wCell[idx] === 1 || hitAny(waterP, x, z);
+let drop1 = 0, drop1Max = 0, drop1At = null, zeroDryN = 0, drop1Any = 0, drop1Iso = 0, dropIsoAny = 0;
+let rzLandN = 0, rzLandFlat = 0;
+for (let iz = 0; iz < T.nz; iz++) for (let ix = 0; ix < T.nx; ix++) {
+  const idx = iz * T.nx + ix; const x = T.x0 + ix * T.dx, z = T.z0 + iz * T.dz;
+  if (H37(idx) - H(idx) > 1.0) drop1Any++; if (HIso(idx) - H(idx) > 1.0) dropIsoAny++;
+  if (isWaterNode(x, z, idx)) continue;
+  const cur = H(idx), b0 = H37(idx), d = b0 - cur;
+  if (d > 1.0) { drop1++; if (d > drop1Max) { drop1Max = d; drop1At = [Math.round(x), Math.round(z)]; } }
+  if (HIso(idx) - cur > 1.0) drop1Iso++;
+  if (cur < 0.05) zeroDryN++;
+  if (x >= ZILIUJING_ZONE.minX && x <= ZILIUJING_ZONE.maxX && z >= ZILIUJING_ZONE.minZ && z <= ZILIUJING_ZONE.maxZ) { rzLandN++; if (cur < 1.0) rzLandFlat++; }
+}
+const cellKm2T = T.dx * T.dz / 1e6;
+const zeroDryKm2 = zeroDryN * cellKm2T;
+let waterAreaKm2 = 0; for (const w of D.water || []) waterAreaKm2 += area(w.p) / 1e6;
+const zeroRatio = zeroDryKm2 / waterAreaKm2;
+let lmWorst = { id: '', range: 0 }; const lmTable = [];
+for (const l of LANDMARKS) {
+  let mn = 1e9, mx = -1e9;
+  const i0 = Math.max(0, Math.floor((l.x - 45 - T.x0) / T.dx)), i1 = Math.min(T.nx - 1, Math.ceil((l.x + 45 - T.x0) / T.dx));
+  const j0 = Math.max(0, Math.floor((l.z - 45 - T.z0) / T.dz)), j1 = Math.min(T.nz - 1, Math.ceil((l.z + 45 - T.z0) / T.dz));
+  for (let iz = j0; iz <= j1; iz++) for (let ix = i0; ix <= i1; ix++) {
+    const x = T.x0 + ix * T.dx, z = T.z0 + iz * T.dz;
+    if (Math.hypot(x - l.x, z - l.z) > 40) continue;
+    const h = H(iz * T.nx + ix); if (h < mn) mn = h; if (h > mx) mx = h;
+  }
+  const rg = mx - mn; lmTable.push(`${l.id} ${mn.toFixed(1)}..${mx.toFixed(1)}`);
+  if (rg > lmWorst.range) lmWorst = { id: l.id, range: rg };
+}
+let bldDrop = 0, bldDrop2 = 0, bldDropInW = 0, bldDropOut = 0, bldDropBase = 0, bldBaseN = 0;
+for (const b of D.buildings) {
+  const [cx, cz] = centroid(b.p);
+  const d = terr37(cx, cz) - terrSample(cx, cz);
+  if (d > 1.0) { bldDrop++; const fi = Math.round((cx - T.x0) / T.dx), fj = Math.round((cz - T.z0) / T.dz); if (wCell[fj * T.nx + fi] === 1) bldDropInW++; else bldDropOut++; }
+  if (d > 2.0) bldDrop2++;
+  if (b.y !== undefined) bldBaseN++;
+  const eff = (b.y !== undefined ? b.y : terrSample(cx, cz));
+  if (terrIso(cx, cz) - eff > 1.0) { bldDropBase++; }
+}
+const flatNewPct = rzLandFlat / rzLandN * 100;
 // ---- ⑤ 硬地（与 src/game.js buildUrbanGround 同算法复算） ----
 const CS = 18, cells = new Map();
 const put = (cx, cz, kind) => { const i = Math.floor(cx / CS), j = Math.floor(cz / CS), k = i * 100003 + j; const old = cells.get(k); if (!old || kind > old) cells.set(k, kind); };
@@ -133,13 +223,17 @@ for (const [k] of cells) {
 const cellKm2 = CS * CS / 1e6;
 const rzArea = ((ZILIUJING_ZONE.maxX - ZILIUJING_ZONE.minX) * (ZILIUJING_ZONE.maxZ - ZILIUJING_ZONE.minZ)) / 1e6;
 
-console.log('== check-stats (V3.8) ==');
+console.log('== check-stats (V3.8.1) ==');
 console.log(`buildings total ${D.buildings.length} (block-infill r>=2e9: ${newB.length})`);
 console.log(`[覆盖] 原型区 ${cvProto.n} 栋 ${cvProto.km2.toFixed(3)} km² → ${cvProto.pct.toFixed(2)}% | 自流井核心 ${cvCore.n} 栋 ${cvCore.km2.toFixed(3)} km² → ${cvCore.pct.toFixed(2)}%`);
 console.log(`[四不压] 压路 ${pressRoad} (最差侵入 ${(-worst).toFixed(2)} m) / 压水 ${pressWater} / 压绿 ${pressGreen} / 越界 ${outBox} / 违规合计 ${nonZero}`);
 console.log(`[水域埋没] 采样 ${wTot} 点：h>0.15 ${(wHi15 / wTot * 100).toFixed(1)}%  h>0.30 ${(wHi30 / wTot * 100).toFixed(1)}%  最高 ${wMax.toFixed(2)} m  | 水域 ${wpBad} 片重度被埋 / ${wpPart} 片部分 / ${wpOk} 片正常`);
 console.log(`[地形] 红圈节点 ${rzN}：h<0.05 ${(rzFlat / rzN * 100).toFixed(1)}%  (全图 flat ${(function () { let f = 0; for (let i = 0; i < q16.length; i++) if (q16[i] / 10 < 0.05) f++; return (f / q16.length * 100).toFixed(1); })()}%)`);
+console.log(`[地形硬闸] 陆地节点降幅>1m：隔离基线(同数据 V3.7 口径，水域外) ${drop1Iso} | 对比已提交 V3.7 hb ${drop1}（全量含水域 ${drop1Any}，最大 ${drop1Max.toFixed(2)} m @ ${JSON.stringify(drop1At)}）`);
+console.log(`[地形硬闸] 零高度干地 ${zeroDryKm2.toFixed(2)} km² / 水域 ${waterAreaKm2.toFixed(2)} km² = ${zeroRatio.toFixed(2)}× | 地标 r40 最大高差 ${lmWorst.range.toFixed(2)} m (${lmWorst.id}) | 建筑基底高程降幅>1m ${bldDropBase} 栋（有堡坎基底 b.y ${bldBaseN} 栋）| 原始地形采样降幅>1m ${bldDrop} 栋（水域单元内 ${bldDropInW} / 外 ${bldDropOut}，已由 b.y+堡坎补偿；>2m ${bldDrop2}）`);
+console.log(`[压平率·新口径] 红圈陆地节点(排除水域) ${rzLandN}: h<1.0 ${flatNewPct.toFixed(1)}%`);
+console.log('[地标 r40] ' + lmTable.join(' | '));
 console.log(`[硬地] 全图 ${uTotal} 格 ${(uTotal * cellKm2).toFixed(2)} km² | 红圈 ${uRed} 格 ${(uRed * cellKm2).toFixed(2)} km² / ${rzArea.toFixed(2)} km² = ${(uRed * cellKm2 / rzArea * 100).toFixed(1)}%`);
 
-const ok = pressRoad === 0 && pressWater === 0 && pressGreen === 0 && outBox === 0 && (wHi15 / wTot) <= 0.02;
+const ok = pressRoad === 0 && pressWater === 0 && pressGreen === 0 && outBox === 0 && (wHi15 / wTot) <= 0.02 && drop1Iso === 0 && zeroRatio <= 1.2 && lmWorst.range <= 1.0 && bldDropBase === 0 && flatNewPct <= 40;
 if (STRICT) { console.log(ok ? 'STRICT OK' : 'STRICT FAIL'); process.exit(ok ? 0 : 1); }

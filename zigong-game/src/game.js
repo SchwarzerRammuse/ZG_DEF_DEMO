@@ -160,6 +160,36 @@ const touch = { moveX: 0, moveY: 0, fire: false, lookX: 0, lookY: 0 };
 let renderer, scene, camera, clock;
 // 后处理（Bloom + ACES 电影级调色 + FXAA），由 initPostFX 初始化
 let composer, bloomPass, gradePass, fxaaPass, postEnabled = false;
+let QUALITY = 'high';
+function qProfile(q) {
+  if (q === 'low') return { pr: 0.85, shadow: 512, post: false, bloom: 0, fxaa: false, roofDetail: 'lite' };
+  if (q === 'mid') return { pr: 1, shadow: 1024, post: true, bloom: 0.16, fxaa: false, roofDetail: 'lite' };
+  return { pr: Math.min(window.devicePixelRatio || 1, 1.5), shadow: 2048, post: true, bloom: POSTFX_DEFAULT.strength, fxaa: true, roofDetail: 'full' };
+}
+function autoQuality(gpu) {
+  if (/RTX|GTX|NVIDIA|Radeon RX|Apple M|Apple GPU/i.test(gpu)) return 'high';
+  return 'mid';
+}
+function applyQuality(q, save) {
+  QUALITY = q;
+  const p = qProfile(q);
+  if (save) { try { localStorage.setItem('zg_quality', q); } catch (e) {} }
+  if (renderer) { renderer.setPixelRatio(p.pr); renderer.setSize(window.innerWidth, window.innerHeight); }
+  if (sunLight) {
+    sunLight.castShadow = p.shadow > 0;
+    sunLight.shadow.mapSize.set(p.shadow, p.shadow);
+    if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+  }
+  if (renderer && renderer.shadowMap) renderer.shadowMap.enabled = p.shadow > 0;
+  if (composer) {
+    postEnabled = p.post && !!composer;
+    if (bloomPass) bloomPass.strength = p.bloom;
+    if (fxaaPass) fxaaPass.enabled = p.fxaa;
+    resizePostFX();
+  }
+  const qb = $('btnPauseQuality');
+  if (qb) qb.textContent = '画质：' + ({ low: '低', mid: '中', high: '高' }[q]);
+}
 const POSTFX_DEFAULT = { strength: 0.35, radius: 0.45, threshold: 0.84, exposure: 0.6, sat: 1.12, con: 1.08, vig: 0.16 };
 // 各时间模式的后处理参数：s=Bloom 强度, r=扩散半径, t=亮度阈值, e=曝光, sat=饱和度, con=对比度, vig=暗角
 const POSTFX_MODES = [
@@ -223,7 +253,7 @@ const buildings = [];
 const bGrid = new Map();          // 90m grid: cell -> [indices]
 const clusters = new Map();       // 320m grid: key -> {ids, mesh}
 const dirtyClusters = new Set();
-const CELL = 90, CLUSTER = 320;
+const CELL = 90, CLUSTER = 640;   // V3.8.1: 320→640m 减少 sparse cluster Mesh / draw calls
 let minX = -8500, maxX = 7800, minZ = -11000, maxZ = 8200;
 
 function prepareBuildings() {
@@ -278,7 +308,7 @@ function prepareBuildings() {
     const rectFrac = area / Math.max(1, 4 * hx0 * hz0);
     const b = {
       idx: buildings.length, pts: p, cx, cz, area, radius, h, hpMax, hp: hpMax, stage: 0, alive: true,
-      t: raw.t, name: nm, rid: raw.r, color, xs: cx, zs: cz,
+      t: raw.t, name: nm, rid: raw.r, color, xs: cx, zs: cz, baseY: raw.y,
       style: raw.t | 0, floorH: sm[0], bayW: sm[1], seed: 0.17 + hash01(raw.r * 2.31 + 1.7) * 97.0,
       ux, uz, rcx: cx + uc * ux + vc * vx, rcz: cz + uc * uz + vc * vz, hx0, hz0,
       isRect: rectFrac > 0.72 && hx0 > 2 && hz0 > 2,
@@ -565,11 +595,24 @@ function pushQuad(pos, nor, col, uv, idx, ax, ay, az, bx, by, bz, cx, cy, cz, dx
   idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
 }
 
+function simplifyPolyline(p, tol) {
+  // V3.8.1: 去掉近似共线节点（容差 tol 米），减少路面/人行道三角面
+  const n = p.length / 2; if (n < 4) return p;
+  const out = [p[0], p[1]]; let lx = p[0], lz = p[1];
+  for (let i = 1; i < n - 1; i++) {
+    const cx = p[i * 2], cz = p[i * 2 + 1], nx = p[i * 2 + 2], nz = p[i * 2 + 3];
+    const dx = nx - lx, dz = nz - lz; const L = Math.hypot(dx, dz) || 1;
+    const dist = Math.abs((cx - lx) * dz - (cz - lz) * dx) / L;
+    if (dist < tol) continue;
+    out.push(cx, cz); lx = cx; lz = cz;
+  }
+  out.push(p[p.length - 2], p[p.length - 1]); return out;
+}
 function buildRibbonGeometry(items, yBase, useUv, drape) {
   // items: [{p:[x,z,...], w, col:[r,g,b], y?}]；drape=true 时逐顶点贴合地形高度
   const pos = [], nor = [], col = [], uv = [], idx = [];
   for (const it of items) {
-    const p = it.p, w = it.w, y = it.y !== undefined ? it.y : yBase;
+    const p = simplifyPolyline(it.p, 0.12), w = it.w, y = it.y !== undefined ? it.y : yBase;
     const c = it.col;
     let acc = 0;
     for (let i = 0; i < p.length - 2; i += 2) {
@@ -639,6 +682,7 @@ function polygonGeometry(flat, y, r, g, b, opacity) {
 }
 
 function buildPolygons(list, y, colorFn, opacity, material, drape) {
+  const DRAPE_MIN = QUALITY === 'high' ? 55 : (QUALITY === 'mid' ? 85 : 120);   // V3.8.1: 绿地贴地细分阈值按画质放宽
   // merge all polygons into one geometry to keep draw calls low
   const pos = [], nor = [], col = [], idx = [];
   for (const poly of list) {
@@ -663,7 +707,7 @@ function buildPolygons(list, y, colorFn, opacity, material, drape) {
         };
         const sub = (ax, az, bx, bz, cx, cz, depth) => {
           const mx = Math.max(Math.hypot(ax - bx, az - bz), Math.hypot(bx - cx, bz - cz), Math.hypot(cx - ax, cz - az));
-          if (depth >= 5 || mx <= 55) { emit(ax, az, bx, bz, cx, cz); return; }
+          if (depth >= 5 || mx <= DRAPE_MIN) { emit(ax, az, bx, bz, cx, cz); return; }
           const abx = (ax + bx) / 2, abz = (az + bz) / 2, bcx = (bx + cx) / 2, bcz = (bz + cz) / 2, cax = (cx + ax) / 2, caz = (cz + az) / 2;
           sub(ax, az, abx, abz, cax, caz, depth + 1);
           sub(abx, abz, bx, bz, bcx, bcz, depth + 1);
@@ -1306,7 +1350,7 @@ function buildScenery() {
   if (trees.length) {
     const N = trees.length;
     const trunkGeo = new THREE.CylinderGeometry(0.16, 0.3, 1, 6); trunkGeo.translate(0, 0.5, 0);
-    const crownGeo = new THREE.IcosahedronGeometry(1, 1);
+    const crownGeo = new THREE.IcosahedronGeometry(1, QUALITY === 'high' ? 1 : 0);   // V3.8.1: mid/low 树冠 20 面（省 ~450k 三角）
     const trunkMesh = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), N);
     const crownMesh = new THREE.InstancedMesh(crownGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), N);
     const crownPal = [[60, 122, 66], [74, 140, 74], [50, 106, 64], [92, 152, 80], [102, 160, 86], [126, 148, 72]];
@@ -1434,6 +1478,7 @@ function attachHeadlights(g, type) {
   pool.renderOrder = 3;
   g.add(pool);
   cone.visible = false; pool.visible = false;
+  cone.userData.dynamic = true; pool.userData.dynamic = true;
   const entry = { cone, pool, model: g, always: false };
   carLights.push(entry);
   g.userData.lights = entry;
@@ -1476,6 +1521,7 @@ function roofBox(A, cx, cy, cz, ux, uz, hx, hy, hz, r, g, b) {
 }
 
 function buildClusterGeometry(cl) {
+  const FULL_DETAIL = qProfile(QUALITY).roofDetail === 'full';   // V3.8.1: mid/low 省屋顶小构件（空调/通风器/脊兽），降三角面
   const pos = [], nor = [], uv = [], col = [], idx = [];
   const fUv = [], fB = [], fTop = [];
   const R = { pos: [], nor: [], col: [], idx: [] };
@@ -1491,8 +1537,8 @@ function buildClusterGeometry(cl) {
     for (let i = 0; i < b.pts.length; i += 2) { const tv = terrSample(b.pts[i], b.pts[i + 1]); if (tv < tmin) tmin = tv; if (tv > tmax) tmax = tv; }
     const tc = terrSample(b.cx, b.cz);
     if (tc < tmin) tmin = tc; if (tc > tmax) tmax = tc;
-    const by = tmax;
-    const skirt = tmax - tmin;
+    let by = tmax, skirt = tmax - tmin;
+    if (b.baseY !== undefined && b.baseY > by) { skirt = b.baseY - tmin; by = b.baseY; }   // V3.8.1 滨河堡坎：水掩膜削低处保持建筑基底高程 b.y
     const p = b.pts;
     const n = p.length / 2;
     const c = b.color;
@@ -1550,7 +1596,7 @@ function buildClusterGeometry(cl) {
       // 屋脊
       roofBox(R, cx, h + rh + 0.12, cz, ux, uz, ex, 0.15, 0.2, tr * 1.18, tg * 1.18, tb * 1.18);
       // 阳台式老虎窗/烟囱：屋脊两端小脊兽
-      for (const s of [-1, 1]) {
+      if (FULL_DETAIL) for (const s of [-1, 1]) {
         const e = Pw(s * (ex - 0.35), h + rh + 0.35, 0);
         roofBox(R, e[0], e[1], e[2], ux, uz, 0.22, 0.35, 0.22, tr * 1.25, tg * 1.25, tb * 1.25);
       }
@@ -1631,7 +1677,7 @@ function buildClusterGeometry(cl) {
             roofBox(R, cc[0], h + 1.55, cc[1], ux, uz, 1.05, 0.85, 1.05, tR, tG, tB);
           }
           // 空调外机 / 太阳能热水器
-          const nAc = 1 + Math.floor(hsh(13) * 2.4);
+          const nAc = FULL_DETAIL ? 1 + Math.floor(hsh(13) * 2.4) : 0;
           for (let k = 0; k < nAc; k++) {
             const du = (hsh(20 + k * 5) - 0.5) * (hx0 * 1.6), dv = (hsh(21 + k * 5) - 0.5) * (hz0 * 1.4);
             if (Math.abs(du) > hx0 - 0.8 || Math.abs(dv) > hz0 - 0.8) continue;
@@ -1664,7 +1710,7 @@ function buildClusterGeometry(cl) {
           }
         } else if (st === 4) {
           // 工业厂房：屋顶通风器 + 风管
-          const nV = 2 + Math.floor(hsh(2) * 2.5);
+          const nV = FULL_DETAIL ? 2 + Math.floor(hsh(2) * 2.5) : 0;
           for (let k = 0; k < nV; k++) {
             const du = ((k + 0.5) / nV - 0.5) * hx0 * 1.5, dv = (hsh(40 + k) - 0.5) * hz0 * 0.8;
             const cc = Pc(du, dv);
@@ -1754,13 +1800,19 @@ function basicGlow(hex, opacity) {
   glowRefs.push({ mat: m, base: new THREE.Color(hex), kind: 'glow' });
   return m;
 }
+const _lambertCache = new Map();
 function lambert(color, emissive, intensity) {
-  const m = new THREE.MeshLambertMaterial({ color, emissive: emissive || 0x000000, emissiveIntensity: intensity || 0 });
+  const key = color + '|' + (emissive || 0) + '|' + (intensity || 0);
+  let m = _lambertCache.get(key);
+  if (m) return m;
+  m = new THREE.MeshLambertMaterial({ color, emissive: emissive || 0x000000, emissiveIntensity: intensity || 0 });
   if (emissive) glowRefs.push({ mat: m, base: new THREE.Color(emissive), kind: 'lamp', baseI: intensity || 0 });
+  _lambertCache.set(key, m);
   return m;
 }
-function box(w, h, d, mat, x, y, z) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x || 0, y || 0, z || 0); return m; }
-function cyl(rt, rb, h, seg, mat, x, y, z) { const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat); m.position.set(x || 0, y || 0, z || 0); return m; }
+const _boxGeoCache = new Map(), _cylGeoCache = new Map();
+function box(w, h, d, mat, x, y, z) { const k = w + '|' + h + '|' + d; let g = _boxGeoCache.get(k); if (!g) { g = new THREE.BoxGeometry(w, h, d); _boxGeoCache.set(k, g); } const m = new THREE.Mesh(g, mat); m.position.set(x || 0, y || 0, z || 0); return m; }
+function cyl(rt, rb, h, seg, mat, x, y, z) { const k = rt + '|' + rb + '|' + h + '|' + seg; let g = _cylGeoCache.get(k); if (!g) { g = new THREE.CylinderGeometry(rt, rb, h, seg); _cylGeoCache.set(k, g); } const m = new THREE.Mesh(g, mat); m.position.set(x || 0, y || 0, z || 0); return m; }
 
 let ferrisWheel = null, bigLanterns = [], landmarkGroups = [], pickups = [], rideableDinos = [];
 
@@ -1773,10 +1825,57 @@ function groundNear(x, z, offR) {
   return [x, z];
 }
 
+
+// V3.8.1 静态地标合批：按材质把所有静态 Mesh 合并成一个 BufferGeometry（自流井老街 11,666 Mesh → 每材质 1 个）
+function mergeStaticGroup(root) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const buckets = new Map(); const remove = [];
+  root.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
+    if (Array.isArray(o.material) || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+    for (let p = o; p && p !== root.parent; p = p.parent) if (p.userData && p.userData.dynamic) return;
+    const mat = o.material, key = mat.uuid;
+    let bk = buckets.get(key);
+    if (!bk) { bk = { mat, pos: [], nor: [], uv: [], col: [], needUv: !!mat.map, needCol: !!mat.vertexColors }; buckets.set(key, bk); }
+    const gm = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    const rel = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+    gm.applyMatrix4(rel);
+    const pa = gm.attributes.position.array, na = gm.attributes.normal ? gm.attributes.normal.array : null;
+    const ua = gm.attributes.uv ? gm.attributes.uv.array : null, ca = gm.attributes.color ? gm.attributes.color.array : null;
+    const vc = pa.length / 3;
+    for (let i = 0; i < pa.length; i++) { bk.pos.push(pa[i]); bk.nor.push(na ? na[i] : (i % 3 === 1 ? 1 : 0)); }
+    for (let v = 0; v < vc; v++) {
+      if (bk.needUv) bk.uv.push(ua ? ua[v * 2] : 0, ua ? ua[v * 2 + 1] : 0);
+      if (bk.needCol) bk.col.push(ca ? ca[v * 3] : 1, ca ? ca[v * 3 + 1] : 1, ca ? ca[v * 3 + 2] : 1);
+    }
+    gm.dispose();
+    remove.push(o);
+  });
+  for (const o of remove) if (o.parent) o.parent.remove(o);
+  let merged = 0;
+  for (const bk of buckets.values()) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(bk.pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(bk.nor, 3));
+    if (bk.needUv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(bk.uv, 2));
+    if (bk.needCol) geo.setAttribute('color', new THREE.Float32BufferAttribute(bk.col, 3));
+    geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, bk.mat);
+    // 阴影白名单：仅大桶（≥150 三角）投射阴影，小构件/发光件不投影
+    m.castShadow = bk.pos.length / 9 >= 150; m.receiveShadow = true;
+    m.userData.merged = true;
+    root.add(m); merged++;
+  }
+  return { removed: remove.length, merged };
+}
+
 function addLandmarkBase(lm, group) {
+  const ms = mergeStaticGroup(group);
+  if (ms.removed) window.__zgMergeStat = (window.__zgMergeStat || 0) + ms.removed;
   group.position.set(lm.x, terrSample(lm.x, lm.z), lm.z);
   group.traverse((o) => {
-    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    if (o.isMesh && !o.userData.merged) { o.castShadow = false; o.receiveShadow = true; }
   });
   scene.add(group);
   landmarkGroups.push({ lm, group });
@@ -1817,6 +1916,7 @@ function buildLandmarkCaideng(lm) {
     bulb.position.set(Math.cos(a) * 22, Math.sin(a) * 22, 0.5); wheel.add(bulb);
   }
   wheel.rotation.y = 0.35;
+  wheel.userData.dynamic = true;
   ferrisWheel = wheel;
   g.add(wheel);
   // support A-frame：从轮毂 (0,36,0) 斜落到地面 (±19, 0, ±2.2)
@@ -3762,17 +3862,18 @@ const CAR_TYPES = [
 ];
 const CAR_COLORS = [0x3f7fd6, 0xe9eef2, 0xd8453a, 0x6c7a89, 0xffc43a, 0x42b883, 0x8e5cd9, 0x2fa8c9];
 
-function makeCarModel(type, color) {
+function makeCarModel(type, color, noLights) {
   const g = new THREE.Group();
   g.rotation.order = 'YXZ';
   const bodyMat = new THREE.MeshLambertMaterial({ color });
-  const bodyDark = new THREE.MeshLambertMaterial({ color: new THREE.Color(color).multiplyScalar(0.7) });
-  const glassMat = lambert(0x1c2b3a, 0x14283c, 0.12);
+  // V3.8.1: 合并车身材质桶（bodyDark/glass 并入主色/深色，减少每车 Mesh 桶数 10→7）
   const darkMat = new THREE.MeshLambertMaterial({ color: 0x171b20 });
+  const bodyDark = bodyMat;
+  const glassMat = darkMat;
   const tireMat = new THREE.MeshLambertMaterial({ color: 0x13161a });
   const hubMat = new THREE.MeshLambertMaterial({ color: 0x9aa2ab });
   const headMat = new THREE.MeshBasicMaterial({ color: 0xfff0c2 });
-  const tailMat = new THREE.MeshBasicMaterial({ color: 0x8a1d16 });
+  const tailMat = headMat;   // V3.8.1: 尾灯并入前灯材质桶
   const len = type.len, w = type.w, h = type.h;
   const wy = 0.44;
   const wheelGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.32, 14); wheelGeo.rotateZ(Math.PI / 2);
@@ -3823,17 +3924,19 @@ function makeCarModel(type, color) {
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const pivot = new THREE.Group();
     pivot.position.set(sx * (w / 2 - 0.06), wy, sz * (len * 0.31));
+    pivot.userData.dynamic = true;   // 车轮/转向枢轴不参与车身合批
     const wh = new THREE.Group();
-    wh.add(new THREE.Mesh(wheelGeo, tireMat), new THREE.Mesh(hubGeo, hubMat));
+    wh.add(new THREE.Mesh(wheelGeo, tireMat));
     pivot.add(wh); g.add(pivot); wheels.push(wh);
     if (sz > 0) frontPivots.push(pivot);
   }
-  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });   // 阴影白名单：车辆不投影
   g.userData.wheels = wheels;
   g.userData.frontPivots = frontPivots;
   g.userData.tailMat = tailMat;
   g.userData.headMat = headMat;
-  attachHeadlights(g, type);
+  if (!noLights) attachHeadlights(g, type);   // V3.8.1: 停放车辆不预建车灯（进车时再挂），省 116 Mesh
+  mergeStaticGroup(g);   // V3.8.1 车身按材质合批（每车 ~30 Mesh → ~6 桶 + 4 轮 + 2 灯）
   return g;
 }
 
@@ -3859,7 +3962,7 @@ function spawnCars() {
     const ti = rng() < 0.22 ? 1 : Math.floor(rng() * CAR_TYPES.length);
     const type = CAR_TYPES[ti];
     const color = type.taxi ? 0xffc43a : CAR_COLORS[Math.floor(rng() * CAR_COLORS.length)];
-    const model = makeCarModel(type, color);
+    const model = makeCarModel(type, color, true);
     const heading = Math.atan2(dx, dz);
     model.position.set(x, groundH(x, z), z);
     model.rotation.y = heading;
@@ -4398,6 +4501,7 @@ function nearestCar(maxDist) {
 function enterCar(car) {
   if (player.onDino) dismountDino();
   car.occupied = true; car.speed = 0; car.vx = 0; car.vz = 0; car.steer = 0; car.roll = 0; car.pitch = 0; car.smokeT = 0; car.prevVF = 0;
+  if (!car.model.userData.lights) attachHeadlights(car.model, car.type);   // V3.8.1 上车时再挂车灯
   player.inCar = car;
   player.model.visible = false;
   player.vy = 0; player.grounded = true; player.jumpBuf = 0; keys[' '] = false;  // 空格是手刹：上车时清掉，避免误触发
@@ -5581,12 +5685,13 @@ function buildSky() {
 
 function initPostFX(params) {
   const ok = !!THREE.EffectComposer && !!THREE.RenderPass && !!THREE.UnrealBloomPass && !!THREE.ShaderPass && !!THREE.FXAAShader;
-  postEnabled = ok && params.get('post') !== '0';
+  const qp = qProfile(QUALITY);
+  postEnabled = ok && params.get('post') !== '0' && qp.post;
   if (!ok) { if (params.get('post') !== '0') console.warn('后处理模块缺失，已回退到直接渲染'); return; }
   const w = window.innerWidth, h = window.innerHeight;
   composer = new THREE.EffectComposer(renderer);
   composer.addPass(new THREE.RenderPass(scene, camera));
-  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(w, h), POSTFX_DEFAULT.strength, POSTFX_DEFAULT.radius, POSTFX_DEFAULT.threshold);
+  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(w, h), qp.bloom, POSTFX_DEFAULT.radius, POSTFX_DEFAULT.threshold);
   composer.addPass(bloomPass);
   gradePass = new THREE.ShaderPass(FILMIC_GRADE_SHADER);
   gradePass.uniforms.exposure.value = POSTFX_DEFAULT.exposure;
@@ -5597,6 +5702,7 @@ function initPostFX(params) {
   fxaaPass = new THREE.ShaderPass(THREE.FXAAShader);
   const pr = renderer.getPixelRatio();
   fxaaPass.material.uniforms.resolution.value.set(1 / (w * pr), 1 / (h * pr));
+  fxaaPass.enabled = qp.fxaa;
   composer.addPass(fxaaPass);
 }
 function resizePostFX() {
@@ -6454,12 +6560,13 @@ function closeMap() {
 let lastFrame = 0;
 function loop(now) {
   requestAnimationFrame(loop);
-  let dt = Math.min(0.05, (now - lastFrame) / 1000);
+  const rawDt = (now - lastFrame) / 1000;
+  let dt = Math.min(0.05, rawDt);
   if (!(dt > 0)) dt = 0.016;
   lastFrame = now;
   clock.elapsed += dt;
-  state.frameAcc += dt; state.frameCnt++;
-  if (state.frameAcc > 0.5) { state.fps = state.frameCnt / state.frameAcc; state.frameAcc = 0; state.frameCnt = 0; }
+  // V3.8.1 HUD fps 用未截断的真实 rAF 间隔（此前 dt 截断在 0.05 → 实测 <20 fps 恒显 20）
+  if (rawDt > 0 && rawDt < 2) { state.frameAcc += rawDt; state.frameCnt++; if (state.frameAcc >= 0.5) { state.fps = state.frameCnt / state.frameAcc; state.frameAcc = 0; state.frameCnt = 0; } }
 
   if (state.mode === 'play') updateGame(dt);
   else { updateFx(dt); }
@@ -6472,6 +6579,7 @@ function loop(now) {
   updateAmbient(dt);
   if (player) player.model.visible = !player.inCar && !player.onDino && !(state.view === 'fps' && !player.inCar && !player.onDino) && state.mode !== 'start';
   if (state.mode === 'play' || state.mode === 'pause' || state.mode === 'map') updateHUD(dt);
+  renderer.info.reset();
   if (postEnabled && composer) composer.render(); else renderer.render(scene, camera);
 }
 
@@ -6490,11 +6598,18 @@ async function boot() {
   await tick();
 
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  try { const gl = renderer.getContext(); const dbg = gl.getExtension('WEBGL_debug_renderer_info'); window.__zgGPU = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''; } catch (e) { window.__zgGPU = ''; }
+  let qInit = params.get('q');
+  if (!qInit || !/^(low|mid|high)$/.test(qInit)) { try { qInit = localStorage.getItem('zg_quality'); } catch (e) { qInit = null; } }
+  if (!qInit || !/^(low|mid|high)$/.test(qInit)) qInit = autoQuality(window.__zgGPU || '');
+  QUALITY = qInit;
+  const qp0 = qProfile(QUALITY);
+  renderer.setPixelRatio(qp0.pr);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setClearColor(0x142032);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.info.autoReset = false;   // 累计整帧（含后处理 pass）draw calls，perf() 读取前每帧 reset
   scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xd08a6c, 240, 2500);
   camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 26000);
@@ -6507,7 +6622,7 @@ async function boot() {
   sunLight = new THREE.DirectionalLight(0xffb25c, 0.95);
   sunLight.position.set(-200, 600, 300);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.mapSize.set(qp0.shadow, qp0.shadow);
   sunLight.shadow.camera.left = -170; sunLight.shadow.camera.right = 170;
   sunLight.shadow.camera.top = 170; sunLight.shadow.camera.bottom = -170;
   sunLight.shadow.camera.near = 20; sunLight.shadow.camera.far = 1000;
@@ -6598,8 +6713,25 @@ async function boot() {
   initInput();
   setLoad(100, '盐都已就绪');
   $('btnStart').disabled = false;
+  const qb = document.createElement('button'); qb.id = 'btnPauseQuality'; qb.className = 'btn ghost'; qb.textContent = '画质：' + ({ low: '低', mid: '中', high: '高' }[QUALITY]);
+  qb.style.cssText = 'margin-top:8px';
+  const pb = $('btnPausePost');
+  if (pb && pb.parentNode) pb.parentNode.insertBefore(qb, pb.nextSibling);
+  qb.addEventListener('click', () => { const ord = ['low', 'mid', 'high']; applyQuality(ord[(ord.indexOf(QUALITY) + 1) % 3], true); toast('画质档：' + ({ low: '低', mid: '中', high: '高' }[QUALITY]), ''); });
   window.__zgCtl = {
     state, keys,
+    setQuality: (q) => { if (/^(low|mid|high)$/.test(q)) applyQuality(q, true); return QUALITY; },
+    gpu: () => window.__zgGPU || '',
+    perf: () => {
+      let mc = 0, inst = 0, caster = 0, cm = 0, grpM = 0, directM = 0;
+      scene.traverse((o) => { if (o.isMesh || o.isSprite) mc++; if (o.isInstancedMesh) inst++; if (o.isMesh && o.castShadow) caster++; });
+      for (const ch of scene.children) {
+        if (ch.isMesh || ch.isSprite) { directM++; continue; }
+        let k = 0; ch.traverse((o) => { if (o.isMesh || o.isSprite) k++; });
+        if (ch.userData && ch.userData.wheels) cm += k; else grpM += k;
+      }
+      return { fps: state.fps, calls: renderer.info.render.calls, shadow: !!(sunLight && sunLight.castShadow && renderer.shadowMap.enabled), directMeshes: directM, childGroups: scene.children.filter((o) => o.isGroup).length, inst, caster, carMeshes: cm, grpMeshes: grpM, tris: renderer.info.render.triangles, meshes: mc, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, pr: renderer.getPixelRatio(), post: postEnabled, quality: QUALITY, mergeRemoved: window.__zgMergeStat || 0 };
+    },
     get player() { return player; },
     get yaw() { return camYaw; }, get pitch() { return camPitch; }, get dist() { return camDist; },
     get t() { return clock.elapsed; },

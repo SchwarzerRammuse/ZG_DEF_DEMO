@@ -1,6 +1,6 @@
 {
   "name": "zigong-guardians",
-  "version": "3.8.0",
+  "version": "3.8.1",
   "private": true,
   "description": "《守护盐都》：以 OpenStreetMap 自贡数据为底图的 3D 开放世界沙盒网页游戏（单文件离线版 + 静态站点版）",
   "license": "MIT",
@@ -11,7 +11,8 @@
     "smoke": "node tools/smoke.mjs",
     "check:stats": "node tools/check-stats.mjs",
     "check:landmarks": "node tools/check-landmarks.mjs",
-    "check": "node tools/check-landmarks.mjs && node tools/check-stats.mjs --strict"
+    "check": "node tools/check-landmarks.mjs && node tools/check-stats.mjs --strict",
+    "perf": "node tools/perf.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

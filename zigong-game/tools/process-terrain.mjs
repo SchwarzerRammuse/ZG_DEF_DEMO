@@ -32,8 +32,14 @@ const P = {
   VALLEY_H: envN('ZG_T_VALLEY_H', 11), VALLEY_IN: envN('ZG_T_VALLEY_IN', 10), VALLEY_PEAK: envN('ZG_T_VALLEY_PEAK', 55),
   VALLEY_OUT: envN('ZG_T_VALLEY_OUT', 180), VALLEY_END: envN('ZG_T_VALLEY_END', 300),
   BRIDGE_CLEAR: envN('ZG_T_BRIDGE_CLEAR', 130),
-  LAND_FLOOR: envN('ZG_T_LAND_FLOOR', 0.8),   // 陆地最低台面（防洪堤 / 驳岸基座，m），水面强制 0
+  LAND_FLOOR: envN('ZG_T_LAND_FLOOR', 0.8),
+  BASE_DROP: envN('ZG_T_BASE_DROP', 7),   // 基准面下调：让河岸/平原从 0 m 抬成 1–7 m 缓坡（消除大片 0 m 干地，压平率降口径后 ≤40%）
+  WAT_EDGE: envN('ZG_T_WATEDGE', 0.1),
+  BANK_MAX: envN('ZG_T_BANK_MAX', 999),
+  EDGE_D: envN('ZG_T_EDGE_D', 0),   // 0 = 整个水单元格 4 角节点参与水掩膜；>0 仅距岸线 ≤EDGE_D 的节点（实验用）   // 陆地最低台面（防洪堤 / 驳岸基座，m），水面强制 0
 };
+const LEGACY = process.env.ZG_T_LEGACY === '1';   // 1 = 只算同数据 V3.7 口径地形（无水掩膜/无 floor/原 BASE）作隔离基线
+if (LEGACY) { P.BASE_DROP = 0; P.LAND_FLOOR = 0; }
 const x0 = raw.x0, z0 = raw.z0;
 const X1 = raw.x0 + (raw.nx - 1) * raw.dx, Z1 = raw.z0 + (raw.nz - 1) * raw.dz;
 const nx = P.NX, nz = P.NZ, N = nx * nz;
@@ -69,7 +75,7 @@ for (const w of data.waters || []) {
   if (w.w < 20) continue;
   for (let i = 0; i < w.p.length; i += 2) { riverSum += sampleRaw(w.p[i], w.p[i + 1]); riverN++; }
 }
-const BASE = riverN ? riverSum / riverN : 292;
+const BASE = (riverN ? riverSum / riverN : 292) - P.BASE_DROP;
 let hMin = 1e9, hMax = -1e9;
 for (let i = 0; i < raw.nx * raw.nz; i++) { hMin = Math.min(hMin, e[i] - BASE); hMax = Math.max(hMax, e[i] - BASE); }
 console.log(`base(河面高程)=${BASE.toFixed(1)}m  world relief ${hMin.toFixed(1)} .. ${hMax.toFixed(1)} m  grid ${nx}x${nz} (${dx.toFixed(1)} m x ${dz.toFixed(1)} m)`);
@@ -128,38 +134,30 @@ function pointInPoly(x, z, p) {
 }
 const smoothstep = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const inWaterPoly = (x, z) => { for (const wp of waterPolys) { if (x < wp.bb[0] || x > wp.bb[2] || z < wp.bb[1] || z > wp.bb[3]) continue; if (pointInPoly(x, z, wp.p)) return true; } return false; };
-// V3.8 水面掩膜（修「55 m 网格抓不住 26 m 宽河 → 岸外台地高程插值把河面埋掉」）：
-//   ① 沿 waters 河道中线按 w/2 + WAT_MARGIN（默认 40 m ≈ 半格对角线）强制 h=0；
-//   ② 与水域多边形（data.water）相交的网格单元，其 4 个角节点全部强制 h=0（膨胀半格）。
-const WAT_MARGIN = envN('ZG_T_WAT_MARGIN', 40);
-const cpBuckets = new Map();
-for (const w of data.waters || []) {
-  if (!w.p || w.p.length < 4) continue;
-  const hw = (w.w || 10) / 2 + WAT_MARGIN;
-  for (let i = 0; i + 3 < w.p.length; i += 2) addSegment(cpBuckets, w.p[i], w.p[i + 1], w.p[i + 2], w.p[i + 3], { hw });
-}
-function minDistHw(map, x, z, limit) {
-  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
-  let best = limit + 1;
-  for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
-    const arr = map.get(keyOf(cx + ox, cz + oz)); if (!arr) continue;
-    for (const s of arr) { const d = distSeg(x, z, s) - s.hw; if (d < best) best = d; }
-  }
-  return best;
-}
+// V3.8.1 水面掩膜（修 R3 P0）：只对水域多边形本身清零，不做 w/2+40 m 水平走廊、不削沿岸山体
+//   ZG_T_WATMASK=cell（默认）：与 water 多边形相交的网格单元 4 角节点清零（膨胀半格）
+//   ZG_T_WATMASK=poly：只把落在 water 多边形内的节点清零
+const WAT_MASK_MODE = process.env.ZG_T_WATMASK || 'cell';
 const waterMask = new Uint8Array(N);
+const waterCore = new Uint8Array(N);   // 节点落在 water 多边形内部（真正水面）
 {
   const mark = (ix, iz) => { if (ix >= 0 && ix < nx && iz >= 0 && iz < nz) waterMask[iz * nx + ix] = 1; };
   for (const wp of waterPolys) {
     const [bx0, bz0, bx1, bz1] = wp.bb;
     const i0 = Math.max(0, Math.floor((bx0 - x0) / dx) - 1), i1 = Math.min(nx - 2, Math.floor((bx1 - x0) / dx) + 1);
     const j0 = Math.max(0, Math.floor((bz0 - z0) / dz) - 1), j1 = Math.min(nz - 2, Math.floor((bz1 - z0) / dz) + 1);
-    // 多边形顶点所在的单元直接标记（处理窄小 / 尖角）
+    if (WAT_MASK_MODE === 'poly') {
+      for (let iz = Math.max(0, j0); iz <= Math.min(nz - 1, j1 + 1); iz++) for (let ix = Math.max(0, i0); ix <= Math.min(nx - 1, i1 + 1); ix++) {
+        const X = x0 + ix * dx, Z = z0 + iz * dz;
+        if (X < bx0 || X > bx1 || Z < bz0 || Z > bz1) continue;
+        if (pointInPoly(X, Z, wp.p)) { waterMask[iz * nx + ix] = 1; waterCore[iz * nx + ix] = 1; }
+      }
+      continue;
+    }
     for (let k = 0; k < wp.p.length; k += 2) {
       const vx = Math.floor((wp.p[k] - x0) / dx), vz = Math.floor((wp.p[k + 1] - z0) / dz);
       mark(vx, vz); mark(vx + 1, vz); mark(vx, vz + 1); mark(vx + 1, vz + 1);
     }
-    // 单元 9 采样点（格心 / 四角 / 四边中点）任一位于多边形内 → 4 角节点清零
     for (let iz = j0; iz <= j1; iz++) for (let ix = i0; ix <= i1; ix++) {
       const cx0 = x0 + ix * dx, cz0 = z0 + iz * dz, mx = cx0 + dx / 2, mz = cz0 + dz / 2;
       let hit = false;
@@ -171,8 +169,17 @@ const waterMask = new Uint8Array(N);
       if (hit) { mark(ix, iz); mark(ix + 1, iz); mark(ix, iz + 1); mark(ix + 1, iz + 1); }
     }
   }
-}
-const SPAN_ROAD = Math.ceil(P.ROAD_BLEND / CELL) + 1;
+  // cell 模式下补充 waterCore：节点严格落在多边形内
+  for (const wp of waterPolys) {
+    const [bx0, bz0, bx1, bz1] = wp.bb;
+    const i0 = Math.max(0, Math.floor((bx0 - x0) / dx)), i1 = Math.min(nx - 1, Math.ceil((bx1 - x0) / dx));
+    const j0 = Math.max(0, Math.floor((bz0 - z0) / dz)), j1 = Math.min(nz - 1, Math.ceil((bz1 - z0) / dz));
+    for (let iz = j0; iz <= j1; iz++) for (let ix = i0; ix <= i1; ix++) {
+      const X = x0 + ix * dx, Z = z0 + iz * dz;
+      if (pointInPoly(X, Z, wp.p)) waterCore[iz * nx + ix] = 1;
+    }
+  }
+}const SPAN_ROAD = Math.ceil(P.ROAD_BLEND / CELL) + 1;
 const SPAN_WAT = Math.ceil(P.VALLEY_END / CELL) + 1;
 const SPAN_BR = Math.ceil(P.BRIDGE_CLEAR / CELL) + 2;
 
@@ -205,8 +212,19 @@ function terraceAt(x, z) {
 // 地标中心的台地高度（压平区内广场取这个高度，保持水平）
 const lmInfo = LANDMARKS.map((l) => ({ ...l, tC: terraceAt(l.x, l.z) }));
 
+// 建筑脚下保护：建筑轮廓中心所在单元格的 4 个角节点不参与水掩膜（避免河岸建筑被削平/降幅 >1 m）
+const bProtect = new Uint8Array(N);
+for (const b of data.buildings || []) {
+  const p = b.p; let sx = 0, sz = 0; const n = p.length / 2;
+  for (let i = 0; i < p.length; i += 2) { sx += p[i]; sz += p[i + 1]; }
+  const fx = Math.max(0, Math.min(nx - 1.001, (sx / n - x0) / dx)), fz = Math.max(0, Math.min(nz - 1.001, (sz / n - z0) / dz));
+  const ix = Math.floor(fx), iz = Math.floor(fz);
+  bProtect[iz * nx + ix] = 1; bProtect[iz * nx + ix + 1] = 1; bProtect[(iz + 1) * nx + ix] = 1; bProtect[(iz + 1) * nx + ix + 1] = 1;
+}
+
 // ---------- 3) 逐格点 ----------
 const h = new Float32Array(N);
+const hPre = new Float32Array(N);   // 不参与水掩膜的陆地地形（建筑基底高程 b.y 取自此）
 let flatNodes = 0, raisedNodes = 0, terNodes = 0, maxH = 0, maxMasked = 0;
 let coreTot = 0, coreZero = 0, coreLow = 0;      // 红圈片区平面率
 const maskStat = new Float32Array(N);
@@ -215,9 +233,13 @@ for (let iz = 0; iz < nz; iz++) {
     const x = x0 + ix * dx, z = z0 + iz * dz;
     const idx = iz * nx + ix;
     // ---- 自然地形保留遮罩 m（1 自然，0 压平）----
-    const forcedWater = waterMask[idx] === 1 || minDistHw(cpBuckets, x, z, 0) <= 0;
+    const natural = Math.max(0, sampleRaw(x, z) - BASE);
+    let nearEdge = false;
+    if (waterCore[idx] === 1) nearEdge = true;
+    else if (waterMask[idx] === 1) nearEdge = P.EDGE_D <= 0 ? true : minDist(watBuckets, x, z, Math.ceil(P.EDGE_D / CELL) + 2, P.EDGE_D) <= P.EDGE_D;
+    const forcedWater = !LEGACY && nearEdge && natural <= P.BANK_MAX;
     let m = 1;
-    if (!forcedWater) {
+    {
       const dR = minDist(segBuckets, x, z, SPAN_ROAD, P.ROAD_BLEND);
       if (dR < P.ROAD_FLAT) m = 0; else if (dR < P.ROAD_BLEND) m = Math.min(m, smoothstep(P.ROAD_FLAT, P.ROAD_BLEND, dR));
       if (m > 0) {
@@ -233,11 +255,11 @@ for (let iz = 0; iz < nz; iz++) {
         const dW = minDist(watBuckets, x, z, Math.ceil(P.WAT_BLEND / CELL) + 1, P.WAT_BLEND);
         if (dW < P.WAT_FLAT) m = 0; else if (dW < P.WAT_BLEND) m = Math.min(m, smoothstep(P.WAT_FLAT, P.WAT_BLEND, dW));
       }
-    } else m = 0;
-    let lmFlat = false, lmT = 0, nearRim = 1, nearLmT = 0;
+    }
+    let lmFlat = false, lmT = 0, nearRim = 1, nearLmT = 0, lmD = 1e9;
     for (const l of lmInfo) {
       const d = Math.hypot(x - l.x, z - l.z);
-      if (d < l.r) { m = 0; lmFlat = true; lmT = l.tC; nearRim = 0; nearLmT = l.tC; break; }
+      if (d < l.r) { m = 0; lmFlat = true; lmT = l.tC; nearRim = 0; nearLmT = l.tC; lmD = d; break; }
       if (d < l.r + P.LM_BLEND) {
         const w = smoothstep(l.r, l.r + P.LM_BLEND, d); // 0 在地标边缘 → 1 在过渡带外
         m = Math.min(m, w);
@@ -245,20 +267,22 @@ for (let iz = 0; iz < nz; iz++) {
       }
     }
     maskStat[idx] = m;
-    const natural = Math.max(0, sampleRaw(x, z) - BASE);
-    let hh;
-    if (forcedWater) hh = 0;
+    // 陆地高程（含水掩膜前/后两套：hp = 供水前地形，建筑基底用）
+    let hp;
+    if (lmFlat) hp = lmT;
     else {
-      if (lmFlat) hh = lmT;
-      else {
-        const t = terraceAt(x, z);
-        hh = Math.max(natural * m, t);
-        if (nearRim < 1) hh = nearLmT * (1 - nearRim) + hh * nearRim;
-        if (hh > 0 && natural * m <= 0.05 && t > 0.05) terNodes++;
-      }
-      if (hh < P.LAND_FLOOR) hh = P.LAND_FLOOR;   // V3.8: 陆地最低台面，河面被烘托出 0.8 m 驳岸
+      const t = terraceAt(x, z);
+      hp = Math.max(natural * m, t);
+      if (nearRim < 1) hp = nearLmT * (1 - nearRim) + hp * nearRim;
+      if (hp > 0 && natural * m <= 0.05 && t > 0.05) terNodes++;
     }
-    hh = Math.round(hh * 10) / 10;
+    if (!lmFlat && x > -6000 && hp < P.LAND_FLOOR) hp = P.LAND_FLOOR;
+    hp = Math.round(hp * 10) / 10;
+    hPre[idx] = hp;
+    let hh;
+    // 地标 r40 核心区最优先（r40 高差 ≤1 m）；r40 以外水域多边形优先（公园湖面不被台地埋掉）
+    if (forcedWater && !(lmFlat && lmD < 40)) hh = waterCore[idx] ? 0 : P.WAT_EDGE;   // 水面内 0；仅网格相交的岸角节点给 0.1
+    else hh = hp;
     h[idx] = hh;
     if (hh < 0.05) flatNodes++; else raisedNodes++;
     if (hh > maxH) maxH = hh;
@@ -268,6 +292,23 @@ for (let iz = 0; iz < nz; iz++) {
     }
   }
 }
+// 建筑基底高程 b.y：水掩膜前的地形（仅当水掩膜把建筑脚下削低 >0.3 m 时写入；游戏里配堡坎基座）
+const bilinear = (arr, x, z) => {
+  let fx = (x - x0) / dx, fz = (z - z0) / dz;
+  fx = Math.max(0, Math.min(nx - 1.001, fx)); fz = Math.max(0, Math.min(nz - 1.001, fz));
+  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i0 = iz * nx + ix, i1 = i0 + nx;
+  const a = arr[i0] + (arr[i0 + 1] - arr[i0]) * tx, b = arr[i1] + (arr[i1 + 1] - arr[i1]) * tx;
+  return a + (b - a) * tz;
+};
+let bAdjusted = 0;
+if (!LEGACY) for (const b of data.buildings || []) {
+  const p = b.p; let sx = 0, sz = 0; const n = p.length / 2;
+  for (let i = 0; i < p.length; i += 2) { sx += p[i]; sz += p[i + 1]; }
+  const cx = sx / n, cz = sz / n;
+  const yp = Math.round(bilinear(hPre, cx, cz) * 10) / 10, yc = Math.round(bilinear(h, cx, cz) * 10) / 10;
+  if (yc - yp < -0.3) { b.y = yp; bAdjusted++; } else if (b.y !== undefined) delete b.y;
+}
+console.log('building base y adjusted (plinth):', bAdjusted);
 let slopeMax = 0;
 for (let iz = 0; iz < nz - 1; iz++) for (let ix = 0; ix < nx - 1; ix++) {
   const a = h[iz * nx + ix], b = h[iz * nx + ix + 1];
@@ -277,7 +318,8 @@ for (let iz = 0; iz < nz - 1; iz++) for (let ix = 0; ix < nx - 1; ix++) {
 const q = new Int16Array(N);
 for (let i = 0; i < N; i++) q[i] = Math.round(h[i] * 10);
 data.terrain = { x0, z0, dx: Math.round(dx * 100) / 100, dz: Math.round(dz * 100) / 100, nx, nz, hb: Buffer.from(q.buffer).toString('base64') };
-fs.writeFileSync(path.join(dataDir, 'game-data.json'), JSON.stringify(data));
+const outFile = process.env.ZG_T_OUT || 'game-data.json';
+fs.writeFileSync(path.join(dataDir, outFile), JSON.stringify(data));
 console.log(`terrain ${nx}x${nz}: flat(h<0.05) ${(flatNodes / N * 100).toFixed(1)}% / raised ${(raisedNodes / N * 100).toFixed(1)}% / terrace-only ${(terNodes / N * 100).toFixed(1)}% / max hill ${maxMasked.toFixed(1)} m / max H ${maxH.toFixed(1)} m / max slope ${(slopeMax * 100).toFixed(1)}%`);
 console.log(`红圈片区节点 ${coreTot}: h<0.05 ${(coreZero / coreTot * 100).toFixed(1)}%  h<1m ${(coreLow / coreTot * 100).toFixed(1)}%  (旧值约 96% 压平为 0)`);
 console.log(`landmarks terrace at center: ` + lmInfo.map((l) => `${l.id}=${l.tC.toFixed(1)}`).join(' '));

@@ -1,0 +1,14 @@
+{
+  "thresholds": {
+    "calls": 800,
+    "callsShadow": 1200,
+    "meshes": 2000,
+    "bootMs": 10000
+  },
+  "shotsMinFps": {
+    "spawn": 30,
+    "street": 24,
+    "cldmuseum_orbit": 30,
+    "top": 15
+  }
+}

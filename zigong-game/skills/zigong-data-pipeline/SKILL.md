@@ -36,7 +36,7 @@ description: 《守护盐都》地理数据管线：坐标系换算、data/game-
 - `infill-ziliujing.mjs`：**不依赖 raw** 的补丁脚本，直接读 `game-data.json` 重建自流井沿街填充 1750 栋（seed 20261223，**V3.8 起幂等**：先删 `r` 在 1.9e9–2e9 或旧序列 `900049423+7i` 的旧批再建）；删掉 OSM 旧「王爷庙」轮廓。
 - `check-stats.mjs`：**对外数字的唯一复算口径**——覆盖（BOX / CORE）、四不压（仅 r≥2e9）、水域埋没（`water` 多边形 8 m 采样 h>0.15）、红圈压平率、硬地（复刻 `game.js buildUrbanGround` 的 18 m 栅格，全图 + 红圈分区）；`--strict` 未达标退出码 1；`npm run check` = check-landmarks + check-stats --strict。
 - `check-landmarks.mjs`：校验 15 处地标在 `landmarks.mjs` 与 `game.js` LM、各工具脚本 import、`meta.counts` 一致，可进 CI。
-- `fetch-terrain-hires.mjs` → `data/raw_terrain_hires.json`（199×177，AWS terrarium，可直连）；`process-terrain.mjs` → 从 raw 重采样到 397×353 并写回 `terrain`（参数化压平 ROAD 14/52、BLD 9/40、WAT 6/22、LM 按 `r`/70 + 沿河 11 m 台地剖面 + 桥梁 130 m 抑制；**V3.8 水面掩膜**：`waters` 中线 w/2+40 m 与 `water` 多边形相交单元 4 角节点强制 0；**陆地最低台面** `ZG_T_LAND_FLOOR=0.8`；环境变量 `ZG_T_*` 可覆盖；耗时 ~5 s）。
+- `fetch-terrain-hires.mjs` → `data/raw_terrain_hires.json`（199×177，AWS terrarium，可直连）；`process-terrain.mjs` → 从 raw 重采样到 397×353 并写回 `terrain`（参数化压平 ROAD 14/52、BLD 9/40、WAT 6/22、LM 按 `r`/70 + 沿河 11 m 台地剖面 + 桥梁 130 m 抑制；**V3.8.1 水面掩膜**：`WAT_MASK_MODE=cell` 仅与 `water` 多边形相交网格单元 4 角置水节点，岸角 `WAT_EDGE=0.1`；`BASE_DROP=7` 基准面 296.1 m；`LAND_FLOOR=0.8` 仅 x>−6000；`lmFlat` 优先；建筑基底 `b.y` 保护（874 栋）；`ZG_T_LEGACY=1` 可生成同数据 V3.7 口径隔离基线；环境变量 `ZG_T_*` 可覆盖；耗时 ~5 s）。
 
 ## 数据统计的常用口径
 
@@ -47,7 +47,7 @@ const polyArea = p => { let a = 0; for (let i=0,j=p.length-2;i<p.length;j=i,i+=2
 // 建筑足迹合计、核心区（x −4700..−2800, z 120..4650）覆盖率等
 ```
 
-- 已知基线（V3.8 前置修复，2026-12-23，`node tools/check-stats.mjs`）：建筑 9735 栋；原型区（BOX 1 km²）25.97%；自流井核心 11.70%；四不压 0/0/0/0；水域 h>0.15 占比 0.0%（173 片全正常）；红圈压平率 10.4%（全图 7.6%）；硬地全图 49.76 km²、红圈 4.87 km²/9.43 km² = 51.7%。注意：V3.7 文档里写的 13.36% / 6.06% 是面积函数少算一半的错误数字，已撤回。Reviewer（`workbuddy/reviews/评审意见_2026-12-23_R2.md`）目标：核心覆盖 ≥20%、红圈硬地 ≥60%、街墙率 ≥80%；标准见根目录 `红圈片区城市设计导则.md`。
+- 已知基线（V3.8.1，2026-12-23，`node tools/check-stats.mjs --strict`）：建筑 9735 栋（874 栋带 `b.y`）；原型区（BOX 1 km²）25.97%；自流井核心 11.70%；四不压 0/0/0/0；水域 h>0.15 占比 0.1%（最高 5.39 m；0 重 / 3 部分 / 170 正常）；陆地节点相对隔离基线降幅 >1 m = 0（对已提交 V3.7 hb 20 个，附口径）；零高度干地 7.98 km² / 水域 6.68 km² = 1.19×；地标 r40 最大高差 0.00 m；建筑基底降幅 >1 m = 0 栋；压平率新口径（排除水域，陆地节点 h<1.0）红圈 33.5%（旧口径 h<0.05 为 3.8%）；硬地全图 49.76 km²、红圈 4.87 km²/9.43 km² = 51.7%。注意：V3.7 文档的 13.36% / 6.06% 为面积函数少算，已撤回；V3.8 前置的「压平率 10.4% 达标」「0.8 m 驳岸基座」「waters 中线 40 m 走廊」已由 V3.8.1 修正/撤回。Reviewer（R2/R3）目标：核心覆盖 ≥20%、红圈硬地 ≥60%、街墙率 ≥80%、性能门槛见 `tools/perf-baseline.json`；标准见根目录 `红圈片区城市设计导则.md`。
 
 ## 加一个新地标 / 新填充时的检查清单
 

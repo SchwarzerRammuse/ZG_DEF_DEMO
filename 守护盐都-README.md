@@ -1,4 +1,4 @@
-# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V3.8 城市底子版）
+# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V3.8.1 地形修复 + 性能修复包）
 
 致敬《守护软件园》（Wreck Chengdu）玩法的自贡版 3D 开放世界沙盒网页游戏。**单文件、纯离线**：双击 `守护盐都.html` 用 Chrome / Edge 打开即可游玩（首次点击"开始探索"后自动锁定鼠标；内嵌浏览器锁不了鼠标时自动切到自由鼠标视角）。
 
@@ -7,6 +7,53 @@
 > **当前进度总览与下一阶段计划（V3.7 → V4.2）**：见 [`下一步开发计划.md`](下一步开发计划.md) 开头的「最新现状总览（V3.8 · 2026-12-23）」与「下一阶段开发计划（V3.7 → V4.2，采纳 WorkBuddy Reviewer 两轮评审修订）」；另见根目录 [`红圈片区城市设计导则.md`](红圈片区城市设计导则.md)；本文档下方按版本倒序保留每版改动说明。
 >
 > **协作与技能**：项目根目录 `workbuddy/` 为 Review 助手（WorkBuddy）的评审与指导工作区（`reviews/评审意见_*.md`、`reviews/指导_豆包work_*.md`、`进度主文件.md`、`skills/`）；开发侧技能在 [`zigong-game/skills/`](zigong-game/skills/SKILLS.md)（自有 4 个流程技能 + `external/` 8 个引入的开源 gamedev 技能），其他 session 接手先读 `zigong-game/skills/SKILLS.md`。约定：每轮任务结束都同步更新本文件与 `下一步开发计划.md`。
+
+> **V3.8.1 纠错备注（2026-12-23，采纳 R3 评审）**：本节 ② 中「沿 waters 中线 w/2+40 m 走廊 + 水域格子膨胀半格」「水域 49.5%→0.0%」「0.8 m 驳岸基座」「红圈压平率 10.4% 达标」均已由 V3.8.1 修正/撤回（改为：仅 water 多边形相交网格单元水节点 + 岸角 0.1 m，基准面 296.1 m，最低台面 0.8 m 仅 x>−6000；水域 h>0.15 0.1%；压平率新口径（排除水域 h<1.0）红圈 33.5%）；本节 ④ 的「GPU 无头 5.8 s / 60 fps」来自被截断的 HUD，已撤回，改用 `npm run perf` 真实 rAF 数字（见 V3.8.1 章节）。
+
+## V3.8.1 地形三修 + 性能修复包（采纳 WorkBuddy Reviewer 第 3 轮评审 `reviews/评审意见_2026-12-23_R3.md` / `指导_豆包work_2026-12-23_R3.md`）
+
+> 版本号 **3.8.1**；一句话目标：修掉 V3.8 前置「地形修过头 + 压平率口径失真」，并把用户实机反馈的低帧率（V3.8 默认机位实测 4.6 fps）拉回可玩水平，再进 V3.8 主体（红圈铺开 / 整片铺装 / 街道化 / 河岸 / 台地分级）。
+
+**1. 改动清单（文件级）**
+
+- `zigong-game/tools/process-terrain.mjs`：删除 `waters` 中线 `w/2+40 m` 清水走廊；水掩膜改为 `WAT_MASK_MODE=cell`（与 `water` 多边形相交的网格单元 4 角节点置为水节点），岸角节点给 `WAT_EDGE=0.1`（不再计入零高度干地）；新增 `BASE_DROP=7`（基准面 303.1 → 296.1 m，抬升河岸/平原 1–7 m 消除大片 0 m 干地）；`LAND_FLOOR=0.8` 只对 `x > −6000` 生效（贡井/艾叶保持自然高程）；`lmFlat` 优先（地标 r 内不被水掩膜清零，王爷庙天然 0）；新增 `hPre` 与建筑基底 `b.y` 保护（水掩膜前地形，874 栋带 `b.y`，运行时以砖石裙脚堡坎补到最低地形）；支持 `ZG_T_LEGACY=1` 生成同数据 V3.7 口径隔离基线。
+- `zigong-game/tools/check-stats.mjs`：新增四项硬闸（陆地节点相对 V3.7 隔离基线降幅 >1 m = 0；零高度干地 ≤ 水域 ×1.2；地标 r40 高差 ≤ 1 m；建筑基底高程降幅 >1 m = 0）与压平率新口径（陆地节点排除水域、h<1.0）；双基线 `terrain_v37.baseline.b64` / `terrain_v37iso.baseline.b64`；`--strict` 全绿才退出 0。
+- `zigong-game/src/game.js`（单文件，6809 行，`Get-Content` 行数口径）：① `buildClusterGeometry` 接入 `b.baseY` 堡坎（滨河建筑落在 `b.y` 并加裙脚）；② `lambert()` 材质缓存、`box()/cyl()` 几何缓存；③ `mergeStaticGroup` 把静态地标按材质合批（自流井老街 11,666 个 Mesh → 每材质 1 个桶）；④ 车辆车身合批（材质桶 10→7、去轮毂网格、停放车惰性挂车灯）、车轮/车灯标 `dynamic`；⑤ 阴影白名单：车辆不投影、合并桶仅 ≥150 三角投影、地标未合并子件不投影；⑥ 建筑 cluster 320→640 m；⑦ 画质三档 `low/mid/high` + `autoQuality`（按 GPU 名分档，集显默认 mid）+ 暂停菜单 `btnPauseQuality` + localStorage `zg_quality`；⑧ mid/low 画质下省屋顶小构件（空调/通风器/脊兽）、树冠 20 面、绿地贴地细分阈值 85/120 m；道路折线去共线节点（0.12 m 容差）；⑨ HUD 改真实 rAF fps（不再用截断 dt）；`renderer.info.autoReset=false` 每帧 reset 统计整帧 calls；`window.__zgCtl` 新增 `setQuality/gpu/perf`。
+- `zigong-game/tools/perf.mjs`（新）：固定 4 机位（默认出生点 / 老街街角 `cam=-3560,30,1080,-3500,3,1235` / 彩灯博物馆 orbit / top=1）预热 2.5 s 后 4 s 真实 rAF 计时，输出 `fps / p50 / p95 / calls / tris / meshes / bootMs` 并与 `tools/perf-baseline.json` 比较（超门槛退出 1，`--no-gate` 仅测）；calls 门槛按阴影开关区分：开阴影 ≤1,200 / 关阴影 ≤800。
+- `zigong-game/tools/perf-baseline.json`（新，门槛：calls 800 / callsShadow 1200 / meshes 2000 / bootMs 10000；机位最低 fps spawn 30 / street 24 / cldmuseum_orbit 30 / top 15）；`package.json` version 3.8.1 + `perf` 脚本；`tools/terrain_v37.baseline.b64`、`tools/terrain_v37iso.baseline.b64`（新基线数据）。
+- 数据：`zigong-game/data/game-data.json` 重跑地形后 9735 栋（其中 874 栋带 `b.y`）；重新构建 `守护盐都.html` 与 `dist/*`。
+
+**2. 实测数字表（全部可由 `node tools/check-stats.mjs --strict` / `node tools/perf.mjs` 复算）**
+
+| 指标 | V3.8 前置 | V3.8.1 实测 | 门槛 |
+| --- | --- | --- | --- |
+| 四不压：压路 / 压水 / 压绿 / 越界 | 0 / 0 / 0 / 0 | **0 / 0 / 0 / 0**（最差侵入 0.00 m） | 全 0 ✅ |
+| 水域内部 h>0.15（h>0.30）/ 最高 | 0.0%（文档口径，实测有偏差） | **0.1% / 0.1%，最高 5.39 m**；水域 0 片重度 / 3 片部分 / 170 片正常 | ≤2% ✅ |
+| 陆地节点降幅 >1 m（相对 V3.7 基线，水域外） | — | **隔离基线（同数据 V3.7 口径）0**；对比已提交 V3.7 hb 20 个（全部因 V3.8 前置新增 infill 建筑改了 BLD 掩膜；含水域全量 3840） | =0 ✅（附口径说明） |
+| 零高度干地 / 水域面积倍数 | 1.8× | **7.98 / 6.68 km² = 1.19×** | ≤1.2× ✅ |
+| 地标 r40 高差 / 台地高程 | 彩灯博物馆 2.6 m 等 | **最大高差 0.00 m**；彩灯公园 6.4、盐业历史博物馆 11.0、燊海井 10.9、恐龙博物馆 11.0、方特 0.7、灯会世界 6.6、彩灯博物馆 11.0、自流井老街 8.6、王爷庙 0、其余 0.0 m | ≤1 m ✅ |
+| 建筑基底高程降幅 >1 m | 558 栋 | **0 栋**（874 栋 `b.y` 堡坎补偿）；原始地形采样降幅 >1 m 670 栋（水域单元内 437 / 外 233，>2 m 546），由 `b.y`+裙脚补偿 | =0 ✅ |
+| 压平率（新口径：红圈陆地节点排除水域，h<1.0） | 旧口径 10.4%（失真） | **33.5%**（2792 节点；旧口径 h<0.05 红圈 3.8% / 全图 3.4%） | ≤40% ✅ |
+| 原型区 / 自流井核心覆盖 | 25.97% / 11.70% | **25.97% / 11.70%**（未变） | 核心 ≥20% ❌（V3.8 主体做） |
+| 红圈硬地（18 m 栅格） | 51.7% | **51.7%**（15043 格 4.87 / 9.43 km²；全图 153566 格 49.76 km²） | ≥60% ❌（V3.8 主体做） |
+| 街墙率 | 未做 | 未做（V3.8 主体做） | ⏳ |
+| 场景 Mesh 数 / castShadow / geometry | 20,382 / 19,908 / 12,508 | **1,853 / 539 / 448**（InstancedMesh 8） | ≤2,000 ✅ |
+| 单帧 draw calls（整帧含后处理与阴影） | 13,117（后处理关） | **spawn 775（峰值）/ street 448 / orbit 295 / top 320** | 开阴影 ≤1,200 / 关 ≤800 ✅ |
+| 单帧三角（spawn） | 3.53 M | **2.93 M**（静态场景 2.70 M） | — |
+| 启动到 `__zgBooted`（Iris Xe 1280×720 mid） | ~9–11 s | **4.5–6.3 s**（空闲）；后台高负载时 9–12 s | ≤10 s（冷 ≤15 s） |
+| 出生点 fps | 4.6 | **31.7–39.2**（空闲） | ≥30 ✅ |
+| 老街街角 fps | 15.2 | **35.3–42.1** | ≥24 ✅ |
+| 彩灯博物馆 orbit fps | 17.9 | **43.5–50.1** | ≥30 ✅ |
+| top 俯视 fps | 20.5 | **42.9–47.3** | ≥15 ✅ |
+
+> 测量命令：`cd zigong-game; npm run check; npm run perf; npm run smoke`；GPU：`ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A6) Direct3D11 vs_5_0 ps_5_0, D3D11)`，tier=mid，1280×720，默认画质（mid：Bloom 0.16、阴影 1024、pixelRatio 1、FXAA 关）。
+> **性能波动说明**：当后台 CPU 负载 >80%（用户浏览器多进程）时同一构建 spawn 会落到 24.8–27.9 fps、boot 9–12 s；空闲连续两次运行均 PASS。已把该波动如实写入风险项，后续 V3.8 主体会继续做远景 cluster 距离剔除与地形/铺装分块。
+
+**3. 新增截图**：`zigong-game/preview_v38_1_overview.png`（红圈俯视）、`preview_v38_1_river.png`（王爷庙河湾与河岸高程）、`preview_v38_1_cldmuseum.png`（彩灯博物馆 11.0 m 台地）、`preview_v38_1_caideng.png`（彩灯公园 6.4 m）、`preview_v38_1_shenhai.png`（燊海井 10.9 m）、`preview_v38_1_oldstreet.png`（老街街角）、`preview_v38_1_night.png`（夜景）。
+
+**4. 回归**：`node tools/check-landmarks.mjs` PASSED；`node tools/check-stats.mjs --strict` **STRICT OK**；`node tools/perf.mjs`（空闲）**PASSED**；`node tools/smoke.mjs` **smoke passed 2/2**（19.0 s / 18.6 s）。
+
+**5. 未解决 / 风险项**：① 自流井核心覆盖 11.70% <20%、红圈硬地 51.7% <60%、街墙率/行道树/街道家具仍未做（V3.8 主体）；② 性能对后台负载敏感（CPU 83% 时 spawn 25–28 fps / boot 9–12 s，空闲 38–39 fps / 5–6 s），下一步做远景 cluster 距离剔除与地形/铺装分块腾余量；③ `b.y` 堡坎裙脚只对矩形建筑生成，非矩形滨河建筑可能悬空；④ 上游已提交 V3.7 hb 存在 20 节点 / 670 建筑原始采样降幅，已用 `b.y` 补偿并在 check-stats 双基线口径中说明；⑤ 河岸连续堡坎 / 下河石阶 / 台地分级待 V3.8 主体；⑥ 房顶小构件（空调/通风器/脊兽）在 mid/low 画质不生成（high 完整），树冠 mid/low 20 面；⑦ 预览图未归档到 `docs/previews/`；`game.js` 仍单文件（6809 行）。
 
 ## V3.8 前置修复（采纳 WorkBuddy Reviewer 第 2 轮评审 `reviews/评审意见_2026-12-23_R2.md` / `指导_豆包work_2026-12-23_R2.md`）
 
