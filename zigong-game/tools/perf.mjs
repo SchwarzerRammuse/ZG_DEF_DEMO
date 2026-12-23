@@ -13,10 +13,10 @@ const CHROME = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Ap
 const DIST = arg('--url', path.resolve(__dirname, '..', 'dist', 'index.html'));
 const Q = arg('--q', '');
 const SHOTS = [
-  { name: 'spawn', q: 'autostart=1&clean=1&time=1', minFps: 30 },
-  { name: 'street', q: 'autostart=1&clean=1&time=1&cam=-3560,30,1080,-3500,3,1235', minFps: 24 },
-  { name: 'cldmuseum_orbit', q: 'autostart=1&clean=1&time=1&orbit=cldmuseum,70,32,90,8', minFps: 30 },
-  { name: 'top', q: 'autostart=1&clean=1&time=1&top=1', minFps: 15 },
+  { name: 'spawn', q: 'autostart=1&clean=1&time=1&nolock=1', minFps: 30 },
+  { name: 'street', q: 'autostart=1&clean=1&time=1&nolock=1&cam=-3560,30,1080,-3500,3,1235', minFps: 24 },
+  { name: 'cldmuseum_orbit', q: 'autostart=1&clean=1&time=1&nolock=1&orbit=cldmuseum,70,32,90,8', minFps: 30 },
+  { name: 'top', q: 'autostart=1&clean=1&time=1&nolock=1&top=1', minFps: 15 },
 ];
 const BASE_PATH = path.resolve(__dirname, 'perf-baseline.json');
 const baseline = fs.existsSync(BASE_PATH) ? JSON.parse(fs.readFileSync(BASE_PATH, 'utf8')) : { thresholds: { calls: 800, meshes: 2000, bootMs: 10000 } };

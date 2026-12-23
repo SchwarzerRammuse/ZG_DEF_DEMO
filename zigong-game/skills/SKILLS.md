@@ -7,7 +7,7 @@
 
 | 技能 | 位置 | 什么时候读 |
 | --- | --- | --- |
-| **zigong-build-verify** 构建与验证 | `skills/zigong-build-verify/SKILL.md` | 改完代码/数据要构建、跑 smoke、无头截图（调试 URL 参数 `orbit/cam/at/time/clean`、puppeteer 参数、每批 ≤4 张、超时处理）时 |
+| **zigong-build-verify** 构建与验证 | `skills/zigong-build-verify/SKILL.md` | 改完代码/数据要构建、跑 smoke / check / perf、无头截图与闪烁探针时（调试 URL 参数 `orbit/cam/at/time/clean/nolock/freeze/conform`、常驻工具 `tools/shots.mjs` 与 `tools/check-flicker.mjs`、`__zgCtl.jitter·layers·clip`、**无头必须带 `&nolock=1` 否则会锁住用户鼠标**、超时处理） |
 | **zigong-data-pipeline** 地理数据管线 | `skills/zigong-data-pipeline/SKILL.md` | 坐标系换算（LAT0 29.36 / LON0 104.805）、`game-data.json` 结构、15 地标单一数据源 `landmarks.mjs`、`build-data` / `infill-ziliujing` / `infill-blocks` / `process-terrain` 用法与"缺 raw 不能重建"的坑、**统一复算口径 `check-stats.mjs`** 与 `check-landmarks.mjs` |
 | **zigong-landmark-modeling** 地标建模 | `skills/zigong-landmark-modeling/SKILL.md` | 新增/精修地标或建筑：`LM` 数组与下标调度、`box/cyl/lambert/lmTexMat/makeChineseRoof/makeSign/addLandmarkBase/gongjingHouse` 等辅助、已精修样例、实景照片→建模→orbit 截图迭代流程 |
 | **zigong-git-handover** 交接与 Git 纪律 | `skills/zigong-git-handover/SKILL.md` | 新 session/换电脑接手、SSH `ProxyCommand=none`、本机 git 怪癖、提交推送、**每次任务后必做的 md 文档清单**、与 WorkBuddy 协作约定 |

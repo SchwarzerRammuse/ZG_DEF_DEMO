@@ -43,8 +43,16 @@ npm run perf               # V3.8.1 新增：4 机位真实 rAF 基准（Iris Xe
 | `post=0` | 关闭后处理（回退直接渲染，怀疑 Bloom/FXAA 问题或提速时用） |
 | `q=low/mid/high` | V3.8.1 画质档覆盖（默认按 GPU 自动分档：集显 mid，NVIDIA/RTX 等 high；也可在暂停菜单切换并存 localStorage `zg_quality`） |
 | `probe` | 开启 `window.__probe` 无头探针模式 |
+| `nolock=1` | **V3.8.2 C① 新增**：不调用 `requestPointerLock()`、直接走自由视角。无头/自动化环境必须带（见下方「鼠标被锁」坑）。`navigator.webdriver === true` 或 UA 含 `HeadlessChrome` 时也会自动豁免 |
+| `freeze=1` | **V3.8.2 S1 新增**：冻结全部动态内容（车流/行人/水面/云/时间/环境光），仅用于闪烁探针 `tools/check-flicker.mjs` |
 
-运行时控制句柄：`window.__zgCtl`（`state, keys, player, yaw, pitch, dist, t, gh(x,z), mapView, clickablePOIs, zoomMapAt, resetMapView, setQuality(q), gpu(), perf()`）；`perf()` 返回 `{fps,calls,shadow,directMeshes,childGroups,inst,caster,carMeshes,grpMeshes,tris,meshes,geo,tex,pr,post,quality,mergeRemoved}`，用于 `tools/perf.mjs` 与人工核查；`window.__zgGPU` / `window.__zgBooted` / `window.__zgMergeStat` 可查。，`t` 是游戏内已运行秒数，截图脚本用它判断已加载；`window.__zgOldStreet` 是自流井老街运行时摆放的穿斗铺面数量。
+运行时控制句柄：`window.__zgCtl`（`state, keys, player, yaw, pitch, dist, t, gh(x,z), mapView, clickablePOIs, zoomMapAt, resetMapView, setQuality(q), gpu(), perf()`，**V3.8.2 S1 新增** `jitter(x,y,z)` 相机微抖动（传 `null` 关闭）、`layers(on)` 地表分层 polygonOffset/renderOrder 开关、`clip(near,far)` 相机裁剪面切换——后三个是闪烁探针的 A/B 开关）；`perf()` 返回 `{fps,calls,shadow,directMeshes,childGroups,inst,caster,carMeshes,grpMeshes,tris,meshes,geo,tex,pr,post,quality,mergeRemoved}`，用于 `tools/perf.mjs` 与人工核查；`window.__zgGPU` / `window.__zgBooted` / `window.__zgMergeStat` 可查。，`t` 是游戏内已运行秒数，截图脚本用它判断已加载；`window.__zgOldStreet` 是自流井老街运行时摆放的穿斗铺面数量。
+
+## 常驻工具脚本（V3.8.2 起，勿再写临时截图脚本）
+
+- `node tools/shots.mjs [--prefix preview_vXXX] [--only a,b] [--time 1] [--q high] [--wait 2500]`：按内置机位表（overview / river / oldstreet / caideng / gongjing / trench / far）批量出图到 `zigong-game/<prefix>_<name>.png`，URL 自带 `&nolock=1`。
+- `node tools/check-flicker.mjs [--frames 4] [--th 16] [--sth 20] [--passes on,off,layers,clip] [--only a,b] [--out tools/flicker-xxx.json]`：贴地贴图闪烁量化探针 v2。做法：`freeze=1` 冻结动态内容 + 相机亚像素微抖动（1~1.5 cm）+ 只统计「平坦区」（上一帧 3×3 亮度极差 ≤ `--sth`）内的相邻帧变化像素；`--passes` 可拆分归因（`on`=分层+near1/far12000，`off`=全关，`layers`=仅分层，`clip`=仅裁剪面）。单次 7 机位约 5 分钟，超过 300 s 前台等待会被移到后台，用 `TaskOutput` 取结果。
+- 闪烁基线：`tools/flicker-before.json`（v1 口径，已废弃：固定机位下相邻帧差分被车流/水面动画污染）、`tools/flicker-s1.json`（v2 口径，S1 改后 on/off 对比）、`tools/flicker-s1-attr.json`（分层 vs 裁剪面归因）。
 
 ## 无头截图（临时脚本，用完删除）
 
@@ -74,6 +82,7 @@ await page.screenshot({ path: name });
 
 ## 常见坑
 
+- **鼠标被锁 / 鼠标瞬移 + 长方形边框（V3.8.2 已定位并修复）**：`autostart=1` 会走 `startGame() → requestLock() → canvas.requestPointerLock()`，在**无头 Chrome 里也会真实生效**，Chrome 调 Windows `ClipCursor` 把系统鼠标裁进无头窗口矩形并移到中心——表现就是用户鼠标瞬移、被一个长方形边框限制操作。修复：`NO_LOCK = navigator.webdriver || /HeadlessChrome/ || ?nolock` 时 `requestLock()` 直接 return，`startGame()` 走 `enableFreeLook(true)` 且不启 900 ms 看门狗。**所有无头 URL 必须带 `&nolock=1`**（perf/smoke/shots/check-flicker 已加）。另外按用户长期偏好：任何任务都不得使用桌面接管类工具（omni_device_use / computer_use / pipControl），网页测试一律 headless。
 - 改 `src/game.js` 若出现 `xxx is not defined`，优先怀疑 LM 下标错位（`LM[12]/LM[13]/LM[14]` 与数组顺序强绑定）或改名后漏改调度行（约 6410 行附近）。
 - 无头 Chrome 偶尔因上次超时残留进程导致新脚本卡死：先杀 chrome 再重试。
 - 截图是白天 `time=1` 时阴影/颜色最稳定，对比实景照片统一用 `time=1`。

@@ -1,4 +1,4 @@
-# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V3.8.1 地形修复 + 性能修复包）
+# 《守护盐都》ZIGONG GUARDIANS · WRECK ZIGONG（V3.8.2 闪烁治理进行中 · V3.8.1 地形修复 + 性能修复包）
 
 致敬《守护软件园》（Wreck Chengdu）玩法的自贡版 3D 开放世界沙盒网页游戏。**单文件、纯离线**：双击 `守护盐都.html` 用 Chrome / Edge 打开即可游玩（首次点击"开始探索"后自动锁定鼠标；内嵌浏览器锁不了鼠标时自动切到自由鼠标视角）。
 
@@ -9,6 +9,72 @@
 > **协作与技能**：项目根目录 `workbuddy/` 为 Review 助手（WorkBuddy）的评审与指导工作区（`reviews/评审意见_*.md`、`reviews/指导_豆包work_*.md`、`进度主文件.md`、`skills/`）；开发侧技能在 [`zigong-game/skills/`](zigong-game/skills/SKILLS.md)（自有 4 个流程技能 + `external/` 8 个引入的开源 gamedev 技能），其他 session 接手先读 `zigong-game/skills/SKILLS.md`。约定：每轮任务结束都同步更新本文件与 `下一步开发计划.md`。
 
 > **V3.8.1 纠错备注（2026-12-23，采纳 R3 评审）**：本节 ② 中「沿 waters 中线 w/2+40 m 走廊 + 水域格子膨胀半格」「水域 49.5%→0.0%」「0.8 m 驳岸基座」「红圈压平率 10.4% 达标」均已由 V3.8.1 修正/撤回（改为：仅 water 多边形相交网格单元水节点 + 岸角 0.1 m，基准面 296.1 m，最低台面 0.8 m 仅 x>−6000；水域 h>0.15 0.1%；压平率新口径（排除水域 h<1.0）红圈 33.5%）；本节 ④ 的「GPU 无头 5.8 s / 60 fps」来自被截断的 HUD，已撤回，改用 `npm run perf` 真实 rAF 数字（见 V3.8.1 章节）。
+
+## V3.8.2 返工包（进行中）：C① 无头指针锁豁免 + S1 贴图闪烁治理 + C 其余修复
+
+> 版本号 **3.8.2**（`package.json` / `src/index.html` 页脚已同步）。一句话目标：先解决「自动化测试锁住用户鼠标」和「贴图相互穿模闪烁（问题 1）」，并把 R4 评审点名的代码缺陷一并修掉；**地形基准返工（A/B）、坡地高程一致性（S2）、精细度（S3）留待后续轮次**。打怪/守城深化按用户要求继续冻结。
+
+**1. C① 无头指针锁豁免（鼠标瞬移 + 长方形边框的根因）**
+
+- 根因（WorkBuddy 取证更正）：`?autostart=1` 会走 `startGame() → requestLock() → canvas.requestPointerLock()`，该调用在**无头 Chrome 里也真实生效**，Chrome 调 Windows `ClipCursor` 把系统鼠标裁进无头窗口矩形 `(23,102,1293,812)` 并移到中心——用户看到的「鼠标瞬移到左边 + 长方形边框限制操作」即此，不是桌面接管工具、也不是 ToDesk。
+- 修复：`NO_LOCK = navigator.webdriver === true || /HeadlessChrome/.test(navigator.userAgent) || ?nolock` 时 `requestLock()` 直接 return；`startGame()` 在 `NO_LOCK` 下走 `enableFreeLook(true)` 且不启 900 ms 看门狗。`tools/perf.mjs` 四机位、`tools/smoke.mjs` 两个用例、`tools/shots.mjs`、`tools/check-flicker.mjs` 的 URL 全部加 `&nolock=1`。
+- 长期约定（已写入偏好）：任何任务都不得使用桌面接管类工具，网页测试一律 headless。
+
+**2. S1 贴图闪烁治理（问题 1）**
+
+- **分层深度策略**：新增 `LAYER`（铺装 1 / 绿地·林地·公园 2 / 人行道 3 / 道路 4 / 铁轨 5 / 水域 6）与 `layerize(mesh, level)`，给各贴地层材质加 `polygonOffset`（`factor = -(0.5 + 0.15·level)`、`units = -(1 + 2·level)`）并固定 `renderOrder`；此前全文件 0 处 `polygonOffset`、无分层 renderOrder。
+- **相机裁剪面**：`near 0.25 → 1.0`、`far 26000 → 12000`（雾远 ≤3600 m、skyDome 半径 9000 m，均在 far 内），深度精度提升约 8 倍。
+- **曲率门控的贴地细分 / 共形**：绿地·林地·公园细分改由「高差」驱动（三角形内高差 > 0.12 m 才继续细分，边长阈值仍按画质 55/85/120 m，另加 140 m 兜底）；道路 ribbon 新增 `conformParams()`（按地形格线 + 格内 b–c 对角线切分，使子四边形落在单个地形三角形内），并按坡度分三档（不切 / 仅格线 / 全共形）。**归因实测全量共形在 mid 档 spawn/street 各多 44–54 万三角面（+5%~+16%）而近景闪烁无收益，故 mid/low 默认关闭，仅 high 画质或 `?conform=1` 启用**（`?conform=0` 强制关，供归因）。
+- **闪烁量化探针 v2**（`tools/check-flicker.mjs`）：v1（固定机位相邻帧差分）被车流/行人/水面动画污染，无法区分闪烁与动画；v2 改为 `freeze=1` 冻结全部动态内容 + 相机亚像素微抖动（1~1.5 cm）+ 只统计「平坦区」（上一帧 3×3 亮度极差 ≤ 20）内的变化像素，并在同一页面会话内做 A/B（`on`=分层+near1/far12000 / `off`=全关 / `layers` / `clip`）。
+
+**3. C 其余（R4 点名的代码缺陷）**
+
+- 尾灯恢复独立材质（V3.8.1 `tailMat = headMat` 导致刹车时前灯被改成暗红）。
+- `mergeStaticGroup` 不再用「≥150 三角」覆盖 `castShadow`，改为继承源 Mesh 的投影标记。
+- 画质切档 toast 如实说明「分辨率/阴影/后处理已切换；模型细节档位重启后生效」。
+- R4 提到的 `bProtect` 死代码与 `}const SPAN_ROAD` 粘连在本轮源码中已不存在（复核为已修复）。
+
+**4. 实测数字**
+
+| 指标 | S1 关闭（off） | S1 生效（on） | 结论 |
+| --- | --- | --- | --- |
+| 远景 far_city 平坦区地面闪烁 | 0.836% | **0.080%** | **−90.4%** ✅ |
+| 贡井 gongjing | 0.137% | **0.113%** | −17.4% |
+| 彩灯公园 caideng | 0.102% | **0.081%** | −19.8% |
+| 老街 oldstreet | 0.079% | 0.081% | ±噪声（近景残差属几何穿插 → S2） |
+| 王爷庙 wangyemiao | 0.039% | 0.040% | ±噪声（同上） |
+| 红圈剖面 trench_redzone / 艾叶 aiye | 0.209% / 0.115% | 0.204% / 0.117% | ±噪声（同上） |
+
+（口径：`node tools/check-flicker.mjs --frames 4 --passes on,off`，7 机位、GPU Intel Iris Xe / D3D11 / mid 档；结果存 `tools/flicker-s1.json`，归因实验存 `tools/flicker-s1-attr.json`，v1 旧基线 `tools/flicker-before.json` 已标注废弃。）
+
+| 几何/性能 | V3.8.1（已提交） | V3.8.2 本轮（mid） | 说明 |
+| --- | --- | --- | --- |
+| spawn 三角面 | 2,934,674 | **2,657,599**（−9.5%） | 绿地高差门控省面；mid 档 ribbon 共形默认关 |
+| street 三角面 | 2,596,637 | **2,585,318**（−0.4%） | 同上 |
+| draw calls（spawn / street） | 775 / 448 | 764 / 450 | 门槛 800 ✅ |
+| Mesh 数 | 1,853 | 1,929 | 门槛 2,000 ✅（尾灯独立材质 +1 桶/车） |
+| ribbon 全量共形代价（归因） | — | spawn/street 各 +44~54 万面 | 故 mid/low 默认关闭 |
+
+- `npm run check` → `check-landmarks PASSED` + `check-stats --strict` **STRICT OK**（本轮未改数据，地形/四不压/硬闸与 V3.8.1 一致）。
+- `npm run smoke` → **2/2 PASS**（单文件 17.1 s / dist 16.4 s）。
+- `npm run perf` → **本轮未能取得可信数字**：测量期间本机 CPU 负载 76%~99%（IDEA / WorkBuddy / 腾讯会议 / 豆包工作同时在跑），四次运行分别出现 spawn 16.9~30.7 fps、bootMs 10.6~20.2 s 的失败判定；三角面与 draw calls 均未超门槛。**需在空闲时段重跑 `npm run perf` 复核**（见「未解决」）。
+
+**5. 新增/改动文件**
+
+- `zigong-game/src/game.js`：`NO_LOCK` / `requestLock()` 豁免 / `startGame()` 自由视角；`LAYER` + `layerize()` + `layerOffset()`；`conformParams()` / `mergeParams()` / `ribbonConformLevel()`；`buildRibbonGeometry` 逐子段贴地；`buildPolygons` 高差门控；相机 near/far；`FROZEN`（`?freeze=1`）+ `state.debugJitter`；`__zgCtl.jitter/layers/clip`；尾灯独立材质；合批 castShadow 继承；画质 toast 文案。
+- `zigong-game/tools/check-flicker.mjs`（v2 重写）、`zigong-game/tools/shots.mjs`（新，常驻截图工具）、`tools/flicker-s1.json` / `flicker-s1-attr.json` / `flicker-s1-th48.json`。
+- `zigong-game/tools/perf.mjs`、`tools/smoke.mjs`：URL 加 `&nolock=1`。
+- `zigong-game/skills/zigong-build-verify/SKILL.md`：登记 `nolock=1` / `freeze=1` / `conform=0|1` / `__zgCtl.jitter·layers·clip` / `shots.mjs` / `check-flicker.mjs` / 鼠标被锁坑；`skills/SKILLS.md` 同步。
+- 预览图：`zigong-game/preview_v382_s1_{river,oldstreet,trench,far}.png`。
+
+**6. 未解决 / 下一步（本轮不做）**
+
+- **近景贴图穿插（S2）**：老街/王爷庙/红圈剖面在探针下仍有 0.04%~0.20% 的地面平坦区闪烁，来源是层间**几何穿插**（铺装 18 m 栅格、绿地三角、道路 ribbon 各自采样地形），不是深度冲突；需统一高度源（建筑逐角点落地、地标局部台地、树/路灯统一 `terrSample`）并新增 `tools/check-ground.mjs`。
+- **地形基准返工（A/B，R4）**：`BASE_DROP` 全图抬升、0.8 m 平台带、7 处地标 0 m 圆盘、桥中跨被埋等仍未处理；R4 的「水域外全量 |Δ|>1 m = 0」与「贡井/艾叶压平改取局部自然高程」在数学上冲突，需 Reviewer 拍板口径。
+- **S3 精细度**：通用建筑仍为程序化立面 + 盒体，9 处地标仍是意向级；店招/雨棚/卷帘门/斑马线/红绿灯/电线杆未做。
+- **性能复核**：`npm run perf` 需在 CPU 空闲时重跑；`perf.mjs` 仍未读 `perf-baseline.json.shotsMinFps`、bootMs 门槛贴线、`check` 未进 CI（V3.8.2 D 包）。
+- 探针 v2 的 `flicker-before.json`（v1 口径）已废弃，后续对比请统一用 v2 的 `on/off` 同会话 A/B。
+
 
 ## V3.8.1 地形三修 + 性能修复包（采纳 WorkBuddy Reviewer 第 3 轮评审 `reviews/评审意见_2026-12-23_R3.md` / `指导_豆包work_2026-12-23_R3.md`）
 

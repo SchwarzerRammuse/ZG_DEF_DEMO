@@ -608,6 +608,92 @@ function simplifyPolyline(p, tol) {
   }
   out.push(p[p.length - 2], p[p.length - 1]); return out;
 }
+// V3.8.2 S1：地表分层深度策略（polygonOffset + renderOrder），消除多层贴地贴图的 z-fighting。
+// 层级自下而上：地形 0 < 建成区铺装 1 < 绿地/林地/公园 2 < 人行道 3 < 道路 4 < 铁轨 5 < 水域 6
+const LAYER = { pave: 1, green: 2, walk: 3, road: 4, rail: 5, water: 6 };
+const LAYERED = [];   // V3.8.2 S1：已分层的地表网格登记表（供 __zgCtl.layers 运行时开关做 A/B 探针）
+// V3.8.2 S1 修订：factor 收敛到 0.6~1.4（v2 探针实测：factor 1.6~4.6 在近景掠射角下偏移量被放大，
+// 老街/王爷庙近景闪烁反而上升；远景收益主要来自 near/far 精度与 units，故取小 factor + 递增 units）
+function layerOffset(level) { return { factor: -(0.5 + level * 0.15), units: -(1 + level * 2) }; }
+function layerize(mesh, level) {
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const off = layerOffset(level);
+  for (const m of mats) {
+    if (!m) continue;
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = off.factor;
+    m.polygonOffsetUnits = off.units;
+    m.needsUpdate = true;
+  }
+  mesh.renderOrder = level;
+  LAYERED.push({ mesh, level });
+  return mesh;
+}
+
+// V3.8.2 S1：贴地 ribbon 边线在地形格线与格内对角线（b–c）处切开，使每个子四边形落在单个地形三角形内，
+// 避免"只在折线顶点采样"造成的坡地穿插（道路一段浮空、一段埋入）。
+function conformParams(x1, z1, x2, z2, withDiag) {
+  const ts = [0, 1];
+  if (!TERR) return ts;
+  const dx = x2 - x1, dz = z2 - z1;
+  if (dx !== 0) {
+    const k0 = Math.ceil((Math.min(x1, x2) - TERR.x0) / TERR.dx), k1 = Math.floor((Math.max(x1, x2) - TERR.x0) / TERR.dx);
+    for (let k = k0; k <= k1; k++) { const t = (TERR.x0 + k * TERR.dx - x1) / dx; if (t > 1e-6 && t < 1 - 1e-6) ts.push(t); }
+  }
+  if (dz !== 0) {
+    const k0 = Math.ceil((Math.min(z1, z2) - TERR.z0) / TERR.dz), k1 = Math.floor((Math.max(z1, z2) - TERR.z0) / TERR.dz);
+    for (let k = k0; k <= k1; k++) { const t = (TERR.z0 + k * TERR.dz - z1) / dz; if (t > 1e-6 && t < 1 - 1e-6) ts.push(t); }
+  }
+  ts.sort((a, b) => a - b);
+  if (!withDiag) return ts;
+  const out = [ts[0]];
+  for (let i = 1; i < ts.length; i++) {
+    const t0 = ts[i - 1], t1 = ts[i];
+    const mx = x1 + dx * (t0 + t1) / 2, mz = z1 + dz * (t0 + t1) / 2;
+    const ci = Math.floor((mx - TERR.x0) / TERR.dx), cj = Math.floor((mz - TERR.z0) / TERR.dz);
+    const bx = TERR.x0 + ci * TERR.dx, bz = TERR.z0 + (cj + 1) * TERR.dz;      // 格点 b
+    const ex = TERR.x0 + (ci + 1) * TERR.dx, ez = TERR.z0 + cj * TERR.dz;      // 格点 c
+    const den = dx * (ez - bz) - dz * (ex - bx);
+    if (Math.abs(den) > 1e-9) {
+      const tt = ((bx - x1) * (ez - bz) - (bz - z1) * (ex - bx)) / den;
+      const ss = ((bx - x1) * dz - (bz - z1) * dx) / den;
+      if (tt > t0 + 1e-6 && tt < t1 - 1e-6 && ss >= 0 && ss <= 1) out.push(tt);
+    }
+    out.push(t1);
+  }
+  return out;
+}
+// V3.8.2 S1：曲率门控。整段高差 ≤ 8 cm（5 点采样）视为平地，不做共形切分；
+// 实测全量切分会让三角面 +20%~36%（2.9M → 3.5M），而城区大部分道路/绿地本来就在平地上。
+// 返回 0=不切分 / 1=仅按地形格线切分 / 2=格线+格内对角线全共形。
+// 阈值取 0.30 m / 0.60 m：实测把阈值放在 0.08 m 时全图三角面比 V3.8.1 多 10%~25%（道路大多在缓坡上），
+// 而缓坡段的穿插量级远小于用户可感知范围，真正的坡地高程一致性留给 S2 统一处理。
+// ribbon 共形切分开关：默认仅 high 画质启用；?conform=1 强制开、?conform=0 强制关（调试/归因用）。
+// 归因实测（mid）：全量共形 spawn/street 各多 44~54 万三角面（+5%~+16%），而闪烁探针未测到近景收益
+// （近景残差来自层间几何穿插，属 S2 范畴）。因此 mid/low 先关，待 S2 统一高度源后再默认开启。
+const CONFORM_PARAM = new URLSearchParams(location.search).get('conform');
+function ribbonConformLevel(x1, z1, x2, z2) {
+  if (CONFORM_PARAM === '0') return 0;
+  if (CONFORM_PARAM !== '1' && QUALITY !== 'high') return 0;
+  let mn = 1e9, mx = -1e9;
+  for (let i = 0; i <= 4; i++) {
+    const t = i / 4, h = terrSample(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t);
+    if (h < mn) mn = h; if (h > mx) mx = h;
+  }
+  const dev = mx - mn;
+  // 画质分档：high 走 0.30/0.60 m；mid/low 只对真正陡的路段（1.0/2.0 m）做共形。
+  // 归因实测：全量共形在 spawn/street 各多 54 万三角面（约 +20%），mid/low 收窄后回到 V3.8.1 水平。
+  const t1 = QUALITY === 'high' ? 0.30 : 1.0, t2 = QUALITY === 'high' ? 0.60 : 2.0;
+  return dev > t2 ? 2 : (dev > t1 ? 1 : 0);
+}
+function mergeParams(...lists) {
+  const all = [].concat(...lists).sort((a, b) => a - b);
+  const out = [all[0]];
+  for (let i = 1; i < all.length; i++) if (all[i] - out[out.length - 1] > 1e-4) out.push(all[i]);
+  out[out.length - 1] = 1;
+  return out;
+}
+
 function buildRibbonGeometry(items, yBase, useUv, drape) {
   // items: [{p:[x,z,...], w, col:[r,g,b], y?}]；drape=true 时逐顶点贴合地形高度
   const pos = [], nor = [], col = [], uv = [], idx = [];
@@ -623,24 +709,32 @@ function buildRibbonGeometry(items, yBase, useUv, drape) {
       dx /= len; dz /= len;
       const hw = w / 2;
       const nx = -dz, nz = dx; // right normal
-      const ax = x1 + nx * hw, az = z1 + nz * hw, bx = x1 - nx * hw, bz = z1 - nz * hw;
-      const cx = x2 - nx * hw, cz = z2 - nz * hw, ex = x2 + nx * hw, ez = z2 + nz * hw;
-      const ay = drape ? terrSample(ax, az) + y : y, by = drape ? terrSample(bx, bz) + y : y;
-      const cy = drape ? terrSample(cx, cz) + y : y, ey = drape ? terrSample(ex, ez) + y : y;
-      if (useUv) {
-        // u 沿路长度（每 8 米一贴图），v 横跨路面 0..1
-        const base = pos.length / 3;
-        pos.push(ax, ay, az, bx, by, bz, cx, cy, cz, ex, ey, ez);
-        nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-        col.push(c[0] / 255, c[1] / 255, c[2] / 255, c[0] / 255, c[1] / 255, c[2] / 255, c[0] / 255, c[1] / 255, c[2] / 255, c[0] / 255, c[1] / 255, c[2] / 255);
-        const u0 = acc / 8, u1 = (acc + len) / 8;
-        uv.push(u0, 0, u0, 1, u1, 1, u1, 0);
-        idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
-        acc += len;
-      } else {
-        pushQuad(pos, nor, col, uv, idx, ax, ay, az, bx, by, bz, cx, cy, cz, ex, ey, ez, 0, 1, 0, c[0] / 255, c[1] / 255, c[2] / 255, acc / 8, 0, (acc + len) / 8, 1);
-        acc += len;
+      const Ax = x1 + nx * hw, Az = z1 + nz * hw, Bx = x1 - nx * hw, Bz = z1 - nz * hw;
+      const Cx = x2 - nx * hw, Cz = z2 - nz * hw, Ex = x2 + nx * hw, Ez = z2 + nz * hw;
+      // V3.8.2 S1：贴地时在中线与两条边线上按地形格线/对角线切分，保证子四边形与地形三角面共形
+      const lvl = drape && TERR ? ribbonConformLevel(x1, z1, x2, z2) : 0;
+      const ts = lvl
+        ? mergeParams(conformParams(x1, z1, x2, z2, lvl > 1), conformParams(Ax, Az, Ex, Ez, lvl > 1), conformParams(Bx, Bz, Cx, Cz, lvl > 1))
+        : [0, 1];
+      for (let k = 0; k < ts.length - 1; k++) {
+        const t0 = ts[k], t1 = ts[k + 1];
+        const ax = Ax + (Ex - Ax) * t0, az = Az + (Ez - Az) * t0, ex = Ax + (Ex - Ax) * t1, ez = Az + (Ez - Az) * t1;
+        const bx = Bx + (Cx - Bx) * t0, bz = Bz + (Cz - Bz) * t0, cx = Bx + (Cx - Bx) * t1, cz = Bz + (Cz - Bz) * t1;
+        const ay = drape ? terrSample(ax, az) + y : y, by = drape ? terrSample(bx, bz) + y : y;
+        const cy = drape ? terrSample(cx, cz) + y : y, ey = drape ? terrSample(ex, ez) + y : y;
+        const u0 = (acc + len * t0) / 8, u1 = (acc + len * t1) / 8;
+        if (useUv) {
+          const base = pos.length / 3;
+          pos.push(ax, ay, az, bx, by, bz, cx, cy, cz, ex, ey, ez);
+          nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+          col.push(c[0] / 255, c[1] / 255, c[2] / 255, c[0] / 255, c[1] / 255, c[2] / 255, c[0] / 255, c[1] / 255, c[2] / 255, c[0] / 255, c[1] / 255, c[2] / 255);
+          uv.push(u0, 0, u0, 1, u1, 1, u1, 0);
+          idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
+        } else {
+          pushQuad(pos, nor, col, uv, idx, ax, ay, az, bx, by, bz, cx, cy, cz, ex, ey, ez, 0, 1, 0, c[0] / 255, c[1] / 255, c[2] / 255, u0, 0, u1, 1);
+        }
       }
+      acc += len;
     }
   }
   const g = new THREE.BufferGeometry();
@@ -682,7 +776,11 @@ function polygonGeometry(flat, y, r, g, b, opacity) {
 }
 
 function buildPolygons(list, y, colorFn, opacity, material, drape) {
-  const DRAPE_MIN = QUALITY === 'high' ? 55 : (QUALITY === 'mid' ? 85 : 120);   // V3.8.1: 绿地贴地细分阈值按画质放宽
+  // V3.8.2 S1：细分改由「高差」驱动（DRAPE_TOL），边长阈值恢复按画质分档。
+  // V3.8.1 曾把 mid/low 放宽到 85/120 且无高差判定 → 坡地穿插；现保留分档但加高差门控，坡地照样细分。
+  const DRAPE_MIN = QUALITY === 'high' ? 55 : (QUALITY === 'mid' ? 85 : 120);
+  const DRAPE_TOL = 0.12;  // V3.8.2 S1：三角形内高差 ≤ 12 cm（角点+重心采样）视为平地，不再细分（省三角面）
+  const DRAPE_MAX = 140;   // 兜底：边长 > 140 m 仍强制细分，避免超大三角形
   // merge all polygons into one geometry to keep draw calls low
   const pos = [], nor = [], col = [], idx = [];
   for (const poly of list) {
@@ -708,6 +806,10 @@ function buildPolygons(list, y, colorFn, opacity, material, drape) {
         const sub = (ax, az, bx, bz, cx, cz, depth) => {
           const mx = Math.max(Math.hypot(ax - bx, az - bz), Math.hypot(bx - cx, bz - cz), Math.hypot(cx - ax, cz - az));
           if (depth >= 5 || mx <= DRAPE_MIN) { emit(ax, az, bx, bz, cx, cz); return; }
+          if (mx <= DRAPE_MAX) {
+            const ha = drapeCut(ax, az, 0), hb = drapeCut(bx, bz, 0), hc = drapeCut(cx, cz, 0), hm = drapeCut((ax + bx + cx) / 3, (az + bz + cz) / 3, 0);
+            if (Math.max(ha, hb, hc, hm) - Math.min(ha, hb, hc, hm) <= DRAPE_TOL) { emit(ax, az, bx, bz, cx, cz); return; }
+          }
           const abx = (ax + bx) / 2, abz = (az + bz) / 2, bcx = (bx + cx) / 2, bcz = (bz + cz) / 2, cax = (cx + ax) / 2, caz = (cz + az) / 2;
           sub(ax, az, abx, abz, cax, caz, depth + 1);
           sub(abx, abz, bx, bz, bcx, bcz, depth + 1);
@@ -949,7 +1051,7 @@ function buildUrbanGround() {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: makeUrbanTexture(), vertexColors: true }));
+  const mesh = layerize(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: makeUrbanTexture(), vertexColors: true })), LAYER.pave);
   mesh.frustumCulled = false; mesh.receiveShadow = true;
   scene.add(mesh);
   const okTiles = pos.length / 12;
@@ -976,19 +1078,19 @@ function buildUrbanGround() {
   for (let c = 0; c < 4; c++) {
     if (!groups[c].length) continue;
     const g = buildRibbonGeometry(groups[c], 0.09, true, true);
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: makeRoadTexture(c) }));
+    const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: makeRoadTexture(c) })), LAYER.road);
     m.frustumCulled = false; m.receiveShadow = true; scene.add(m);
   }
   if (walks.length) {
     const g = buildRibbonGeometry(walks, 0.052, false, true);
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })), LAYER.walk);
     m.frustumCulled = false; m.receiveShadow = true; scene.add(m);
   }
   // rails
   if (DATA.rails.length) {
     const rails = DATA.rails.map((r) => ({ p: r.p, w: 3.2, col: [46, 50, 56], y: 0.1 }));
     const g = buildRibbonGeometry(rails, 0.1, false, true);
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); m.frustumCulled = false; scene.add(m);
+    const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })), LAYER.rail); m.frustumCulled = false; scene.add(m);
   }
 }
 
@@ -1288,19 +1390,18 @@ function makeWaterMaterial() {
 function buildNature() {
   waterMat = makeWaterMaterial();
   if (DATA.water.length) {
-    const water = buildPolygons(DATA.water, 0.14, () => [46, 122, 164], 0.93, waterMat);
+    const water = layerize(buildPolygons(DATA.water, 0.14, () => [46, 122, 164], 0.93, waterMat), LAYER.water);
     scene.add(water);
-    water.renderOrder = 1;
   }
   if (DATA.waters.length) {
     const rivers = DATA.waters.map((w) => ({ p: w.p, w: w.w, col: [46, 122, 164], y: 0.15 }));
     const g = buildRibbonGeometry(rivers, 0.15, false);
-    const m = new THREE.Mesh(g, waterMat);
-    m.frustumCulled = false; m.renderOrder = 1; scene.add(m);
+    const m = layerize(new THREE.Mesh(g, waterMat), LAYER.water);
+    m.frustumCulled = false; scene.add(m);
   }
-  if (DATA.parks.length) scene.add(buildPolygons(DATA.parks, 0.06, () => [100, 180, 108], undefined, undefined, true));
-  if (DATA.greens.length) scene.add(buildPolygons(DATA.greens, 0.05, (p) => (p.n ? [114, 180, 102] : [106, 176, 106]), undefined, undefined, true));
-  if (DATA.forests.length) scene.add(buildPolygons(DATA.forests, 0.055, () => [84, 152, 96], undefined, undefined, true));
+  if (DATA.parks.length) scene.add(layerize(buildPolygons(DATA.parks, 0.06, () => [100, 180, 108], undefined, undefined, true), LAYER.green));
+  if (DATA.greens.length) scene.add(layerize(buildPolygons(DATA.greens, 0.05, (p) => (p.n ? [114, 180, 102] : [106, 176, 106]), undefined, undefined, true), LAYER.green));
+  if (DATA.forests.length) scene.add(layerize(buildPolygons(DATA.forests, 0.055, () => [84, 152, 96], undefined, undefined, true), LAYER.green));
 }
 
 // =====================================================================
@@ -1837,7 +1938,8 @@ function mergeStaticGroup(root) {
     for (let p = o; p && p !== root.parent; p = p.parent) if (p.userData && p.userData.dynamic) return;
     const mat = o.material, key = mat.uuid;
     let bk = buckets.get(key);
-    if (!bk) { bk = { mat, pos: [], nor: [], uv: [], col: [], needUv: !!mat.map, needCol: !!mat.vertexColors }; buckets.set(key, bk); }
+    if (!bk) { bk = { mat, pos: [], nor: [], uv: [], col: [], needUv: !!mat.map, needCol: !!mat.vertexColors, cast: false }; buckets.set(key, bk); }
+    if (o.castShadow) bk.cast = true;   // V3.8.2 C：继承源 Mesh 的投影标记
     const gm = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     const rel = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
     gm.applyMatrix4(rel);
@@ -1862,8 +1964,8 @@ function mergeStaticGroup(root) {
     if (bk.needCol) geo.setAttribute('color', new THREE.Float32BufferAttribute(bk.col, 3));
     geo.computeBoundingSphere();
     const m = new THREE.Mesh(geo, bk.mat);
-    // 阴影白名单：仅大桶（≥150 三角）投射阴影，小构件/发光件不投影
-    m.castShadow = bk.pos.length / 9 >= 150; m.receiveShadow = true;
+    // V3.8.2 C：投影与否继承源 Mesh（此前按「≥150 三角」覆盖，会把显式 castShadow=false 的发光件/小构件改成投影）
+    m.castShadow = !!bk.cast; m.receiveShadow = true;
     m.userData.merged = true;
     root.add(m); merged++;
   }
@@ -3873,7 +3975,7 @@ function makeCarModel(type, color, noLights) {
   const tireMat = new THREE.MeshLambertMaterial({ color: 0x13161a });
   const hubMat = new THREE.MeshLambertMaterial({ color: 0x9aa2ab });
   const headMat = new THREE.MeshBasicMaterial({ color: 0xfff0c2 });
-  const tailMat = headMat;   // V3.8.1: 尾灯并入前灯材质桶
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0x8a1d16 });   // V3.8.2 C：尾灯独立材质（V3.8.1 曾与前灯共用，刹车时前灯被改成暗红）
   const len = type.len, w = type.w, h = type.h;
   const wy = 0.44;
   const wheelGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.32, 14); wheelGeo.rotateZ(Math.PI / 2);
@@ -6486,8 +6588,11 @@ function toggleLookMode() {
     toast('鼠标视角：自由模式 · 移动鼠标即转视角（无需锁定），按 R 切回', 'mint');
   }
 }
+// V3.8.2 C①：无头自动化（puppeteer/HeadlessChrome/URL 带 nolock=1）不请求指针锁，
+// 否则无头 Chrome 会用 Windows ClipCursor 把系统鼠标裁进无头窗口矩形并移到中心（用户实机确认）
+const NO_LOCK = navigator.webdriver === true || /HeadlessChrome/.test(navigator.userAgent) || new URLSearchParams(location.search).has('nolock');
 function requestLock() {
-  if (state.isTouch || state.freeLook) return;
+  if (state.isTouch || state.freeLook || NO_LOCK) return;
   try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
 }
 function startGame() {
@@ -6500,8 +6605,9 @@ function startGame() {
   applyTime();
   requestLock();
   syncLookClass();
-  // 看门狗：有些内嵌浏览器会静默忽略 requestPointerLock（不报错也不锁定）→ 800ms 后仍未锁定则自动进入自由鼠标视角
-  setTimeout(() => {
+  if (NO_LOCK) enableFreeLook(true);   // V3.8.2 C①：自动化环境直接走自由视角，不启看门狗、不锁鼠标
+  else setTimeout(() => {
+    // 看门狗：有些内嵌浏览器会静默忽略 requestPointerLock（不报错也不锁定）→ 900ms 后仍未锁定则自动进入自由鼠标视角
     if (state.mode === 'play' && !state.locked && !state.freeLook && !state.isTouch && !document.pointerLockElement) enableFreeLook(false);
   }, 900);
   refreshAreaName();
@@ -6557,6 +6663,7 @@ function closeMap() {
 // =====================================================================
 //  MAIN LOOP
 // =====================================================================
+const FROZEN = new URLSearchParams(location.search).has('freeze');   // V3.8.2 S1 调试：冻结全部动态内容（车流/行人/水面/云/时间），仅用于闪烁探针
 let lastFrame = 0;
 function loop(now) {
   requestAnimationFrame(loop);
@@ -6564,19 +6671,22 @@ function loop(now) {
   let dt = Math.min(0.05, rawDt);
   if (!(dt > 0)) dt = 0.016;
   lastFrame = now;
-  clock.elapsed += dt;
+  if (!FROZEN) clock.elapsed += dt;
   // V3.8.1 HUD fps 用未截断的真实 rAF 间隔（此前 dt 截断在 0.05 → 实测 <20 fps 恒显 20）
   if (rawDt > 0 && rawDt < 2) { state.frameAcc += rawDt; state.frameCnt++; if (state.frameAcc >= 0.5) { state.fps = state.frameCnt / state.frameAcc; state.frameAcc = 0; state.frameCnt = 0; } }
 
-  if (state.mode === 'play') updateGame(dt);
-  else { updateFx(dt); }
+  if (!FROZEN) { if (state.mode === 'play') updateGame(dt); else { updateFx(dt); } }
   updateCamera(dt);
+  if (state.debugJitter) {   // V3.8.2 S1 调试：相机微抖动（亚像素级），用于复现真实使用中的深度冲突闪烁
+    camera.position.x += state.debugJitter[0]; camera.position.y += state.debugJitter[1]; camera.position.z += state.debugJitter[2];
+    camera.updateMatrixWorld(true);
+  }
   if (state.debugTop && player) {
     const tp = groundH(player.pos.x, player.pos.z);
     camera.position.set(player.pos.x + 150, tp + 330, player.pos.z + 300);
     camera.lookAt(player.pos.x, tp, player.pos.z - 80);
   }
-  updateAmbient(dt);
+  if (!FROZEN) updateAmbient(dt);
   if (player) player.model.visible = !player.inCar && !player.onDino && !(state.view === 'fps' && !player.inCar && !player.onDino) && state.mode !== 'start';
   if (state.mode === 'play' || state.mode === 'pause' || state.mode === 'map') updateHUD(dt);
   renderer.info.reset();
@@ -6612,7 +6722,7 @@ async function boot() {
   renderer.info.autoReset = false;   // 累计整帧（含后处理 pass）draw calls，perf() 读取前每帧 reset
   scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xd08a6c, 240, 2500);
-  camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 26000);
+  camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 1.0, 12000);   // V3.8.2 S1：near 0.25→1.0 / far 26000→12000，深度精度提升约 8 倍（雾远 ≤3600 m，不影响可见范围）
   camera.position.set(0, 30, 60);
   clock = { elapsed: 0 };
   initPostFX(params);
@@ -6717,7 +6827,7 @@ async function boot() {
   qb.style.cssText = 'margin-top:8px';
   const pb = $('btnPausePost');
   if (pb && pb.parentNode) pb.parentNode.insertBefore(qb, pb.nextSibling);
-  qb.addEventListener('click', () => { const ord = ['low', 'mid', 'high']; applyQuality(ord[(ord.indexOf(QUALITY) + 1) % 3], true); toast('画质档：' + ({ low: '低', mid: '中', high: '高' }[QUALITY]), ''); });
+  qb.addEventListener('click', () => { const ord = ['low', 'mid', 'high']; applyQuality(ord[(ord.indexOf(QUALITY) + 1) % 3], true); toast('画质档：' + ({ low: '低', mid: '中', high: '高' }[QUALITY]) + '（分辨率/阴影/后处理已切换；模型细节档位重启后生效）', ''); });
   window.__zgCtl = {
     state, keys,
     setQuality: (q) => { if (/^(low|mid|high)$/.test(q)) applyQuality(q, true); return QUALITY; },
@@ -6732,6 +6842,17 @@ async function boot() {
       }
       return { fps: state.fps, calls: renderer.info.render.calls, shadow: !!(sunLight && sunLight.castShadow && renderer.shadowMap.enabled), directMeshes: directM, childGroups: scene.children.filter((o) => o.isGroup).length, inst, caster, carMeshes: cm, grpMeshes: grpM, tris: renderer.info.render.triangles, meshes: mc, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, pr: renderer.getPixelRatio(), post: postEnabled, quality: QUALITY, mergeRemoved: window.__zgMergeStat || 0 };
     },
+    jitter: (x, y, z) => { state.debugJitter = (x === undefined || x === null) ? null : [x, y, z]; return state.debugJitter; },
+    layers: (on) => {
+      for (const L of LAYERED) {
+        const mats = Array.isArray(L.mesh.material) ? L.mesh.material : [L.mesh.material];
+        const off = layerOffset(L.level);
+        for (const m of mats) { m.polygonOffset = !!on; m.polygonOffsetFactor = on ? off.factor : 0; m.polygonOffsetUnits = on ? off.units : 0; m.needsUpdate = true; }
+        L.mesh.renderOrder = on ? L.level : 0;
+      }
+      return LAYERED.length;
+    },
+    clip: (near, far) => { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); return [camera.near, camera.far]; },
     get player() { return player; },
     get yaw() { return camYaw; }, get pitch() { return camPitch; }, get dist() { return camDist; },
     get t() { return clock.elapsed; },

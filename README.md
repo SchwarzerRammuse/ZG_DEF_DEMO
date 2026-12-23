@@ -87,7 +87,7 @@ GTAZG_DEMO/
 ├─ zigong-game/
 │  ├─ src/                    game.js（单 IIFE，Three.js 场景/物理/玩法/地标）、index.html、style.css
 │  ├─ data/game-data.json     OSM 处理后的地理数据（约 3.3 MB，入库）；raw_* 原始抓取不入库
-│  ├─ tools/                  fetch-*（OSM / 地形）、build-data、infill-ziliujing、process-terrain、build、smoke 等
+│  ├─ tools/                  fetch-*（OSM / 地形）、build-data、infill-ziliujing、process-terrain、build、smoke、perf、shots（常驻截图）、check-flicker（闪烁探针 v2）等
 │  ├─ dist/                   静态站点构建产物（不入库，由 CI 生成）
 │  ├─ preview_*.png           各版本预览截图
 │  └─ skills/                 开发侧技能库（自有 4 个 + external/ 8 个开源 gamedev 技能，见 skills/SKILLS.md）

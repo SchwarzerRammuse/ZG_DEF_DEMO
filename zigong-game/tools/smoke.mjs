@@ -47,12 +47,12 @@ if (isLinuxCI) args.push('--enable-unsafe-swiftshader', '--use-angle=swiftshader
 const cases = [
   {
     name: '单文件离线版 · 启动',
-    url: pathToFileURL(path.join(repoRoot, '守护盐都.html')).href + '?x=1',
+    url: pathToFileURL(path.join(repoRoot, '守护盐都.html')).href + '?x=1&nolock=1',
     waitFor: () => window.__zgBooted === true,
   },
   {
     name: '静态站点版 · 启动 + 爆炸',
-    url: pathToFileURL(path.join(root, 'dist/index.html')).href + '?autostart=1&time=1&test=boom',
+    url: pathToFileURL(path.join(root, 'dist/index.html')).href + '?autostart=1&time=1&test=boom&nolock=1',
     waitFor: () => window.__zgBooted === true && window.__zgTestOk === 'boom',
   },
 ];

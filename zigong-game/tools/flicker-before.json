@@ -1,0 +1,84 @@
+{
+  "date": "2026-12-23T08:07:44.254Z",
+  "threshold": 16,
+  "frames": 10,
+  "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A6) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "perf": {
+    "calls": 411,
+    "tris": 2167035,
+    "meshes": 1853,
+    "quality": "mid"
+  },
+  "results": [
+    {
+      "name": "trench_redzone",
+      "q": "cam=-3700,45,2500,-3300,0,2500",
+      "frames": 10,
+      "allMean": 0.001,
+      "allMax": 0.001,
+      "groundMean": 0.001,
+      "groundMax": 0.001,
+      "ms": 26234
+    },
+    {
+      "name": "gongjing",
+      "q": "orbit=gongjing,70,32,90,8",
+      "frames": 10,
+      "allMean": 0.01,
+      "allMax": 0.016,
+      "groundMean": 0.016,
+      "groundMax": 0.024,
+      "ms": 24887
+    },
+    {
+      "name": "aiye",
+      "q": "orbit=aiye,60,35,70,8",
+      "frames": 10,
+      "allMean": 0.012,
+      "allMax": 0.017,
+      "groundMean": 0.019,
+      "groundMax": 0.027,
+      "ms": 28793
+    },
+    {
+      "name": "oldstreet",
+      "q": "cam=-3560,30,1080,-3500,3,1235",
+      "frames": 10,
+      "allMean": 0.935,
+      "allMax": 1.189,
+      "groundMean": 1.436,
+      "groundMax": 1.825,
+      "ms": 48597
+    },
+    {
+      "name": "caideng",
+      "q": "orbit=caideng,90,40,120,8",
+      "frames": 10,
+      "allMean": 1.196,
+      "allMax": 1.252,
+      "groundMean": 0.698,
+      "groundMax": 0.799,
+      "ms": 22279
+    },
+    {
+      "name": "wangyemiao",
+      "q": "orbit=wangyemiao,70,32,90,8",
+      "frames": 10,
+      "allMean": 4.655,
+      "allMax": 6.088,
+      "groundMean": 7.098,
+      "groundMax": 9.295,
+      "ms": 27817
+    },
+    {
+      "name": "far_city",
+      "q": "cam=-3000,220,1500,-1500,0,3000",
+      "frames": 10,
+      "allMean": 0.051,
+      "allMax": 0.06,
+      "groundMean": 0.079,
+      "groundMax": 0.092,
+      "ms": 54549
+    }
+  ]
+}
