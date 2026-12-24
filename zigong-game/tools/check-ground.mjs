@@ -10,7 +10,8 @@
 // B. 模型落地：地标组（landmarkGroups）底面与地形的高差；行道树 / 路灯实例底面与地形的高差。
 //
 // 用法：node tools/check-ground.mjs [--out tools/ground-result.json] [--gate]
-//   --gate  穿插面积（铺装层）> 0.5% 或 地标/树最大高差 > 1.5 m 时退出 1
+//   --gate  穿插面积（铺装层）> 0.5%、地标/树最大高差 > 1.5 m、非 hump 桥主跨被埋（spanMinCl < 0）、
+//           跨山脊疑似误标未登记 tools/bridge-whitelist.json 时退出 1
 import puppeteer from 'puppeteer-core';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -22,6 +23,12 @@ const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
 const OUT = path.resolve(root, arg('--out', 'tools/ground-result.json'));
 const GATE = argv.includes('--gate');
+// V4.0 P0-1③ 桥面净空白名单：仅『跨山脊疑似误标』(needLift>5 m) 可登记；按 (x,z) ±5 m 匹配
+const WL_PATH = path.resolve(root, 'tools/bridge-whitelist.json');
+let bridgeWL = [];
+try { bridgeWL = (JSON.parse(fs.readFileSync(WL_PATH, 'utf8')).allow) || []; }
+catch (e) { bridgeWL = []; console.log('WARN: 未读到 tools/bridge-whitelist.json：' + e.message); }
+const WL_TOL = 5;
 const LAYER_NAME = { 1: 'pave 铺装', 2: 'green 绿地/林地/公园', 3: 'walk 人行道', 4: 'road 道路', 5: 'rail 铁轨', 6: 'water 水域' };
 
 const browser = await puppeteer.launch({
@@ -196,11 +203,30 @@ if (res.water) {
   console.log(`河道 ribbon（固定水位，非贴地要素，仅参考）${res.water.river.areaM2} m²：被埋 ${res.water.river.buriedPct}%`);
   for (const [id, v] of Object.entries(res.water.perLandmark)) console.log(`  ${id.padEnd(13)} 湖面 ${String(v.areaM2).padStart(7)} m²  被埋 ${v.buriedPct}%`);
 }
+// P0-1③ 门禁判定（打印与 --gate 共用）：非 hump 主跨被埋 = FAIL；humpSuspect 须在白名单，未登记 = FAIL；whitelist 失效 = WARN
+let brGate = null;
 if (res.bridges) {
   const B = res.bridges;
-  console.log('== 桥面净空 / 被埋（P0-1；桥面中线逐 4 m 采样，净空 = 桥面 − 地形，负 = 被埋；V4.0 桥面相对地形，仅 WARN）==');
-  console.log(`可建桥 ${B.ways} 条（跳过过短 ${B.skippedShort} 条，采样 ${B.samples} 点，mode=${B.mode || 'absolute'}）：相对地形抬升 ${B.liftedWays} 条（最大 ${B.maxLiftM} m）；跨山脊疑似误标（needLift>5 m，未抬升）${B.humpSuspect} 条；主跨段被埋 ${B.spanBuried} 条 / 主跨净空 <0.5 m ${B.spanLow} 条（主跨最小净空 ${B.spanMinClearM} m @ ${B.spanMinClearName}；主跨最大被埋 ${B.spanMaxBuryM} m @ ${B.spanMaxBuryName}）；中跨点被埋 ${B.midBuried} 条 / 中跨净空 <0.5 m ${B.midLow} 条`);
-  for (const h of (B.humpSuspects || [])) console.log(`  跨山脊疑似  ${h.n}（${h.x},${h.z}）L=${h.L} m c=${h.c} w=${h.w}：两端地形 ${h.eA}/${h.eB} m，需抬升 ${h.needLift} m，主跨最小净空 ${h.spanMinCl} m`);
+  const humps = B.humpSuspects || [];
+  const used = new Set();
+  const unlisted = [];
+  for (const h of humps) {
+    let hit = -1;
+    for (let i = 0; i < bridgeWL.length; i++) {
+      if (used.has(i)) continue;
+      if (Math.abs(bridgeWL[i].x - h.x) <= WL_TOL && Math.abs(bridgeWL[i].z - h.z) <= WL_TOL) { hit = i; break; }
+    }
+    if (hit >= 0) used.add(hit); else unlisted.push(h);
+  }
+  const stale = bridgeWL.map((w, i) => ({ i, w })).filter(({ i }) => !used.has(i));
+  const hard = B.spanBuriedList || [];
+  const soft = B.spanLowList || [];
+  brGate = { humps, unlisted, stale, hard, soft, whitelisted: used.size, wlTotal: bridgeWL.length };
+  console.log('== 桥面净空 / 被埋（P0-1③：桥面相对地形；净空 = 桥面 − 地形，负 = 被埋；主跨段 = s∈[ramp, L−ramp]）==');
+  console.log(`可建桥 ${B.ways} 条（跳过过短 ${B.skippedShort} 条，采样 ${B.samples} 点，mode=${B.mode || 'absolute'}）：相对地形抬升 ${B.liftedWays} 条（最大 ${B.maxLiftM} m）；跨山脊疑似误标（needLift>5 m，未抬升）${B.humpSuspect} 条（白名单登记 ${used.size}/${bridgeWL.length}）；主跨段被埋 ${B.spanBuried} 条（其中非 hump ${brGate.hard.length} 条 = 硬门禁）/ 主跨净空 <0.5 m ${B.spanLow} 条（其中非 hump ${brGate.soft.length} 条 = WARN）；主跨最小净空 ${B.spanMinClearM} m @ ${B.spanMinClearName}；主跨最大被埋 ${B.spanMaxBuryM} m @ ${B.spanMaxBuryName}；中跨点被埋 ${B.midBuried} 条 / 中跨净空 <0.5 m ${B.midLow} 条`);
+  for (const b of hard) console.log(`  硬门禁·主跨被埋  ${b.n}（${b.x},${b.z}）L=${b.L} m c=${b.c} w=${b.w}：主跨最小净空 ${b.spanMinCl} m，needLift ${b.needLift} m，抬升 ${b.lift} m`);
+  for (const b of soft) console.log(`  WARN·主跨净空<0.5  ${b.n}（${b.x},${b.z}）L=${b.L} m c=${b.c} w=${b.w}：主跨最小净空 ${b.spanMinCl} m`);
+  for (const h of humps) console.log(`  跨山脊疑似  ${h.n}（${h.x},${h.z}）L=${h.L} m c=${h.c} w=${h.w}：两端地形 ${h.eA}/${h.eB} m，需抬升 ${h.needLift} m，主跨最小净空 ${h.spanMinCl} m`);
   for (const b of (B.midBuriedList || []).slice(0, 10)) console.log(`  中跨被埋  ${b.n}（${b.x},${b.z}）L=${b.L} m c=${b.c} w=${b.w}：中跨桥面 ${b.midDy} m / 中跨地形 ${b.midTy} m → 净空 ${b.midCl} m（主跨最小净空 ${b.spanMinCl} m），全线最大被埋 ${b.maxBury} m`);
   if ((B.midBuriedList || []).length > 10) console.log(`  …… 另 ${B.midBuriedList.length - 10} 条见 tools/ground-result.json`);
 }
@@ -227,8 +253,15 @@ if (GATE) {
     if (pl.top - pl.bottom > 20) fail.push(`地标 ${r.id} 台基高 ${(pl.top - pl.bottom).toFixed(1)} m > 20 m（需人工复核）`);
   }
   if (warn.length) console.log('GATE WARN: ' + warn.join('；'));
-  if (res.bridges && (res.bridges.midBuried > 0 || res.bridges.spanBuried > 0 || res.bridges.spanLow > 0)) {
-    console.log(`GATE WARN: 桥面净空（P0-1，桥面已改相对地形；仅告警不计入 FAIL，待第 ③ 步转硬门禁 + hump 白名单）：主跨段被埋 ${res.bridges.spanBuried} 条 / 主跨净空 <0.5 m ${res.bridges.spanLow} 条（其中跨山脊疑似误标 ${res.bridges.humpSuspect} 条，未抬升）；主跨最小净空 ${res.bridges.spanMinClearM} m（${res.bridges.spanMinClearName}）`);
+  if (brGate) {
+    // P0-1③ 硬门禁：非 hump 桥主跨被埋 = FAIL；humpSuspect 未登记白名单 = FAIL；其余为 WARN
+    if (brGate.hard.length) fail.push(`桥面被埋（非 hump，主跨最小净空 <0）${brGate.hard.length} 条：` + brGate.hard.map((b) => `${b.n}（${b.x},${b.z}）${b.spanMinCl} m`).join('、'));
+    if (brGate.unlisted.length) fail.push(`跨山脊疑似误标未登记白名单 ${brGate.unlisted.length} 条：` + brGate.unlisted.map((h) => `${h.n}（${h.x},${h.z}）needLift ${h.needLift} m`).join('、') + '（请在 tools/bridge-whitelist.json 登记并注明销账路径，或改桥）');
+    const bw = [];
+    if (brGate.soft.length) bw.push(`非 hump 桥主跨净空 <0.5 m ${brGate.soft.length} 条（最小 ${res.bridges.spanMinClearNonHumpM} m @ ${res.bridges.spanMinClearNonHumpName}）`);
+    if (res.bridges.midBuried > 0) bw.push(`中跨点被埋 ${res.bridges.midBuried} 条（含 hump）`);
+    if (brGate.stale.length) bw.push(`白名单失效 ${brGate.stale.length} 条（已不再是跨山脊疑似，请销账）：` + brGate.stale.map(({ w }) => `（${w.x},${w.z}）`).join(''));
+    if (bw.length) console.log('GATE WARN: 桥面净空（P0-1③，硬门禁已生效：非 hump 主跨被埋=FAIL、hump 须在白名单）——' + bw.join('；'));
   }
   if (res.models.props.worstGapM > 1.5) fail.push(`实例最大高差 ${res.models.props.worstGapM} m > 1.5 m`);
   if (res.water && res.water.total.buriedPct > 1) fail.push(`水域多边形被埋 ${res.water.total.buriedPct}% > 1%`);

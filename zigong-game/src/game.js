@@ -1447,10 +1447,12 @@ function buildBridges() {
     con.idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
   };
   let nBridge = 0;
-  // V4.0 P0-1 指标（只量化、不改行为）：deckY 目前是绝对高程（0.12..H），与地形无关联——
-  // 记录每条桥「桥面 − 地形」的净空（负 = 地形高于桥面 = 被埋），供 check-ground 打印 / WARN。
+  // V4.0 P0-1 指标（只量化；P0-1② 起桥面相对地形）：记录每条桥「桥面 − 地形」的净空（负 = 地形高于桥面 = 被埋），
+  // 供 check-ground 打印 / WARN，P0-1③ 起供其做硬门禁（非 hump 桥主跨被埋 = FAIL）。
   const brStat = { ways: 0, samples: 0, skippedShort: 0, midBuried: 0, midLow: 0, spanBuried: 0, spanLow: 0, buriedWays: 0, zeroWays: 0,
     liftedWays: 0, maxLiftM: 0, humpSuspect: 0, humpSuspects: [],
+    spanBuriedNonHump: 0, spanLowNonHump: 0, spanBuriedList: [], spanLowList: [],
+    spanMinClearNonHumpM: 1e9, spanMinClearNonHumpName: '',
     spanMinClearM: 1e9, spanMinClearName: '', spanMaxBuryM: 0, spanMaxBuryName: '',
     minClearM: 1e9, minClearName: '', maxBuryM: 0, maxBuryName: '', midBuriedList: [], mode: 'relative' };
   for (const r of DATA.roads) {
@@ -1531,6 +1533,16 @@ function buildBridges() {
       if (midCl < 0.5) brStat.midLow++;
       if (spanMinCl < 0) brStat.spanBuried++;
       if (spanMinCl < 0.5) brStat.spanLow++;
+      // P0-1③ 硬门禁口径：非 hump 桥的主跨净空（hump 桥走白名单 WARN；<0 即被埋）
+      if (!humpSuspect && spanMinCl < 0) {
+        brStat.spanBuriedNonHump++;
+        brStat.spanBuriedList.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), spanMinCl: +spanMinCl.toFixed(2), needLift: +needLift.toFixed(2), lift: +lift.toFixed(2) });
+      }
+      if (!humpSuspect && spanMinCl < 0.5) {
+        brStat.spanLowNonHump++;
+        brStat.spanLowList.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), spanMinCl: +spanMinCl.toFixed(2) });
+      }
+      if (!humpSuspect && spanMinCl < brStat.spanMinClearNonHumpM) { brStat.spanMinClearNonHumpM = spanMinCl; brStat.spanMinClearNonHumpName = nm; }
       if (buriedPts > 0) brStat.buriedWays++;
       if (zeroPts > 0) brStat.zeroWays++;
       if (spanMinCl < brStat.spanMinClearM) { brStat.spanMinClearM = spanMinCl; brStat.spanMinClearName = nm; }
@@ -1623,6 +1635,7 @@ function buildBridges() {
   brStat.minClearM = +brStat.minClearM.toFixed(2); brStat.maxBuryM = +brStat.maxBuryM.toFixed(2);
   brStat.spanMinClearM = +brStat.spanMinClearM.toFixed(2); brStat.spanMaxBuryM = +brStat.spanMaxBuryM.toFixed(2);
   brStat.maxLiftM = +brStat.maxLiftM.toFixed(2);
+  if (brStat.spanMinClearNonHumpM > 1e8) brStat.spanMinClearNonHumpM = null; else brStat.spanMinClearNonHumpM = +brStat.spanMinClearNonHumpM.toFixed(2);
   brStat.humpSuspects.sort((a, b) => b.needLift - a.needLift);
   brStat.midBuriedList.sort((a, b) => a.midCl - b.midCl);
   window.__zgBridges = { ways: nBridge, segs: BR_SEGS.length, stat: brStat };
