@@ -24,7 +24,7 @@
 ### 双 session 交替工作（2026-12-24 21:22 用户告知）
 - 有另一个 workbuddy 同为评审角色，两个 session 会交替；共享 `.workbuddy/memory/` 与 git 是唯一交接面。
 - **每次接入先做四件事**：`git status -sb` + `git log --oneline -10`（确认 main、干净、与 origin 同点）→ 读当日日志最后一条与 `进度主文件.md` 末尾 → 读 `下一步开发计划.md` 最新「进度更新」→ `git log` 看是否有未评审的新提交。
-- **动手前先确认没有另一 session 正在写同一份产物**（评审轮次号连续递增：下一个是 R10；写 `reviews/评审意见_..._R10.md` 前先 `git pull --rebase` 看是否已被占用）。
+- **动手前先确认没有另一 session 正在写同一份产物**（评审轮次号连续递增：下一个是 R12；写 `reviews/评审意见_..._R12.md` 前先 `git pull --rebase` 看是否已被占用）。
 - 每次收尾必须写日志（含产物、提交 hash、待办），另一 session 只能靠这些文件接续。
 
 ## 取证注意事项（踩过的坑）
@@ -35,11 +35,14 @@
 - **perf 基线必须写明来源**：冻结基线是 `zigong-game/baseline/v382/perf-result.json`。`bc5d7ac` 那类临时测量不能当基线；冻结基线自身带 `FAIL bootMs 10391>10000`（后被降级 WARN），"基线"一词在两口径间漂移
 - **判"噪声还是真退化"先看有几个机位 p50 变**：p50 落在 144 Hz vsync 量子（6.944 ms）整数倍上。全局负载会打多个机位，只打一个就是真退化
 - **"门禁 GATE OK" ≠ 问题解决**：白名单把 FAIL 变 OK 是挂账。核验地标门禁必须先数"实际计入口径的对象数"（`check-ground.mjs:154` 的 `if (!pl && !manual && worst > lmWorst)` 会让有台基/manual 的地标静默退出 1.5 m 口径）
+- **"AST 作用域扫描无问题" ≠ 注入正确（R11 教训）**：`check-scope` 把函数形参视为已绑定，查不出「工厂按值捕获顶层 `let` 的 undefined」（`game.js:300` 的 `camera/clock` 在 `createActions({…})` 后才于 `boot()` 赋值）。抽模块复核必须**逐个工厂核对裸传的顶层晚绑定变量必须用 getter 注入**，并实跑「受击、拆楼、击杀、重建」等主循环入口的无头探针，别只靠静态扫描 + 启动/爆炸 smoke。
+- **拆楼/受击类探针可直接驱动**：密集建筑点可从 `data/game-data.json.buildings` 算质心密度（如 `-3896,1919.5`）；`?autostart=1&nolock=1&at=x,z` 传送 + `state.freeLook=true; state.weapon=1` + 左键扫射即可拆楼；`page.keyboard.press('j')` 起波后等 ~20–35 s 怪物近战即涉受击。脚本 `.workbuddy/tmp/{hurt_probe,destroy_probe,kill_probe}.mjs`。
 
-## 长期遗留（截至 2026-12-24 21:40）
+## 长期遗留（截至 2026-12-24 23:20）
 
-- **R10（A1）暂不收口，进 A1 返工**：3 P0 作用域泄漏（`fx/effects.js:447` scene / `gameplay/update.js:117` rebuildNearby / `input/controls.js:153` player）+ `game.js:1165` layerOffset；`build-guard` 只扫 `src/game.js`；`city/landmarks.js` 1,572 行 >800；无 `core/constants.js`；perf 未在 A1 后复测；残留 `_a1-actions-extract.mjs` `_a1-update-extract.mjs`
-- **git tag 全部消失**：本地与远端 `git tag -l` 为空（`v3.8.2-legacy` 曾指 `7a5b080` 也一并没有，`86b6cb9` 提交仍在）→ 已请豆包说明是清理还是误删；若误删建议 `git tag v3.8.2-legacy 86b6cb9`
+- **R10 返工（8bd8c93）已全项落地并复核通过**（R11 成立）；**R11 新发现 2 条 P0，A1 暂不收口，进二次返工**：`src/gameplay/actions.js:129` `destroyBuilding` 读 `camera.position`、`:167` `hurtPlayer` 读 `clock.elapsed`——两变量由 `game.js:633` 按值传入且当时为 `undefined`（`:1038/:1040` 才赋值，引入自 A1 step23 `a19be46`；R10 漏检）。修：`getCamera: () => camera` / `getClock: () => clock`；并补受击/拆楼 smoke + 禁止工厂裸传晚绑定 `let` 的静态检查。R12 复核通过后转 B3→B1
+- **git tag 已恢复**：`v3.8.2-legacy` 本地+远端指 `86b6cb9`（R10 P2 销账）；R10 其它 P2（残留 `_a1-*` 脚本、计划总览/目录表）也已销账
+- R10 P1-4 文档小缺口：进度 78 未写 perf 基线来源（应写 `tools/perf-baseline.json`，源自 `baseline/v382`），且写成了 `--no-gate`（实测门禁模式 PASS）
 - `bridge-whitelist.json` 3 条 hump 桥挂账、caideng manual 25.39 m、tag 指错 等 R6–R9 挂账：A3 已销账（hump 0 / manual 仅 gongjing 1.49 + aiye 2.01 / 白名单 v5 空 / caideng 2.13）
 - `nat-eng-gate --gate` 仍为已知 FAIL（建筑 15 栋 max 5.53 m、路廊 8,778 采样 / 778 段 / 1,165 / 2,989，最大 167.5%）= A3 已归因移交 C5，**不是回归**
 - `进度主文件.md` 只记评审 session 条目（开发进度写在 `下一步开发计划.md` 与 `重构整改计划`），A1 进度 51–77 没进主文件属正常，不是缺口
