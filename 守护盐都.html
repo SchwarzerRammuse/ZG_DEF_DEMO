@@ -8760,7 +8760,7 @@ vec3 winGlow = vec3(0.0);
 
   // src/audio/sfx.js
   function createAudio({ state }) {
-    let actx = null, masterGain2 = null, noiseBuf = null;
+    let actx = null, masterGain = null, noiseBuf = null;
     function initAudio() {
       if (actx) return;
       try {
@@ -8768,9 +8768,9 @@ vec3 winGlow = vec3(0.0);
         actx = new AC();
         if (actx.state === "suspended" && actx.resume) actx.resume().catch(() => {
         });
-        masterGain2 = actx.createGain();
-        masterGain2.gain.value = state.muted ? 0 : 0.2;
-        masterGain2.connect(actx.destination);
+        masterGain = actx.createGain();
+        masterGain.gain.value = state.muted ? 0 : 0.2;
+        masterGain.connect(actx.destination);
         const len = actx.sampleRate * 1.2;
         noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
         const d = noiseBuf.getChannelData(0);
@@ -8789,7 +8789,7 @@ vec3 winGlow = vec3(0.0);
       g.gain.setValueAtTime(vol, t);
       g.gain.exponentialRampToValueAtTime(1e-3, t + dur);
       o.connect(g);
-      g.connect(masterGain2);
+      g.connect(masterGain);
       o.start(t);
       o.stop(t + dur + 0.02);
     }
@@ -8807,7 +8807,7 @@ vec3 winGlow = vec3(0.0);
       g.gain.exponentialRampToValueAtTime(1e-3, t + dur);
       src.connect(f);
       f.connect(g);
-      g.connect(masterGain2);
+      g.connect(masterGain);
       src.start(t);
       src.stop(t + dur + 0.02);
     }
@@ -8866,7 +8866,10 @@ vec3 winGlow = vec3(0.0);
           break;
       }
     }
-    return { initAudio, tone, noise, sfx };
+    function setMasterMuted(muted) {
+      if (masterGain) masterGain.gain.value = muted ? 0 : 0.2;
+    }
+    return { initAudio, tone, noise, sfx, setMasterMuted };
   }
 
   // src/ui/hud.js
@@ -10049,6 +10052,262 @@ vec3 winGlow = vec3(0.0);
     return { getMoveInput, updatePlayer, animateDino, firePulse, fireRocket, getAimDir, getShotDir, getShotOrigin, updateCar, updateDinos, isInWater, updatePickups, updateAmbient, updateGame };
   }
 
+  // src/input/controls.js
+  function createInput({ $, clamp, sfx, setAudioMuted, state, keys, touch, canvas, helpScreen, getPlayer, getCamYaw, setCamYaw, getCamPitch, setCamPitch, closeMap, openMap, pauseGame, resumeGame, resetMapView, zoomMapAt, cycleTime, interact, setWeapon, shockwave, toggleWave, toggleView, toggleLookMode, enableFreeLook, requestLock, syncLookClass, toast }) {
+    function initInput() {
+      window.addEventListener("keydown", (e) => {
+        if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+        const k = e.key.toLowerCase();
+        if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) e.preventDefault();
+        if (state.mode !== "play") {
+          if (k === "escape") {
+            if (!$("mapScreen").hidden) closeMap();
+            else if (!helpScreen.hidden) helpScreen.hidden = true;
+            else if (state.mode === "pause") resumeGame();
+          }
+          if (k === "m" && state.mode === "map") closeMap();
+          if (state.mode === "map") {
+            if (k === "+" || k === "=") zoomMapAt(1.5);
+            else if (k === "-" || k === "_") zoomMapAt(1 / 1.5);
+            else if (k === "0") resetMapView();
+          }
+          return;
+        }
+        if (e.repeat) {
+          keys[k] = true;
+          return;
+        }
+        keys[k] = true;
+        if (k === " " && !getPlayer().inCar && !getPlayer().onDino) getPlayer().jumpBuf = 0.18;
+        switch (k) {
+          case "1":
+            setWeapon(0);
+            break;
+          case "2":
+            setWeapon(1);
+            break;
+          case "q":
+            if (state.cooldownQ <= 0) shockwave();
+            break;
+          case "v":
+            toggleView();
+            break;
+          case "t":
+            cycleTime();
+            break;
+          case "m":
+            openMap();
+            break;
+          case "j":
+            toggleWave();
+            break;
+          case "f":
+            interact();
+            break;
+          case "h":
+            if (getPlayer().inCar) sfx("honk");
+            break;
+          case "r":
+            toggleLookMode();
+            break;
+          case "l":
+            if (state.freeLook) toggleLookMode();
+            else if (document.pointerLockElement) {
+              state.ignoreUnlock = true;
+              document.exitPointerLock();
+              toast("\u9F20\u6807\u5DF2\u91CA\u653E \xB7 \u70B9\u51FB\u753B\u9762\u7EE7\u7EED", "");
+            }
+            break;
+          case "escape":
+            if (document.pointerLockElement) {
+              document.exitPointerLock();
+            } else pauseGame();
+            break;
+        }
+      });
+      window.addEventListener("keyup", (e) => {
+        keys[e.key.toLowerCase()] = false;
+      });
+      let lastMX = null, lastMY = null;
+      document.addEventListener("mousemove", (e) => {
+        const dxc = lastMX === null ? 0 : e.clientX - lastMX, dyc = lastMY === null ? 0 : e.clientY - lastMY;
+        lastMX = e.clientX;
+        lastMY = e.clientY;
+        if (state.mode !== "play") return;
+        let mx = 0, my = 0;
+        if (state.locked && document.pointerLockElement === canvas) {
+          mx = e.movementX || 0;
+          my = e.movementY || 0;
+        } else if (state.freeLook || keys.lookDrag) {
+          if (Math.abs(dxc) > 220 || Math.abs(dyc) > 220) return;
+          mx = dxc;
+          my = dyc;
+        } else return;
+        if (!mx && !my) return;
+        setCamYaw(getCamYaw() - mx * 22e-4);
+        setCamPitch(getCamPitch() + my * 22e-4);
+        setCamPitch(clamp(getCamPitch(), state.view === "fps" ? -0.9 : 0.06, state.view === "fps" ? 1 : 1.25));
+      });
+      document.addEventListener("mousedown", (e) => {
+        if (state.mode !== "play") return;
+        if (e.target.closest && e.target.closest("button")) return;
+        if (e.button === 2) {
+          keys.lookDrag = true;
+          return;
+        }
+        if (e.button !== 0) return;
+        if (!state.locked && !state.freeLook && !state.isTouch) {
+          requestLock();
+          return;
+        }
+        keys.fire = true;
+      });
+      document.addEventListener("mouseup", (e) => {
+        if (e.button === 0) keys.fire = false;
+        if (e.button === 2) keys.lookDrag = false;
+      });
+      document.addEventListener("mouseleave", () => {
+        keys.lookDrag = false;
+      });
+      window.addEventListener("contextmenu", (e) => {
+        if (state.mode === "play") e.preventDefault();
+      });
+      document.addEventListener("pointerlockchange", () => {
+        const wasLocked = state.locked;
+        state.locked = document.pointerLockElement === canvas;
+        lastMX = null;
+        lastMY = null;
+        if (state.locked) {
+          state.lockFails = 0;
+          if (state.freeLook) {
+            state.freeLook = false;
+          }
+          syncLookClass();
+          return;
+        }
+        if (!wasLocked && state.freeLook) return;
+        keys.fire = false;
+        if (state.ignoreUnlock) {
+          state.ignoreUnlock = false;
+          return;
+        }
+        if (state.mode === "play" && !state.isTouch) pauseGame();
+      });
+      document.addEventListener("pointerlockerror", () => {
+        if (state.mode !== "play" || state.isTouch || state.freeLook) return;
+        state.lockFails++;
+        if (state.lockFails >= 2) enableFreeLook(false);
+        else toast("\u9F20\u6807\u9501\u5B9A\u672A\u6210\u529F \xB7 \u70B9\u51FB\u753B\u9762\u91CD\u8BD5\uFF0C\u6216\u6309 R \u5207\u6362\u81EA\u7531\u9F20\u6807\u89C6\u89D2", "");
+      });
+      window.addEventListener("blur", () => {
+        for (const k in keys) keys[k] = false;
+      });
+      $("btnMap").addEventListener("click", (e) => {
+        e.stopPropagation();
+        openMap();
+      });
+      $("btnView").addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleView();
+      });
+      $("btnTime").addEventListener("click", (e) => {
+        e.stopPropagation();
+        cycleTime();
+      });
+      $("btnMute").addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.muted = !state.muted;
+        $("btnMute").textContent = state.muted ? "\u2715" : "\u266A";
+        setAudioMuted(state.muted);
+      });
+      $("btnMenu").addEventListener("click", (e) => {
+        e.stopPropagation();
+        pauseGame();
+      });
+      state.isTouch = matchMedia("(pointer:coarse)").matches || new URLSearchParams(location.search).has("touch");
+      if (state.isTouch) setupTouch();
+      else if (typeof canvas.requestPointerLock !== "function") enableFreeLook(true);
+    }
+    function setupTouch() {
+      const joy = $("joyBase"), knob = $("joyKnob");
+      let joyId = null, joyCX = 0, joyCY = 0, lookId = null, lookX = 0, lookY = 0;
+      const startJoy = (e) => {
+        for (const t of e.changedTouches) {
+          if (joyId === null && t.clientX < window.innerWidth * 0.45) {
+            joyId = t.identifier;
+            const r = joy.getBoundingClientRect();
+            joyCX = r.left + r.width / 2;
+            joyCY = r.top + r.height / 2;
+          } else if (lookId === null) {
+            lookId = t.identifier;
+            lookX = t.clientX;
+            lookY = t.clientY;
+          }
+        }
+      };
+      const moveJoy = (e) => {
+        for (const t of e.changedTouches) {
+          if (t.identifier === joyId) {
+            const dx = t.clientX - joyCX, dy = t.clientY - joyCY, m = Math.min(1, Math.hypot(dx, dy) / 48);
+            const a = Math.atan2(dy, dx);
+            touch.moveX = Math.cos(a) * m;
+            touch.moveY = -Math.sin(a) * m;
+            knob.style.transform = `translate(${Math.cos(a) * m * 36}px,${Math.sin(a) * m * 36}px)`;
+          } else if (t.identifier === lookId) {
+            setCamYaw(getCamYaw() - (t.clientX - lookX) * 6e-3);
+            setCamPitch(getCamPitch() + (t.clientY - lookY) * 5e-3);
+            setCamPitch(clamp(getCamPitch(), 0.08, 1.1));
+            lookX = t.clientX;
+            lookY = t.clientY;
+          }
+        }
+      };
+      const endTouch = (e) => {
+        for (const t of e.changedTouches) {
+          if (t.identifier === joyId) {
+            joyId = null;
+            touch.moveX = 0;
+            touch.moveY = 0;
+            knob.style.transform = "";
+          }
+          if (t.identifier === lookId) lookId = null;
+        }
+      };
+      document.addEventListener("touchstart", startJoy, { passive: true });
+      document.addEventListener("touchmove", moveJoy, { passive: true });
+      document.addEventListener("touchend", endTouch, { passive: true });
+      document.addEventListener("touchcancel", endTouch, { passive: true });
+      const bind = (id, on, off) => {
+        const el = $(id);
+        el.addEventListener("touchstart", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          on();
+        }, { passive: false });
+        el.addEventListener("touchend", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (off) off();
+        }, { passive: false });
+      };
+      bind("tFire", () => {
+        keys.fire = true;
+      }, () => {
+        keys.fire = false;
+      });
+      bind("tJump", () => {
+        keys[" "] = true;
+        if (player && !getPlayer().inCar && !getPlayer().onDino) getPlayer().jumpBuf = 0.18;
+        setTimeout(() => {
+          keys[" "] = false;
+        }, 120);
+      });
+      bind("tAct", () => interact());
+      bind("tWeapon", () => setWeapon(state.weapon === 0 ? 1 : 0));
+    }
+    return { initInput, setupTouch };
+  }
+
   // src/game.js
   (() => {
     "use strict";
@@ -10314,7 +10573,7 @@ vec3 winGlow = vec3(0.0);
       lockFails: 0
       // 指针锁定失败时的自由鼠标视角回退
     };
-    const { initAudio, tone, noise, sfx } = createAudio({ state });
+    const { initAudio, tone, noise, sfx, setMasterMuted: setAudioMuted } = createAudio({ state });
     const keys = {};
     const touch = { moveX: 0, moveY: 0, fire: false, lookX: 0, lookY: 0 };
     let renderer, scene2, camera, clock;
@@ -10396,7 +10655,7 @@ vec3 winGlow = vec3(0.0);
     let facadeMat, roofMat, glowMats = [];
     let facadeNight = 0;
     const LAMPS = [];
-    let player, camYaw = 0, camPitch = 0.34, camDist = 8.5, camShake = 0;
+    let player2, camYaw = 0, camPitch = 0.34, camDist = 8.5, camShake = 0;
     const tmpV = null;
     const effH = (b) => b.alive ? b.h * (1 - 0.24 * b.stage) : 0;
     const { buildClusterGeometry, buildClusterMesh, markClusterDirty, flushDirtyClusters } = createClusterGeometry({
@@ -10459,7 +10718,7 @@ vec3 winGlow = vec3(0.0);
       getQuality: () => QUALITY,
       getScene: () => scene2,
       getState: () => state,
-      getPlayer: () => player,
+      getPlayer: () => player2,
       TIME_MODES,
       makeCanvas,
       makeGlowTexture,
@@ -10526,7 +10785,7 @@ vec3 winGlow = vec3(0.0);
     function createPlayer() {
       const model = makePlayerModel();
       scene2.add(model);
-      player = {
+      player2 = {
         pos: new THREE.Vector3(0, 0, 0),
         vy: 0,
         grounded: true,
@@ -10574,21 +10833,21 @@ vec3 winGlow = vec3(0.0);
       return [best[0], best[1], 0];
     }
     function teleportTo(x, z, silent) {
-      if (player.inCar) exitCar();
-      if (player.onDino) dismountDino();
+      if (player2.inCar) exitCar();
+      if (player2.onDino) dismountDino();
       const s = findSpawnNear(x, z);
-      player.pos.set(s[0], groundH(s[0], s[1]), s[1]);
-      player.vy = 0;
-      player.grounded = true;
+      player2.pos.set(s[0], groundH(s[0], s[1]), s[1]);
+      player2.vy = 0;
+      player2.grounded = true;
       const tdx = x - s[0], tdz = z - s[1], tl = Math.hypot(tdx, tdz);
       if (tl > 4) {
-        player.heading = Math.atan2(tdx, tdz);
+        player2.heading = Math.atan2(tdx, tdz);
         camYaw = Math.atan2(-tdx, -tdz);
       } else {
-        player.heading = s[2] || 0;
-        camYaw = player.heading + Math.PI;
+        player2.heading = s[2] || 0;
+        camYaw = player2.heading + Math.PI;
       }
-      player.hp = player.hpMax;
+      player2.hp = player2.hpMax;
       camPitch = 0.34;
       camShake = 0;
       camPos = null;
@@ -10603,7 +10862,7 @@ vec3 winGlow = vec3(0.0);
       cars,
       traffic,
       getPeds: () => peds,
-      getPlayer: () => player,
+      getPlayer: () => player2,
       getScene: () => scene2,
       state,
       getCamShake: () => camShake,
@@ -10720,7 +10979,7 @@ vec3 winGlow = vec3(0.0);
       let best = null, bd = maxDist * maxDist;
       for (const c of cars) {
         if (c.occupied) continue;
-        const d = (c.x - player.pos.x) ** 2 + (c.z - player.pos.z) ** 2;
+        const d = (c.x - player2.pos.x) ** 2 + (c.z - player2.pos.z) ** 2;
         if (d < bd) {
           bd = d;
           best = c;
@@ -10729,7 +10988,7 @@ vec3 winGlow = vec3(0.0);
       return best;
     }
     function enterCar(car) {
-      if (player.onDino) dismountDino();
+      if (player2.onDino) dismountDino();
       car.occupied = true;
       car.speed = 0;
       car.vx = 0;
@@ -10740,11 +10999,11 @@ vec3 winGlow = vec3(0.0);
       car.smokeT = 0;
       car.prevVF = 0;
       if (!car.model.userData.lights) attachHeadlights(car.model, car.type);
-      player.inCar = car;
-      player.model.visible = false;
-      player.vy = 0;
-      player.grounded = true;
-      player.jumpBuf = 0;
+      player2.inCar = car;
+      player2.model.visible = false;
+      player2.vy = 0;
+      player2.grounded = true;
+      player2.jumpBuf = 0;
       keys[" "] = false;
       camDist = 13;
       camPos = null;
@@ -10754,7 +11013,7 @@ vec3 winGlow = vec3(0.0);
       updateHint();
     }
     function exitCar() {
-      const car = player.inCar;
+      const car = player2.inCar;
       if (!car) return;
       car.occupied = false;
       car.speed = 0;
@@ -10775,12 +11034,12 @@ vec3 winGlow = vec3(0.0);
         px = car.x;
         pz = car.z + 2.4;
       }
-      player.pos.set(px, groundH(px, pz), pz);
-      player.inCar = null;
-      player.model.visible = true;
-      player.vy = 0;
-      player.grounded = true;
-      player.jumpBuf = 0;
+      player2.pos.set(px, groundH(px, pz), pz);
+      player2.inCar = null;
+      player2.model.visible = true;
+      player2.vy = 0;
+      player2.grounded = true;
+      player2.jumpBuf = 0;
       keys[" "] = false;
       camDist = 8.5;
       camPos = null;
@@ -10799,7 +11058,7 @@ vec3 winGlow = vec3(0.0);
       buildingAt,
       getScene: () => scene2,
       getCamera: () => camera,
-      getPlayer: () => player,
+      getPlayer: () => player2,
       getCamShake: () => camShake,
       setCamShake: (v) => {
         camShake = v;
@@ -10823,258 +11082,12 @@ vec3 winGlow = vec3(0.0);
       addScore: (...a) => addScore(...a),
       sfx
     });
-    function initInput() {
-      window.addEventListener("keydown", (e) => {
-        if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-        const k = e.key.toLowerCase();
-        if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) e.preventDefault();
-        if (state.mode !== "play") {
-          if (k === "escape") {
-            if (!$("mapScreen").hidden) closeMap();
-            else if (!helpScreen.hidden) helpScreen.hidden = true;
-            else if (state.mode === "pause") resumeGame();
-          }
-          if (k === "m" && state.mode === "map") closeMap();
-          if (state.mode === "map") {
-            if (k === "+" || k === "=") zoomMapAt(1.5);
-            else if (k === "-" || k === "_") zoomMapAt(1 / 1.5);
-            else if (k === "0") resetMapView();
-          }
-          return;
-        }
-        if (e.repeat) {
-          keys[k] = true;
-          return;
-        }
-        keys[k] = true;
-        if (k === " " && !player.inCar && !player.onDino) player.jumpBuf = 0.18;
-        switch (k) {
-          case "1":
-            setWeapon(0);
-            break;
-          case "2":
-            setWeapon(1);
-            break;
-          case "q":
-            if (state.cooldownQ <= 0) shockwave();
-            break;
-          case "v":
-            toggleView();
-            break;
-          case "t":
-            cycleTime();
-            break;
-          case "m":
-            openMap();
-            break;
-          case "j":
-            toggleWave();
-            break;
-          case "f":
-            interact();
-            break;
-          case "h":
-            if (player.inCar) sfx("honk");
-            break;
-          case "r":
-            toggleLookMode();
-            break;
-          case "l":
-            if (state.freeLook) toggleLookMode();
-            else if (document.pointerLockElement) {
-              state.ignoreUnlock = true;
-              document.exitPointerLock();
-              toast("\u9F20\u6807\u5DF2\u91CA\u653E \xB7 \u70B9\u51FB\u753B\u9762\u7EE7\u7EED", "");
-            }
-            break;
-          case "escape":
-            if (document.pointerLockElement) {
-              document.exitPointerLock();
-            } else pauseGame();
-            break;
-        }
-      });
-      window.addEventListener("keyup", (e) => {
-        keys[e.key.toLowerCase()] = false;
-      });
-      let lastMX = null, lastMY = null;
-      document.addEventListener("mousemove", (e) => {
-        const dxc = lastMX === null ? 0 : e.clientX - lastMX, dyc = lastMY === null ? 0 : e.clientY - lastMY;
-        lastMX = e.clientX;
-        lastMY = e.clientY;
-        if (state.mode !== "play") return;
-        let mx = 0, my = 0;
-        if (state.locked && document.pointerLockElement === canvas) {
-          mx = e.movementX || 0;
-          my = e.movementY || 0;
-        } else if (state.freeLook || keys.lookDrag) {
-          if (Math.abs(dxc) > 220 || Math.abs(dyc) > 220) return;
-          mx = dxc;
-          my = dyc;
-        } else return;
-        if (!mx && !my) return;
-        camYaw -= mx * 22e-4;
-        camPitch += my * 22e-4;
-        camPitch = clamp(camPitch, state.view === "fps" ? -0.9 : 0.06, state.view === "fps" ? 1 : 1.25);
-      });
-      document.addEventListener("mousedown", (e) => {
-        if (state.mode !== "play") return;
-        if (e.target.closest && e.target.closest("button")) return;
-        if (e.button === 2) {
-          keys.lookDrag = true;
-          return;
-        }
-        if (e.button !== 0) return;
-        if (!state.locked && !state.freeLook && !state.isTouch) {
-          requestLock();
-          return;
-        }
-        keys.fire = true;
-      });
-      document.addEventListener("mouseup", (e) => {
-        if (e.button === 0) keys.fire = false;
-        if (e.button === 2) keys.lookDrag = false;
-      });
-      document.addEventListener("mouseleave", () => {
-        keys.lookDrag = false;
-      });
-      window.addEventListener("contextmenu", (e) => {
-        if (state.mode === "play") e.preventDefault();
-      });
-      document.addEventListener("pointerlockchange", () => {
-        const wasLocked = state.locked;
-        state.locked = document.pointerLockElement === canvas;
-        lastMX = null;
-        lastMY = null;
-        if (state.locked) {
-          state.lockFails = 0;
-          if (state.freeLook) {
-            state.freeLook = false;
-          }
-          syncLookClass();
-          return;
-        }
-        if (!wasLocked && state.freeLook) return;
-        keys.fire = false;
-        if (state.ignoreUnlock) {
-          state.ignoreUnlock = false;
-          return;
-        }
-        if (state.mode === "play" && !state.isTouch) pauseGame();
-      });
-      document.addEventListener("pointerlockerror", () => {
-        if (state.mode !== "play" || state.isTouch || state.freeLook) return;
-        state.lockFails++;
-        if (state.lockFails >= 2) enableFreeLook(false);
-        else toast("\u9F20\u6807\u9501\u5B9A\u672A\u6210\u529F \xB7 \u70B9\u51FB\u753B\u9762\u91CD\u8BD5\uFF0C\u6216\u6309 R \u5207\u6362\u81EA\u7531\u9F20\u6807\u89C6\u89D2", "");
-      });
-      window.addEventListener("blur", () => {
-        for (const k in keys) keys[k] = false;
-      });
-      $("btnMap").addEventListener("click", (e) => {
-        e.stopPropagation();
-        openMap();
-      });
-      $("btnView").addEventListener("click", (e) => {
-        e.stopPropagation();
-        toggleView();
-      });
-      $("btnTime").addEventListener("click", (e) => {
-        e.stopPropagation();
-        cycleTime();
-      });
-      $("btnMute").addEventListener("click", (e) => {
-        e.stopPropagation();
-        state.muted = !state.muted;
-        $("btnMute").textContent = state.muted ? "\u2715" : "\u266A";
-        if (masterGain) masterGain.gain.value = state.muted ? 0 : 0.2;
-      });
-      $("btnMenu").addEventListener("click", (e) => {
-        e.stopPropagation();
-        pauseGame();
-      });
-      state.isTouch = matchMedia("(pointer:coarse)").matches || new URLSearchParams(location.search).has("touch");
-      if (state.isTouch) setupTouch();
-      else if (typeof canvas.requestPointerLock !== "function") enableFreeLook(true);
-    }
-    function setupTouch() {
-      const joy = $("joyBase"), knob = $("joyKnob");
-      let joyId = null, joyCX = 0, joyCY = 0, lookId = null, lookX = 0, lookY = 0;
-      const startJoy = (e) => {
-        for (const t of e.changedTouches) {
-          if (joyId === null && t.clientX < window.innerWidth * 0.45) {
-            joyId = t.identifier;
-            const r = joy.getBoundingClientRect();
-            joyCX = r.left + r.width / 2;
-            joyCY = r.top + r.height / 2;
-          } else if (lookId === null) {
-            lookId = t.identifier;
-            lookX = t.clientX;
-            lookY = t.clientY;
-          }
-        }
-      };
-      const moveJoy = (e) => {
-        for (const t of e.changedTouches) {
-          if (t.identifier === joyId) {
-            const dx = t.clientX - joyCX, dy = t.clientY - joyCY, m = Math.min(1, Math.hypot(dx, dy) / 48);
-            const a = Math.atan2(dy, dx);
-            touch.moveX = Math.cos(a) * m;
-            touch.moveY = -Math.sin(a) * m;
-            knob.style.transform = `translate(${Math.cos(a) * m * 36}px,${Math.sin(a) * m * 36}px)`;
-          } else if (t.identifier === lookId) {
-            camYaw -= (t.clientX - lookX) * 6e-3;
-            camPitch += (t.clientY - lookY) * 5e-3;
-            camPitch = clamp(camPitch, 0.08, 1.1);
-            lookX = t.clientX;
-            lookY = t.clientY;
-          }
-        }
-      };
-      const endTouch = (e) => {
-        for (const t of e.changedTouches) {
-          if (t.identifier === joyId) {
-            joyId = null;
-            touch.moveX = 0;
-            touch.moveY = 0;
-            knob.style.transform = "";
-          }
-          if (t.identifier === lookId) lookId = null;
-        }
-      };
-      document.addEventListener("touchstart", startJoy, { passive: true });
-      document.addEventListener("touchmove", moveJoy, { passive: true });
-      document.addEventListener("touchend", endTouch, { passive: true });
-      document.addEventListener("touchcancel", endTouch, { passive: true });
-      const bind = (id, on, off) => {
-        const el = $(id);
-        el.addEventListener("touchstart", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          on();
-        }, { passive: false });
-        el.addEventListener("touchend", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          if (off) off();
-        }, { passive: false });
-      };
-      bind("tFire", () => {
-        keys.fire = true;
-      }, () => {
-        keys.fire = false;
-      });
-      bind("tJump", () => {
-        keys[" "] = true;
-        if (player && !player.inCar && !player.onDino) player.jumpBuf = 0.18;
-        setTimeout(() => {
-          keys[" "] = false;
-        }, 120);
-      });
-      bind("tAct", () => interact());
-      bind("tWeapon", () => setWeapon(state.weapon === 0 ? 1 : 0));
-    }
-    const { setWeapon, toggleView, cycleTime, shockwave, interact, makeRiderFigure, mountDino, dismountDino, addScore, resetCombo, damageBuilding, spawnBuildingCollapseStage, destroyBuilding, rebuildNearby: rebuildNearby2, hurtPlayer, respawnPlayer, toggleWave, spawnWave, updateWave, toast, bigBannerShow, hitMarker } = createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, camera, clamp, clock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, monsters, nearestCar, getPlayer: () => player, rand, getRideableDinos: () => rideableDinos, getScene: () => scene2, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos: () => camPos, setCamPos: (v) => {
+    const { initInput, setupTouch } = createInput({ $, clamp, sfx, setAudioMuted, state, keys, touch, canvas, helpScreen, getPlayer: () => player2, getCamYaw: () => camYaw, setCamYaw: (v) => {
+      camYaw = v;
+    }, getCamPitch: () => camPitch, setCamPitch: (v) => {
+      camPitch = v;
+    }, closeMap: (...a) => closeMap(...a), openMap: (...a) => openMap(...a), pauseGame: (...a) => pauseGame(...a), resumeGame: (...a) => resumeGame(...a), resetMapView: (...a) => resetMapView(...a), zoomMapAt: (...a) => zoomMapAt(...a), cycleTime: (...a) => cycleTime(...a), interact: (...a) => interact(...a), setWeapon: (...a) => setWeapon(...a), shockwave: (...a) => shockwave(...a), toggleWave: (...a) => toggleWave(...a), toggleView: (...a) => toggleView(...a), toggleLookMode: (...a) => toggleLookMode(...a), enableFreeLook: (...a) => enableFreeLook(...a), requestLock: (...a) => requestLock(...a), syncLookClass: (...a) => syncLookClass(...a), toast: (...a) => toast(...a) });
+    const { setWeapon, toggleView, cycleTime, shockwave, interact, makeRiderFigure, mountDino, dismountDino, addScore, resetCombo, damageBuilding, spawnBuildingCollapseStage, destroyBuilding, rebuildNearby: rebuildNearby2, hurtPlayer, respawnPlayer, toggleWave, spawnWave, updateWave, toast, bigBannerShow, hitMarker } = createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, camera, clamp, clock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, monsters, nearestCar, getPlayer: () => player2, rand, getRideableDinos: () => rideableDinos, getScene: () => scene2, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos: () => camPos, setCamPos: (v) => {
       camPos = v;
     }, getCamClipT: () => camClipT, setCamClipT: (v) => {
       camClipT = v;
@@ -11086,7 +11099,7 @@ vec3 winGlow = vec3(0.0);
     let camPos = null, camTarget = null, camClipT = 1;
     const _v1 = { x: 0, y: 0, z: 0 };
     function updateCamera(dt) {
-      if (!player) return;
+      if (!player2) return;
       if (state.debugOrbit) {
         const o = state.debugOrbit;
         camera.position.set(o.x, o.y, o.z);
@@ -11095,8 +11108,8 @@ vec3 winGlow = vec3(0.0);
         return;
       }
       let tx, ty, tz, dist = camDist, minPitch = 0.05;
-      if (player.inCar) {
-        const car = player.inCar;
+      if (player2.inCar) {
+        const car = player2.inCar;
         tx = car.x;
         ty = groundH(car.x, car.z) + 3.2;
         tz = car.z;
@@ -11107,18 +11120,18 @@ vec3 winGlow = vec3(0.0);
         camYaw += d * Math.min(1, dt * 3.2);
         camPitch = lerp(camPitch, 0.26, Math.min(1, dt * 2));
         dist = 13 + Math.min(car.speed * 0.08, 4);
-      } else if (player.onDino) {
-        const d = player.onDino;
+      } else if (player2.onDino) {
+        const d = player2.onDino;
         tx = d.x;
         ty = groundH(d.x, d.z) + 4.4;
         tz = d.z;
         dist = 16;
       } else {
-        tx = player.pos.x;
-        ty = player.pos.y + 2;
-        tz = player.pos.z;
+        tx = player2.pos.x;
+        ty = player2.pos.y + 2;
+        tz = player2.pos.z;
       }
-      const fps = state.view === "fps" && !player.inCar && !player.onDino;
+      const fps = state.view === "fps" && !player2.inCar && !player2.onDino;
       if (fps) {
         ty += 0.42;
         const camY = ty + 0.13;
@@ -11166,7 +11179,7 @@ vec3 winGlow = vec3(0.0);
       if (skyDome) skyDome.position.copy(camera.position);
       if (skyMat) skyMat.uniforms.uTime.value = clock.elapsed;
       if (sunLight) {
-        const px = player.pos.x, pz = player.pos.z, pgy = terrSample(px, pz);
+        const px = player2.pos.x, pz = player2.pos.z, pgy = terrSample(px, pz);
         const sd = skySunDir;
         sunLight.position.set(px + sd[0] * 420, pgy + Math.max(140, sd[1] * 420), pz + sd[2] * 420);
         sunLight.target.position.set(px, pgy, pz);
@@ -11342,10 +11355,10 @@ void main(){
       updateCarLights();
       document.body.style.background = "#" + T.fog.toString(16).padStart(6, "0");
     }
-    const { renderBigMap, buildBigMapScreen, initMinimap, drawMinimap, updateHUD, refreshAreaName, updateHint, mapView, clickablePOIs, zoomMapAt, resetMapView } = createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer: () => player, cars, monsters, pickups, TIME_MODES, state, nearestCar, rideableDinos, closeMap, teleportTo, getCamYaw: () => camYaw });
+    const { renderBigMap, buildBigMapScreen, initMinimap, drawMinimap, updateHUD, refreshAreaName, updateHint, mapView, clickablePOIs, zoomMapAt, resetMapView } = createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer: () => player2, cars, monsters, pickups, TIME_MODES, state, nearestCar, rideableDinos, closeMap, teleportTo, getCamYaw: () => camYaw });
     const { getMoveInput, updatePlayer, animateDino, firePulse, fireRocket, getAimDir, getShotDir, getShotOrigin, updateCar, updateDinos, isInWater, updatePickups, updateAmbient, updateGame } = createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake: () => camShake, setCamShake: (v) => {
       camShake = v;
-    }, getCamYaw: () => camYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, pickups, rand, rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer: () => player, getCamera: () => camera, getClock: () => clock, getFerrisWheel: () => ferrisWheel, pointInPoly });
+    }, getCamYaw: () => camYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, pickups, rand, rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer: () => player2, getCamera: () => camera, getClock: () => clock, getFerrisWheel: () => ferrisWheel, pointInPoly });
     function syncLookClass() {
       document.body.classList.toggle("freelook", !!(state.freeLook && state.mode === "play" && !state.isTouch));
     }
@@ -11497,13 +11510,13 @@ void main(){
         camera.position.z += state.debugJitter[2];
         camera.updateMatrixWorld(true);
       }
-      if (state.debugTop && player) {
-        const tp = groundH(player.pos.x, player.pos.z);
-        camera.position.set(player.pos.x + 150, tp + 330, player.pos.z + 300);
-        camera.lookAt(player.pos.x, tp, player.pos.z - 80);
+      if (state.debugTop && player2) {
+        const tp = groundH(player2.pos.x, player2.pos.z);
+        camera.position.set(player2.pos.x + 150, tp + 330, player2.pos.z + 300);
+        camera.lookAt(player2.pos.x, tp, player2.pos.z - 80);
       }
       if (!FROZEN) updateAmbient(dt);
-      if (player) player.model.visible = !player.inCar && !player.onDino && !(state.view === "fps" && !player.inCar && !player.onDino) && state.mode !== "start";
+      if (player2) player2.model.visible = !player2.inCar && !player2.onDino && !(state.view === "fps" && !player2.inCar && !player2.onDino) && state.mode !== "start";
       if (state.mode === "play" || state.mode === "pause" || state.mode === "map") updateHUD(dt);
       renderer.info.reset();
       if (postEnabled && composer) composer.render();
@@ -11713,7 +11726,7 @@ void main(){
           return [camera.near, camera.far];
         },
         get player() {
-          return player;
+          return player2;
         },
         get yaw() {
           return camYaw;
@@ -11795,13 +11808,13 @@ void main(){
         const lm = LM.find((l) => l.id === oid) || LM[0];
         const lmGy = terrSample(lm.x, lm.z);
         state.debugOrbit = { x: lm.x + (+dx || 0), y: lmGy + (+dy || 30), z: lm.z + (+dz || 80), tx: lm.x, ty: lmGy + (isFinite(+ty) && ty !== "" ? +ty : 10), tz: lm.z };
-        if (player) player.pos.set(lm.x, terrSample(lm.x, lm.z + 200), lm.z + 200);
+        if (player2) player2.pos.set(lm.x, terrSample(lm.x, lm.z + 200), lm.z + 200);
       }
       if (params.has("cam")) {
         const a = params.get("cam").split(",").map(Number);
         if (a.length >= 6 && a.every(isFinite)) {
           state.debugOrbit = { x: a[0], y: a[1], z: a[2], tx: a[3], ty: a[4], tz: a[5] };
-          if (player) player.pos.set(a[3], terrSample(a[3], a[5] + 30), a[5] + 30);
+          if (player2) player2.pos.set(a[3], terrSample(a[3], a[5] + 30), a[5] + 30);
         }
       }
       if (params.has("clean") && hud) hud.style.display = "none";
@@ -11814,8 +11827,8 @@ void main(){
       if (testMode) {
         setTimeout(() => {
           if (testMode === "boom") {
-            const b1x = player.pos.x - Math.sin(camYaw) * 40, b1z = player.pos.z - Math.cos(camYaw) * 40;
-            const b2x = player.pos.x - Math.sin(camYaw) * 62 + 12, b2z = player.pos.z - Math.cos(camYaw) * 58;
+            const b1x = player2.pos.x - Math.sin(camYaw) * 40, b1z = player2.pos.z - Math.cos(camYaw) * 40;
+            const b2x = player2.pos.x - Math.sin(camYaw) * 62 + 12, b2z = player2.pos.z - Math.cos(camYaw) * 58;
             explode(b1x, groundH(b1x, b1z) + 3, b1z, 22, 1400);
             setTimeout(() => explode(b2x, groundH(b2x, b2z) + 3, b2z, 18, 900), 500);
             window.__zgTestOk = "boom";
@@ -11829,7 +11842,7 @@ void main(){
           } else if (testMode === "car") {
             const c = cars[0];
             if (c) {
-              player.pos.set(c.x + 2, groundH(c.x + 2, c.z + 2), c.z + 2);
+              player2.pos.set(c.x + 2, groundH(c.x + 2, c.z + 2), c.z + 2);
               enterCar(c);
               keys["w"] = true;
             }

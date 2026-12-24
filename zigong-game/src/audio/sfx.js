@@ -52,5 +52,8 @@ export function createAudio({ state }) {
       case 'pickup': tone(660, 990, 0.12, 'triangle', 0.3); tone(990, 1320, 0.16, 'triangle', 0.25, 0.09); break;
     }
   }
-  return { initAudio, tone, noise, sfx };
+  function setMasterMuted(muted) {
+    if (masterGain) masterGain.gain.value = muted ? 0 : 0.2;
+  }
+  return { initAudio, tone, noise, sfx, setMasterMuted };
 }
