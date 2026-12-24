@@ -1,6 +1,7 @@
 import { pointInPoly, simplifyPolyline, clipAxis, clipDiag } from './core/geom.js';
 import { decodeTerrain, sampleTerrain } from './core/terrain.js';
 import { computeWaterY } from './core/water.js';
+import { createBridgeIndex } from './core/bridge.js';
 
 /* =====================================================================
    守护盐都 · ZIGONG GUARDIANS
@@ -43,39 +44,9 @@ const DATA = _dataEl ? JSON.parse(_dataEl.textContent) : window.__MAP_DATA_TEXT_
 const TERR = decodeTerrain(DATA.terrain);
 function terrSample(x, z) { return sampleTerrain(TERR, x, z); }
 // ---- 桥梁：桥面段登记表 + 行走/行驶用地面高度（地形与桥面取较高者）----
-// 桥面段按 64 m 网格分桶，查询时只看 3×3 格，避免每帧全量扫描
-const BR_SEGS = []; // { x1, z1, y1, x2, z2, y2, hw }  y 为桥面顶标高（不含 +0.1 铺装）
-const BR_GRID = new Map();
-const BR_CELL = 64;
-let BR_COUNT = 0;
-function brGridAdd(seg) {
-  const pad = seg.hw + 0.6;
-  const x0 = Math.floor((Math.min(seg.x1, seg.x2) - pad) / BR_CELL), x1 = Math.floor((Math.max(seg.x1, seg.x2) + pad) / BR_CELL);
-  const z0 = Math.floor((Math.min(seg.z1, seg.z2) - pad) / BR_CELL), z1 = Math.floor((Math.max(seg.z1, seg.z2) + pad) / BR_CELL);
-  for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
-    const k = cx * 100003 + cz;
-    let a = BR_GRID.get(k); if (!a) { a = []; BR_GRID.set(k, a); }
-    a.push(seg);
-  }
-}
-function bridgeDeckAt(x, z) {
-  if (!BR_COUNT) return -1e9;
-  let best = -1e9;
-  const cx = Math.floor(x / BR_CELL), cz = Math.floor(z / BR_CELL);
-  for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
-    const arr = BR_GRID.get((cx + ox) * 100003 + cz + oz);
-    if (!arr) continue;
-    for (let i = 0; i < arr.length; i++) {
-      const s = arr[i];
-      const dx = s.x2 - s.x1, dz = s.z2 - s.z1, L2 = dx * dx + dz * dz;
-      let t = L2 > 0 ? ((x - s.x1) * dx + (z - s.z1) * dz) / L2 : 0;
-      if (t < 0 || t > 1) continue;
-      const px = s.x1 + dx * t, pz = s.z1 + dz * t;
-      if ((x - px) * (x - px) + (z - pz) * (z - pz) <= s.hw * s.hw) { const y = s.y1 + (s.y2 - s.y1) * t + 0.1; if (y > best) best = y; }
-    }
-  }
-  return best;
-}
+// 桥面段按 64 m 网格分桶，查询时只看 3×3 格，避免每帧全量扫描（实现见 core/bridge.js）
+const BR = createBridgeIndex(64);
+function bridgeDeckAt(x, z) { return BR.deckAt(x, z); }
 function groundH(x, z) {
   const ty = terrSample(x, z);
   const by = bridgeDeckAt(x, z);
@@ -85,7 +56,7 @@ function groundH(x, z) {
 // 让三角形斜穿地形被遮挡，避免贴地绿化与桥面/引道穿插；高架桥下（净空 >1.5 m）与其余地方保持原样
 function drapeCut(x, z, base) {
   const ty = terrSample(x, z) + base;
-  if (BR_COUNT) {
+  if (BR.count) {
     const by = bridgeDeckAt(x, z);
     if (by > -1e8 && by - ty < 1.5) return ty - 2.5;
   }
@@ -1301,10 +1272,10 @@ function buildRoads() {
 // =====================================================================
 //  BRIDGES：把 OSM bridge=* 的车行道建成真正的桥
 //  平面按 4 m 加密采样 → 桥面沿程做「缓坡引道 + 抬高主跨」纵断面、逐段贴图桥面、
-//  两侧连续护墙（外/内/顶三面）、主跨下方薄壁桥墩；桥面登记进 BR_SEGS 供角色贴地。
+//  两侧连续护墙（外/内/顶三面）、主跨下方薄壁桥墩；桥面登记进桥面索引（core/bridge.js）供角色贴地。
 // =====================================================================
 function buildBridges() {
-  BR_SEGS.length = 0; BR_GRID.clear(); BR_COUNT = 0;
+  BR.reset();
   if (!DATA.roads) { window.__zgBridges = { ways: 0, segs: 0, stat: null }; return; }
   const decks = { 0: null, 1: null, 2: null };
   for (const c of [0, 1, 2]) decks[c] = { pos: [], nor: [], uv: [], idx: [], acc: 0 };
@@ -1473,7 +1444,7 @@ function buildBridges() {
       rib.idx.push(b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2);
       rib.acc += len;
       const seg = { x1: ax0, z1: az0, y1: y1 - 0.1, x2: bx0, z2: bz0, y2: y2 - 0.1, hw: hwOut + 0.15 };
-      BR_SEGS.push(seg); brGridAdd(seg);
+      BR.add(seg);
       // 两侧：外挑人行道（内路缘立面 / 顶面 / 外缘边梁立面）+ 护栏（外立面 / 内立面 / 压顶）
       for (const s of [-1, 1]) {
         const off = (px, pz, k, y) => [px + nx * k, y, pz + nz * k];
@@ -1533,14 +1504,14 @@ function buildBridges() {
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
     m.frustumCulled = false; m.receiveShadow = true; m.castShadow = true; scene.add(m);
   }
-  BR_COUNT = nBridge;
+  BR.setCount(nBridge);
   brStat.minClearM = +brStat.minClearM.toFixed(2); brStat.maxBuryM = +brStat.maxBuryM.toFixed(2);
   brStat.spanMinClearM = +brStat.spanMinClearM.toFixed(2); brStat.spanMaxBuryM = +brStat.spanMaxBuryM.toFixed(2);
   brStat.maxLiftM = +brStat.maxLiftM.toFixed(2);
   if (brStat.spanMinClearNonHumpM > 1e8) brStat.spanMinClearNonHumpM = null; else brStat.spanMinClearNonHumpM = +brStat.spanMinClearNonHumpM.toFixed(2);
   brStat.humpSuspects.sort((a, b) => b.needLift - a.needLift);
   brStat.midBuriedList.sort((a, b) => a.midCl - b.midCl);
-  window.__zgBridges = { ways: nBridge, segs: BR_SEGS.length, stat: brStat };
+  window.__zgBridges = { ways: nBridge, segs: BR.segs.length, stat: brStat };
 }
 
 // =====================================================================
@@ -1818,7 +1789,7 @@ function buildScenery() {
         const x = a + rng() * (b - a), z = c + rng() * (d - c);
         if (!pointInPoly(x, z, p)) continue;
         if (buildingAt(x, z) || isInWater(x, z) || nearLM(x, z, 62)) continue;
-        if (BR_COUNT && bridgeDeckAt(x, z) > terrSample(x, z) + 0.22) continue; // 桥面投影内不种树
+        if (BR.count && bridgeDeckAt(x, z) > terrSample(x, z) + 0.22) continue; // 桥面投影内不种树
         if (TN_SEGS.length && inTunnel(x, z)) continue; // 隧道罩内不种树
         trees.push({ x, z, s: minScale + rng() * (maxScale - minScale), rot: rng() * TAU, hue: rng() });
         placed++;

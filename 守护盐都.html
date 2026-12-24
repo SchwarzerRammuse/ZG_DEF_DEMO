@@ -2692,6 +2692,60 @@ body.freelook #world{cursor:none}
     return near >= 0.85 ? med + 0.12 : waterY;
   }
 
+  // src/core/bridge.js
+  function createBridgeIndex(cell = 64) {
+    const segs = [];
+    const grid = /* @__PURE__ */ new Map();
+    let count = 0;
+    function reset() {
+      segs.length = 0;
+      grid.clear();
+      count = 0;
+    }
+    function setCount(n) {
+      count = n;
+    }
+    function add(seg) {
+      const pad = seg.hw + 0.6;
+      const x0 = Math.floor((Math.min(seg.x1, seg.x2) - pad) / cell), x1 = Math.floor((Math.max(seg.x1, seg.x2) + pad) / cell);
+      const z0 = Math.floor((Math.min(seg.z1, seg.z2) - pad) / cell), z1 = Math.floor((Math.max(seg.z1, seg.z2) + pad) / cell);
+      for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+        const k = cx * 100003 + cz;
+        let a = grid.get(k);
+        if (!a) {
+          a = [];
+          grid.set(k, a);
+        }
+        a.push(seg);
+      }
+      segs.push(seg);
+    }
+    function deckAt(x, z) {
+      if (!count) return -1e9;
+      let best = -1e9;
+      const cx = Math.floor(x / cell), cz = Math.floor(z / cell);
+      for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
+        const arr = grid.get((cx + ox) * 100003 + cz + oz);
+        if (!arr) continue;
+        for (let i = 0; i < arr.length; i++) {
+          const s = arr[i];
+          const dx = s.x2 - s.x1, dz = s.z2 - s.z1, L2 = dx * dx + dz * dz;
+          let t = L2 > 0 ? ((x - s.x1) * dx + (z - s.z1) * dz) / L2 : 0;
+          if (t < 0 || t > 1) continue;
+          const px = s.x1 + dx * t, pz = s.z1 + dz * t;
+          if ((x - px) * (x - px) + (z - pz) * (z - pz) <= s.hw * s.hw) {
+            const y = s.y1 + (s.y2 - s.y1) * t + 0.1;
+            if (y > best) best = y;
+          }
+        }
+      }
+      return best;
+    }
+    return { segs, reset, setCount, add, deckAt, get count() {
+      return count;
+    } };
+  }
+
   // src/game.js
   (() => {
     "use strict";
@@ -2722,44 +2776,9 @@ body.freelook #world{cursor:none}
     function terrSample(x, z) {
       return sampleTerrain(TERR, x, z);
     }
-    const BR_SEGS = [];
-    const BR_GRID = /* @__PURE__ */ new Map();
-    const BR_CELL = 64;
-    let BR_COUNT = 0;
-    function brGridAdd(seg) {
-      const pad = seg.hw + 0.6;
-      const x0 = Math.floor((Math.min(seg.x1, seg.x2) - pad) / BR_CELL), x1 = Math.floor((Math.max(seg.x1, seg.x2) + pad) / BR_CELL);
-      const z0 = Math.floor((Math.min(seg.z1, seg.z2) - pad) / BR_CELL), z1 = Math.floor((Math.max(seg.z1, seg.z2) + pad) / BR_CELL);
-      for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
-        const k = cx * 100003 + cz;
-        let a = BR_GRID.get(k);
-        if (!a) {
-          a = [];
-          BR_GRID.set(k, a);
-        }
-        a.push(seg);
-      }
-    }
+    const BR = createBridgeIndex(64);
     function bridgeDeckAt(x, z) {
-      if (!BR_COUNT) return -1e9;
-      let best = -1e9;
-      const cx = Math.floor(x / BR_CELL), cz = Math.floor(z / BR_CELL);
-      for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
-        const arr = BR_GRID.get((cx + ox) * 100003 + cz + oz);
-        if (!arr) continue;
-        for (let i = 0; i < arr.length; i++) {
-          const s = arr[i];
-          const dx = s.x2 - s.x1, dz = s.z2 - s.z1, L2 = dx * dx + dz * dz;
-          let t = L2 > 0 ? ((x - s.x1) * dx + (z - s.z1) * dz) / L2 : 0;
-          if (t < 0 || t > 1) continue;
-          const px = s.x1 + dx * t, pz = s.z1 + dz * t;
-          if ((x - px) * (x - px) + (z - pz) * (z - pz) <= s.hw * s.hw) {
-            const y = s.y1 + (s.y2 - s.y1) * t + 0.1;
-            if (y > best) best = y;
-          }
-        }
-      }
-      return best;
+      return BR.deckAt(x, z);
     }
     function groundH(x, z) {
       const ty = terrSample(x, z);
@@ -2768,7 +2787,7 @@ body.freelook #world{cursor:none}
     }
     function drapeCut(x, z, base) {
       const ty = terrSample(x, z) + base;
-      if (BR_COUNT) {
+      if (BR.count) {
         const by = bridgeDeckAt(x, z);
         if (by > -1e8 && by - ty < 1.5) return ty - 2.5;
       }
@@ -4157,9 +4176,7 @@ vec3 winGlow = vec3(0.0);
       }
     }
     function buildBridges() {
-      BR_SEGS.length = 0;
-      BR_GRID.clear();
-      BR_COUNT = 0;
+      BR.reset();
       if (!DATA.roads) {
         window.__zgBridges = { ways: 0, segs: 0, stat: null };
         return;
@@ -4409,8 +4426,7 @@ vec3 winGlow = vec3(0.0);
           rib.idx.push(b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2);
           rib.acc += len;
           const seg = { x1: ax0, z1: az0, y1: y1 - 0.1, x2: bx0, z2: bz0, y2: y2 - 0.1, hw: hwOut + 0.15 };
-          BR_SEGS.push(seg);
-          brGridAdd(seg);
+          BR.add(seg);
           for (const s of [-1, 1]) {
             const off = (px, pz, k, y) => [px + nx * k, y, pz + nz * k];
             const o0 = s * hw, o1 = s * hwOut, oW = s * (hwOut - th);
@@ -4470,7 +4486,7 @@ vec3 winGlow = vec3(0.0);
         m.castShadow = true;
         scene.add(m);
       }
-      BR_COUNT = nBridge;
+      BR.setCount(nBridge);
       brStat.minClearM = +brStat.minClearM.toFixed(2);
       brStat.maxBuryM = +brStat.maxBuryM.toFixed(2);
       brStat.spanMinClearM = +brStat.spanMinClearM.toFixed(2);
@@ -4480,7 +4496,7 @@ vec3 winGlow = vec3(0.0);
       else brStat.spanMinClearNonHumpM = +brStat.spanMinClearNonHumpM.toFixed(2);
       brStat.humpSuspects.sort((a, b) => b.needLift - a.needLift);
       brStat.midBuriedList.sort((a, b) => a.midCl - b.midCl);
-      window.__zgBridges = { ways: nBridge, segs: BR_SEGS.length, stat: brStat };
+      window.__zgBridges = { ways: nBridge, segs: BR.segs.length, stat: brStat };
     }
     const TN_SEGS = [];
     function inTunnel(x, z) {
@@ -4786,7 +4802,7 @@ vec3 winGlow = vec3(0.0);
             const x = a + rng() * (b - a), z = c + rng() * (d - c);
             if (!pointInPoly(x, z, p)) continue;
             if (buildingAt(x, z) || isInWater(x, z) || nearLM(x, z, 62)) continue;
-            if (BR_COUNT && bridgeDeckAt(x, z) > terrSample(x, z) + 0.22) continue;
+            if (BR.count && bridgeDeckAt(x, z) > terrSample(x, z) + 0.22) continue;
             if (TN_SEGS.length && inTunnel(x, z)) continue;
             trees.push({ x, z, s: minScale + rng() * (maxScale - minScale), rot: rng() * TAU, hue: rng() });
             placed++;
