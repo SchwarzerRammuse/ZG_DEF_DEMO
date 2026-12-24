@@ -19,6 +19,7 @@ import { createActorModels } from './actors/models.js';
 import { createVehicles } from './actors/vehicles.js';
 import { createPeds } from './actors/peds.js';
 import { createEffects } from './fx/effects.js';
+import { createAudio } from './audio/sfx.js';
 
 /* =====================================================================
    守护盐都 · ZIGONG GUARDIANS
@@ -284,6 +285,8 @@ const state = {
   isTouch: false,
   freeLook: false, lockFails: 0,   // 指针锁定失败时的自由鼠标视角回退
 };
+// 程序化音效已迁至 audio/sfx.js：createAudio({...})
+const { initAudio, tone, noise, sfx } = createAudio({ state });
 const keys = {};
 const touch = { moveX: 0, moveY: 0, fire: false, lookX: 0, lookY: 0 };
 
@@ -1032,62 +1035,6 @@ let hitMarkerTimer = null;
 function hitMarker() {
   const el = $('hitMarker');
   el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
-}
-
-// =====================================================================
-//  AUDIO (procedural)
-// =====================================================================
-let actx = null, masterGain = null, noiseBuf = null;
-function initAudio() {
-  if (actx) return;
-  try {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    actx = new AC();
-    if (actx.state === 'suspended' && actx.resume) actx.resume().catch(() => {});
-    masterGain = actx.createGain();
-    masterGain.gain.value = state.muted ? 0 : 0.2;
-    masterGain.connect(actx.destination);
-    const len = actx.sampleRate * 1.2;
-    noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
-    const d = noiseBuf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-  } catch (e) { actx = null; }
-}
-function tone(f0, f1, dur, type, vol, delay) {
-  if (!actx) return;
-  const t = actx.currentTime + (delay || 0);
-  const o = actx.createOscillator(), g = actx.createGain();
-  o.type = type || 'square'; o.frequency.setValueAtTime(f0, t);
-  o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g); g.connect(masterGain); o.start(t); o.stop(t + dur + 0.02);
-}
-function noise(dur, vol, freq, delay) {
-  if (!actx || !noiseBuf) return;
-  const t = actx.currentTime + (delay || 0);
-  const src = actx.createBufferSource(); src.buffer = noiseBuf;
-  const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(Math.max(60, freq * 0.25), t + dur);
-  const g = actx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  src.connect(f); f.connect(g); g.connect(masterGain); src.start(t); src.stop(t + dur + 0.02);
-}
-function sfx(name) {
-  if (!actx || state.muted) return;
-  if (actx.state === 'suspended' && actx.resume) actx.resume().catch(() => {});
-  switch (name) {
-    case 'laser': tone(980, 240, 0.1, 'square', 0.16); break;
-    case 'rocket': noise(0.35, 0.35, 900); tone(220, 520, 0.3, 'sawtooth', 0.12); break;
-    case 'boom': noise(0.75, 0.8, 380); tone(110, 34, 0.55, 'sine', 0.7); break;
-    case 'collapse': noise(1.1, 0.7, 260); tone(80, 28, 0.9, 'sine', 0.55); break;
-    case 'pop': tone(720, 1320, 0.12, 'triangle', 0.25); noise(0.1, 0.2, 2200); break;
-    case 'hurt': tone(220, 80, 0.22, 'sawtooth', 0.32); break;
-    case 'honk': tone(440, 440, 0.16, 'square', 0.2); tone(554, 554, 0.2, 'square', 0.2, 0.02); break;
-    case 'roar': tone(170, 62, 0.7, 'sawtooth', 0.5); noise(0.6, 0.35, 500); break;
-    case 'horn': tone(160, 320, 0.6, 'sawtooth', 0.35); break;
-    case 'rebuild': tone(330, 660, 0.25, 'triangle', 0.28); tone(495, 990, 0.3, 'triangle', 0.22, 0.1); break;
-    case 'tick': tone(600, 480, 0.05, 'square', 0.1); break;
-    case 'thud': noise(0.22, 0.5, 240); tone(96, 50, 0.2, 'sine', 0.3); break;
-    case 'pickup': tone(660, 990, 0.12, 'triangle', 0.3); tone(990, 1320, 0.16, 'triangle', 0.25, 0.09); break;
-  }
 }
 
 // =====================================================================

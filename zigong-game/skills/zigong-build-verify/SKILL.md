@@ -8,7 +8,7 @@ description: 《守护盐都》项目的构建、冒烟与无头截图验证流�
 ## 目录约定
 
 - 工程根：`<repo>/zigong-game/`（本机：`C:\Users\laiju\Desktop\GTAZG_DEMO\zigong-game`）
-- 源码：`src/game.js`（ESM 入口 + 内部 IIFE，约 2,400 行）、`src/core/*.js`、`src/terrain/*.js`、`src/render/*.js`、`src/city/*.js`、`src/world/*.js`、`src/actors/*.js`、`src/fx/*.js`（A1 拆分模块：`core/{geom,terrain,water,bridge}`、`terrain/{conformal,surface,water-ribbon}`、`render/{textures,materials,facade-material}`、`city/{buildings,cluster-geometry,landmark-helpers,landmark-utils,landmarks}`、`world/{terrain-build,scenery}`、`actors/{models,vehicles,peds}`、`fx/effects`）、`src/index.html`、`src/style.css`；构建时由 `tools/bundle-game.mjs`（esbuild `bundle/format:iife`）打包为单段脚本，产物仍是单文件
+- 源码：`src/game.js`（ESM 入口 + 内部 IIFE，约 2,345 行）、`src/core/*.js`、`src/terrain/*.js`、`src/render/*.js`、`src/city/*.js`、`src/world/*.js`、`src/actors/*.js`、`src/fx/*.js`、`src/audio/*.js`（A1 拆分模块：`core/{geom,terrain,water,bridge}`、`terrain/{conformal,surface,water-ribbon}`、`render/{textures,materials,facade-material}`、`city/{buildings,cluster-geometry,landmark-helpers,landmark-utils,landmarks}`、`world/{terrain-build,scenery}`、`actors/{models,vehicles,peds}`、`fx/effects`、`audio/sfx`）、`src/index.html`、`src/style.css`；构建时由 `tools/bundle-game.mjs`（esbuild `bundle/format:iife`）打包为单段脚本，产物仍是单文件
 - 产物：`zigong-game/dist/*`（不入库）+ `<repo>/守护盐都.html`（单文件离线版，入库）
 - 依赖：`npm install` 后只有 `esbuild` 与 `puppeteer-core`
 - Chrome：`C:\Program Files\Google\Chrome\Application\chrome.exe`
