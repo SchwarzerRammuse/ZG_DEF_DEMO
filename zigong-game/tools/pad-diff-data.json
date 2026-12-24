@@ -1,0 +1,957 @@
+{
+  "date": "2026-12-24T04:59:28.297Z",
+  "requestedMode": "data",
+  "padMode": "data",
+  "zgPads": {
+    "changed": 0,
+    "pads": 0,
+    "noPad": []
+  },
+  "clusters": [],
+  "grid": {
+    "nx": 397,
+    "nz": 353,
+    "cellKm2": 0.0031,
+    "nodes": 140141
+  },
+  "diff": {
+    "changed": 0,
+    "changedOver3": 0,
+    "areaOver3Km2": 0,
+    "meanAbsM": 0,
+    "cutOver10": 0,
+    "cutOver20": 0,
+    "fillOver10": 0,
+    "maxCutM": 0,
+    "maxCutAt": [
+      3025,
+      8400
+    ],
+    "maxCutFrom": 12.7,
+    "maxCutTo": 12.7,
+    "maxFillM": 0.01,
+    "maxFillAt": [
+      6163,
+      8400
+    ]
+  },
+  "zeroDry": {
+    "runNodes": 4715,
+    "dataNodes": 4715,
+    "runKm2": 14.6,
+    "dataKm2": 14.6,
+    "waterKm2": 6.68,
+    "ratio": 2.18,
+    "redCircleNodes": 118,
+    "gongjingAiyeNodes": 227,
+    "gongjingAiyeDataNodes": 227
+  },
+  "zeroDiscs": [
+    "nanhu",
+    "laoyan",
+    "ziliujing",
+    "gongjing",
+    "zhangboqing",
+    "aiye",
+    "wangyemiao"
+  ],
+  "zeroDiscCount": 7,
+  "landmarks": [
+    {
+      "id": "caideng",
+      "centerH": 6.4,
+      "r40Min": 6.4,
+      "r40Max": 6.4,
+      "r40Range": 0,
+      "rLowFracPct": 8,
+      "zeroDisc": false
+    },
+    {
+      "id": "salt",
+      "centerH": 11,
+      "r40Min": 11,
+      "r40Max": 11,
+      "r40Range": 0,
+      "rLowFracPct": 0,
+      "zeroDisc": false
+    },
+    {
+      "id": "shenhai",
+      "centerH": 10.9,
+      "r40Min": 10.9,
+      "r40Max": 10.9,
+      "r40Range": 0,
+      "rLowFracPct": 0,
+      "zeroDisc": false
+    },
+    {
+      "id": "dinomuseum",
+      "centerH": 11,
+      "r40Min": 11,
+      "r40Max": 11,
+      "r40Range": 0,
+      "rLowFracPct": 0,
+      "zeroDisc": false
+    },
+    {
+      "id": "fangte",
+      "centerH": 0.7,
+      "r40Min": 0.7,
+      "r40Max": 0.7,
+      "r40Range": 0,
+      "rLowFracPct": 5,
+      "zeroDisc": false
+    },
+    {
+      "id": "lanternworld",
+      "centerH": 6.6,
+      "r40Min": 6.6,
+      "r40Max": 6.6,
+      "r40Range": 0,
+      "rLowFracPct": 0,
+      "zeroDisc": false
+    },
+    {
+      "id": "nanhu",
+      "centerH": 0,
+      "r40Min": 0,
+      "r40Max": 0,
+      "r40Range": 0,
+      "rLowFracPct": 33,
+      "zeroDisc": true
+    },
+    {
+      "id": "laoyan",
+      "centerH": 0,
+      "r40Min": 0,
+      "r40Max": 0,
+      "r40Range": 0,
+      "rLowFracPct": 100,
+      "zeroDisc": true
+    },
+    {
+      "id": "ziliujing",
+      "centerH": 0,
+      "r40Min": 0,
+      "r40Max": 0,
+      "r40Range": 0,
+      "rLowFracPct": 100,
+      "zeroDisc": true
+    },
+    {
+      "id": "gongjing",
+      "centerH": 0,
+      "r40Min": 0,
+      "r40Max": 0,
+      "r40Range": 0,
+      "rLowFracPct": 100,
+      "zeroDisc": true
+    },
+    {
+      "id": "zhangboqing",
+      "centerH": 0,
+      "r40Min": 0,
+      "r40Max": 0,
+      "r40Range": 0,
+      "rLowFracPct": 67,
+      "zeroDisc": true
+    },
+    {
+      "id": "aiye",
+      "centerH": 0,
+      "r40Min": 0,
+      "r40Max": 0,
+      "r40Range": 0,
+      "rLowFracPct": 100,
+      "zeroDisc": true
+    },
+    {
+      "id": "wangyemiao",
+      "centerH": 0,
+      "r40Min": 0,
+      "r40Max": 0,
+      "r40Range": 0,
+      "rLowFracPct": 67,
+      "zeroDisc": true
+    },
+    {
+      "id": "cldmuseum",
+      "centerH": 11,
+      "r40Min": 11,
+      "r40Max": 11,
+      "r40Range": 0,
+      "rLowFracPct": 0,
+      "zeroDisc": false
+    },
+    {
+      "id": "zilaostreet",
+      "centerH": 8.6,
+      "r40Min": 8.6,
+      "r40Max": 8.6,
+      "r40Range": 0,
+      "rLowFracPct": 0,
+      "zeroDisc": false
+    }
+  ],
+  "plinth": [
+    {
+      "id": "caideng",
+      "rawW": 104,
+      "rawD": 104,
+      "cap": 132,
+      "w": 104,
+      "d": 104,
+      "bboxOutlier": false,
+      "terrMin": 0.1,
+      "terrMax": 6.4,
+      "top": 6.45,
+      "bottom": -0.7,
+      "hgt": 7.15,
+      "plinth": true,
+      "manual": false,
+      "placeY": 6.45,
+      "fullRange": null,
+      "offenders": []
+    },
+    {
+      "id": "salt",
+      "rawW": 113,
+      "rawD": 99.5,
+      "cap": 88.8,
+      "w": 113,
+      "d": 99.5,
+      "bboxOutlier": false,
+      "terrMin": 7.43,
+      "terrMax": 11,
+      "top": 11.05,
+      "bottom": 6.63,
+      "hgt": 4.42,
+      "plinth": true,
+      "manual": false,
+      "placeY": 11.05,
+      "fullRange": null,
+      "offenders": []
+    },
+    {
+      "id": "shenhai",
+      "rawW": 60.5,
+      "rawD": 58.5,
+      "cap": 76.8,
+      "w": 60.5,
+      "d": 58.5,
+      "bboxOutlier": false,
+      "terrMin": 3.07,
+      "terrMax": 10.9,
+      "top": 10.95,
+      "bottom": 2.27,
+      "hgt": 8.68,
+      "plinth": true,
+      "manual": false,
+      "placeY": 10.95,
+      "fullRange": null,
+      "offenders": []
+    },
+    {
+      "id": "dinomuseum",
+      "rawW": 134.7,
+      "rawD": 76.4,
+      "cap": 124.8,
+      "w": 134.7,
+      "d": 76.4,
+      "bboxOutlier": false,
+      "terrMin": 6.66,
+      "terrMax": 11,
+      "top": 11.05,
+      "bottom": 5.86,
+      "hgt": 5.19,
+      "plinth": true,
+      "manual": false,
+      "placeY": 11.05,
+      "fullRange": null,
+      "offenders": []
+    },
+    {
+      "id": "fangte",
+      "rawW": 132,
+      "rawD": 81.4,
+      "cap": 160.8,
+      "w": 132,
+      "d": 81.4,
+      "bboxOutlier": false,
+      "terrMin": 0.01,
+      "terrMax": 0.7,
+      "top": 0.75,
+      "bottom": -0.79,
+      "hgt": 1.54,
+      "plinth": true,
+      "manual": false,
+      "placeY": 0.75,
+      "fullRange": null,
+      "offenders": []
+    },
+    {
+      "id": "lanternworld",
+      "rawW": 128.1,
+      "rawD": 72.3,
+      "cap": 180,
+      "w": 128.1,
+      "d": 72.3,
+      "bboxOutlier": false,
+      "terrMin": 1.44,
+      "terrMax": 6.6,
+      "top": 6.65,
+      "bottom": 0.64,
+      "hgt": 6.01,
+      "plinth": true,
+      "manual": false,
+      "placeY": 6.65,
+      "fullRange": null,
+      "offenders": []
+    },
+    {
+      "id": "nanhu",
+      "rawW": 178.6,
+      "rawD": 144,
+      "cap": 120,
+      "w": 178.6,
+      "d": 144,
+      "bboxOutlier": false,
+      "terrMin": 0,
+      "terrMax": 1.91,
+      "top": 1.96,
+      "bottom": -0.8,
+      "hgt": 2.76,
+      "plinth": true,
+      "manual": false,
+      "placeY": 1.96,
+      "fullRange": null,
+      "offenders": []
+    },
+    {
+      "id": "laoyan",
+      "rawW": 116,
+      "rawD": 60,
+      "cap": 105.6,
+      "w": 116,
+      "d": 60,
+      "bboxOutlier": false,
+      "terrMin": 0,
+      "terrMax": 1.18,
+      "top": 1.23,
+      "bottom": -0.8,
+      "hgt": 2.03,
+      "plinth": true,
+      "manual": false,
+      "placeY": 1.23,
+      "fullRange": null,
+      "offenders": []
+    },
+    {
+      "id": "ziliujing",
+      "rawW": 88.8,
+      "rawD": 58,
+      "cap": 93.6,
+      "w": 88.8,
+      "d": 58,
+      "bboxOutlier": false,
+      "terrMin": 0,
+      "terrMax": 0.43,
+      "top": 0.48,
+      "bottom": -0.8,
+      "hgt": 1.28,
+      "plinth": false,
+      "manual": false,
+      "placeY": 0,
+      "fullRange": null,
+      "offenders": []
+    },
+    {
+      "id": "gongjing",
+      "rawW": 424.1,
+      "rawD": 815.7,
+      "cap": 115.2,
+      "w": 230.4,
+      "d": 230.4,
+      "bboxOutlier": true,
+      "terrMin": 0,
+      "terrMax": 17.94,
+      "top": 17.99,
+      "bottom": -0.8,
+      "hgt": 18.79,
+      "plinth": false,
+      "manual": true,
+      "placeY": 0,
+      "fullRange": {
+        "terrMin": 0,
+        "terrMax": 34.98,
+        "placeY": 0,
+        "floatMaxM": 0,
+        "buryMaxM": 34.98,
+        "outsideCapPct": 84.7
+      },
+      "offenders": [
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 247,
+          "cx": 148.2,
+          "cz": 346.1,
+          "pos": [
+            148.2,
+            1.3,
+            346.1
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 246.7,
+          "cx": 148.2,
+          "cz": 346.1,
+          "pos": [
+            148.2,
+            -0.2,
+            346.1
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 140.1,
+          "cx": 193.9,
+          "cz": 164.5,
+          "pos": [
+            193.9,
+            1.3,
+            164.5
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 140,
+          "cx": 193.9,
+          "cz": 164.5,
+          "pos": [
+            193.9,
+            -0.2,
+            164.5
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 139.2,
+          "cx": 178.3,
+          "cz": 166.5,
+          "pos": [
+            178.3,
+            0.1,
+            166.5
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 138.5,
+          "cx": 181.6,
+          "cz": 166.1,
+          "pos": [
+            181.6,
+            0.2,
+            166.1
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 138.5,
+          "cx": 174.9,
+          "cz": 167,
+          "pos": [
+            174.9,
+            0.2,
+            167
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 136.2,
+          "cx": 278.6,
+          "cz": -307.2,
+          "pos": [
+            278.6,
+            1.3,
+            -307.2
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 135.8,
+          "cx": 278.6,
+          "cz": -307.2,
+          "pos": [
+            278.6,
+            -0.2,
+            -307.2
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 129.8,
+          "cx": 113.2,
+          "cz": 48.6,
+          "pos": [
+            113.2,
+            0.1,
+            48.6
+          ],
+          "parent": "Group"
+        }
+      ]
+    },
+    {
+      "id": "zhangboqing",
+      "rawW": 112,
+      "rawD": 84,
+      "cap": 86.4,
+      "w": 112,
+      "d": 84,
+      "bboxOutlier": false,
+      "terrMin": 0,
+      "terrMax": 2.06,
+      "top": 2.11,
+      "bottom": -0.8,
+      "hgt": 2.91,
+      "plinth": true,
+      "manual": false,
+      "placeY": 2.11,
+      "fullRange": null,
+      "offenders": []
+    },
+    {
+      "id": "aiye",
+      "rawW": 609.6,
+      "rawD": 345.7,
+      "cap": 86.4,
+      "w": 172.8,
+      "d": 172.8,
+      "bboxOutlier": true,
+      "terrMin": 0,
+      "terrMax": 14.72,
+      "top": 14.77,
+      "bottom": -0.8,
+      "hgt": 15.57,
+      "plinth": false,
+      "manual": true,
+      "placeY": 0,
+      "fullRange": {
+        "terrMin": 0,
+        "terrMax": 21.07,
+        "placeY": 0,
+        "floatMaxM": 0,
+        "buryMaxM": 21.07,
+        "outsideCapPct": 85.8
+      },
+      "offenders": [
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 324.5,
+          "cx": -155.8,
+          "cz": 262.4,
+          "pos": [
+            -155.8,
+            1.3,
+            262.4
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 324.3,
+          "cx": -155.8,
+          "cz": 262.4,
+          "pos": [
+            -155.8,
+            -0.2,
+            262.4
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 205,
+          "cx": 112.3,
+          "cz": 230.5,
+          "pos": [
+            112.3,
+            1.3,
+            230.5
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 204.9,
+          "cx": 112.3,
+          "cz": 230.5,
+          "pos": [
+            112.3,
+            -0.2,
+            230.5
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 72.4,
+          "cx": 254.1,
+          "cz": 274.3,
+          "pos": [
+            254.1,
+            1.3,
+            274.3
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 72,
+          "cx": 254.1,
+          "cz": 274.3,
+          "pos": [
+            254.1,
+            -0.2,
+            274.3
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 43.4,
+          "cx": -39.8,
+          "cz": 243,
+          "pos": [
+            -39.8,
+            0.1,
+            243
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 36.6,
+          "cx": 9,
+          "cz": 230,
+          "pos": [
+            0,
+            2.7,
+            0
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 34.7,
+          "cx": 5.6,
+          "cz": 231,
+          "pos": [
+            0,
+            3.5,
+            -3.5
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 34.7,
+          "cx": 12.4,
+          "cz": 229,
+          "pos": [
+            0,
+            3.5,
+            3.5
+          ],
+          "parent": "Group"
+        }
+      ]
+    },
+    {
+      "id": "wangyemiao",
+      "rawW": 38.1,
+      "rawD": 35,
+      "cap": 69.6,
+      "w": 38.1,
+      "d": 35,
+      "bboxOutlier": false,
+      "terrMin": 0,
+      "terrMax": 0.01,
+      "top": 0.06,
+      "bottom": -0.8,
+      "hgt": 0.86,
+      "plinth": false,
+      "manual": false,
+      "placeY": 0.02,
+      "fullRange": null,
+      "offenders": []
+    },
+    {
+      "id": "cldmuseum",
+      "rawW": 66,
+      "rawD": 46,
+      "cap": 67.2,
+      "w": 66,
+      "d": 46,
+      "bboxOutlier": false,
+      "terrMin": 1.02,
+      "terrMax": 11,
+      "top": 11.05,
+      "bottom": 0.22,
+      "hgt": 10.83,
+      "plinth": true,
+      "manual": false,
+      "placeY": 11.05,
+      "fullRange": null,
+      "offenders": []
+    },
+    {
+      "id": "zilaostreet",
+      "rawW": 1368.8,
+      "rawD": 716.2,
+      "cap": 57.6,
+      "w": 115.2,
+      "d": 115.2,
+      "bboxOutlier": true,
+      "terrMin": 8.69,
+      "terrMax": 11,
+      "top": 11.05,
+      "bottom": 7.89,
+      "hgt": 3.16,
+      "plinth": true,
+      "manual": false,
+      "placeY": 11.05,
+      "fullRange": {
+        "terrMin": 0,
+        "terrMax": 30.06,
+        "placeY": 11.05,
+        "floatMaxM": 11.05,
+        "buryMaxM": 19.01,
+        "outsideCapPct": 98.6
+      },
+      "offenders": [
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 13.2,
+          "cx": -115.3,
+          "cz": 8.5,
+          "pos": [
+            0,
+            3.3,
+            0
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 13.2,
+          "cx": -115.3,
+          "cz": 8.5,
+          "pos": [
+            0,
+            6.9,
+            0
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 13.2,
+          "cx": -125.8,
+          "cz": -5.8,
+          "pos": [
+            0,
+            3.6,
+            0
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 13.2,
+          "cx": -125.8,
+          "cz": -5.8,
+          "pos": [
+            0,
+            7.2,
+            0
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 13.2,
+          "cx": -124.4,
+          "cz": 15.2,
+          "pos": [
+            0,
+            3.6,
+            0
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 13.2,
+          "cx": -124.4,
+          "cz": 15.2,
+          "pos": [
+            0,
+            7.2,
+            0
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 13.2,
+          "cx": -134.9,
+          "cz": 0.8,
+          "pos": [
+            0,
+            3.4,
+            0
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 13.2,
+          "cx": -134.9,
+          "cz": 0.8,
+          "pos": [
+            0,
+            7,
+            0
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 13.2,
+          "cx": -133.4,
+          "cz": 21.8,
+          "pos": [
+            0,
+            3.8,
+            0
+          ],
+          "parent": "Group"
+        },
+        {
+          "name": "",
+          "type": "Mesh",
+          "instanced": false,
+          "mat": "MeshLambertMaterial",
+          "ext": 13.2,
+          "cx": -133.4,
+          "cz": 21.8,
+          "pos": [
+            0,
+            7.4,
+            0
+          ],
+          "parent": "Group"
+        }
+      ]
+    }
+  ]
+}
