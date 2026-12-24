@@ -1,59 +1,31 @@
-// 临时分析：给定起止行，列出自由标识符（用完删除）
 import fs from 'node:fs';
 import esprima from 'esprima';
 import estraverse from 'estraverse';
-const [a, b] = process.argv.slice(2).map(Number);
-const lines = fs.readFileSync(new URL('../src/game.js', import.meta.url), 'utf8').split('\n');
-const block = lines.slice(a - 1, b);
-const code = 'function __wrap(){\n' + block.join('\n') + '\n}';
-let ast;
-try { ast = esprima.parseScript(code, { tolerant: false }); } catch (e) { console.error('parse error', e.message); process.exit(1); }
+const lines = fs.readFileSync('src/game.js','utf8').split('\n');
+const a = Number(process.argv[2]), b = Number(process.argv[3]);
+const code = lines.slice(a-1,b).join('\n');
+const ast = esprima.parseScript(code, { range: true });
 const declared = new Set();
-const refs = new Map();
-const addDecl = (name) => declared.add(name);
-function collectPattern(p, f) {
-  if (!p) return;
-  if (p.type === 'Identifier') f(p.name);
-  else if (p.type === 'ObjectPattern') for (const q of p.properties) collectPattern(q.value || q.argument, f);
-  else if (p.type === 'ArrayPattern') for (const q of p.elements) collectPattern(q, f);
-  else if (p.type === 'AssignmentPattern') collectPattern(p.left, f);
-  else if (p.type === 'RestElement') collectPattern(p.argument, f);
-}
-function isRef(node, parent, key) {
-  if (!parent) return true;
-  if (parent.type === 'MemberExpression' && key === 'property' && !parent.computed) return false;
-  if (parent.type === 'Property' && key === 'key' && !parent.computed && parent.shorthand === false) return false;
-  if (parent.type === 'MethodDefinition' && key === 'key' && !parent.computed) return false;
-  if (parent.type === 'LabeledStatement' || parent.type === 'BreakStatement' || parent.type === 'ContinueStatement') return false;
-  return true;
-}
-const parents = [];
+const free = new Set();
+// crude: collect all declared names anywhere, and identifiers not declared
 estraverse.traverse(ast, {
   enter(node, parent) {
-    if (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') {
-      if (node.id) addDecl(node.id.name);
-      for (const p of node.params) collectPattern(p, addDecl);
+    if (node.type === 'FunctionDeclaration' && node.id) declared.add(node.id.name);
+    if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier') declared.add(node.id.name);
+    if (node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') {
+      for (const p of node.params) { if (p.type === 'Identifier') declared.add(p.name); else if (p.type === 'AssignmentPattern' && p.left.type==='Identifier') declared.add(p.left.name); }
     }
-    if (node.type === 'VariableDeclarator') collectPattern(node.id, addDecl);
-    if (node.type === 'CatchClause' && node.param) collectPattern(node.param, addDecl);
-    if (node.type === 'ClassDeclaration' && node.id) addDecl(node.id.name);
-  },
+    if (node.type === 'CatchClause' && node.param) declared.add(node.param.name);
+  }
 });
-// second pass needs parent context; use this.parents via leave? estraverse replace pattern manual
-function walk(node, parent, key) {
-  if (!node || typeof node.type !== 'string') return;
-  if (node.type === 'Identifier') {
-    if (isRef(node, parent, key)) refs.set(node.name, (refs.get(node.name) || 0) + 1);
+estraverse.traverse(ast, {
+  enter(node, parent) {
+    if (node.type === 'Identifier') {
+      if (parent && ((parent.type === 'MemberExpression' && parent.property === node && !parent.computed) || (parent.type === 'Property' && parent.key === node && !parent.computed && !parent.shorthand))) return;
+      if (parent && parent.type === 'VariableDeclarator' && parent.id === node) return;
+      if (parent && parent.type === 'FunctionDeclaration' && parent.id === node) return;
+      if (!declared.has(node.name)) free.add(node.name);
+    }
   }
-  for (const k of Object.keys(node)) {
-    if (k === 'type' || k === 'loc' || k === 'range') continue;
-    const v = node[k];
-    if (Array.isArray(v)) v.forEach((c, i) => walk(c, node, k, i));
-    else if (v && typeof v.type === 'string') walk(v, node, k);
-  }
-}
-walk(ast, null, null);
-const free = [...refs.entries()].filter(([n]) => !declared.has(n) && !['Math', 'window', 'document', 'console', 'undefined', 'Object', 'Array', 'JSON', 'Number', 'String', 'Boolean', 'Set', 'Map', 'Float32Array', 'Uint8Array', 'Uint16Array', 'Uint32Array', 'Int16Array', 'Infinity', 'NaN', 'Promise', 'Date', 'performance', 'localStorage', 'navigator', 'location', 'requestAnimationFrame', 'setTimeout', 'clearTimeout', 'AudioContext', 'URLSearchParams'].includes(n)).sort((a, b) => b[1] - a[1]);
-console.log('lines', a, '-', b, 'block lines', block.length);
-console.log('FREE:', free.map(([n, c]) => n + ':' + c).join(', '));
-console.log('DECL:', [...declared].sort().join(', '));
+});
+console.log([...free].sort().join('\n'));
