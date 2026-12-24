@@ -4429,9 +4429,32 @@ function buildWaterRibbon(waters, y, polys) {
 function buildNature() {
   waterMat = makeWaterMaterial();
   if (DATA.water.length) {
-    const water = layerize(buildPolygons(DATA.water, waterYFor, () => [46, 122, 164], 0.93, waterMat), LAYER.water);
-    water.userData.zgWater = 'poly';   // V3.8.2 S2：水域多边形（湖/塘），供 check-ground 区分统计
-    scene.add(water);
+    // V4.0 A3 水面单层/贴地规则：小水面（<8 万 m²）若回落到河道水位且轮廓地形高差 >4 m（陡坡溪/塘），
+    // 平面水片无解（必然被埋或悬空）→ 改贴地水面（随本地地形 +0.06 m）；其余保持平面按 waterYFor 抬水。
+    const flatW = [], drapeW = [];
+    for (const w of DATA.water) {
+      const yy = waterYFor(w);
+      let steep = false;
+      if (Math.abs(yy - WATER_Y) < 0.01) {
+        const p = w.p; let area = 0, mn = 1e9, mx = -1e9;
+        for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) area += p[j] * p[i + 1] - p[i] * p[j + 1];
+        area = Math.abs(area) / 2;
+        if (area < 80000) {
+          for (let i = 0; i < p.length; i += 2) { const t = terrSample(p[i], p[i + 1]); if (t < mn) mn = t; if (t > mx) mx = t; }
+          if (mx - mn > 4) steep = true;
+        }
+      }
+      (steep ? drapeW : flatW).push(w);
+    }
+    if (flatW.length) {
+      const water = layerize(buildPolygons(flatW, waterYFor, () => [46, 122, 164], 0.93, waterMat), LAYER.water);
+      water.userData.zgWater = 'poly';   // V3.8.2 S2：水域多边形（湖/塘），供 check-ground 区分统计
+      scene.add(water);
+    }
+    if (drapeW.length) {
+      const dw = buildConformalPolygons(drapeW, 0.06, () => [46, 122, 164], waterMat);
+      if (dw) { const water = layerize(dw, LAYER.water); water.userData.zgWater = 'poly'; scene.add(water); }
+    }
   }
   if (DATA.waters.length) {
     const g = buildWaterRibbon(DATA.waters, 0.15, DATA.water);   // 水面单层：多边形范围内的河道 ribbon 不重复生成

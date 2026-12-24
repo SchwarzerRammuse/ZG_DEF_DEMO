@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T07:37:03.085Z",
+  "date": "2026-12-24T07:54:17.455Z",
   "layers": [
     {
       "layer": 1,
@@ -133,16 +133,29 @@
     },
     {
       "layer": 6,
-      "tris": 7678,
-      "areaKm2": 6.683,
-      "penTris": 46,
-      "penAreaPct": 0.198,
-      "deepTris": 119,
-      "deepAreaPct": 0.577,
-      "rangeMean": 0.1284,
+      "tris": 7614,
+      "areaKm2": 6.68,
+      "penTris": 37,
+      "penAreaPct": 0.197,
+      "deepTris": 64,
+      "deepAreaPct": 0.522,
+      "rangeMean": 0.1266,
       "rangeMax": 26.033,
       "gapMin": -2.964,
       "gapMax": 26.628
+    },
+    {
+      "layer": 6,
+      "tris": 132,
+      "areaKm2": 0.004,
+      "penTris": 0,
+      "penAreaPct": 0,
+      "deepTris": 0,
+      "deepAreaPct": 0,
+      "rangeMean": 0,
+      "rangeMax": 0,
+      "gapMin": 0.06,
+      "gapMax": 0.06
     },
     {
       "layer": 6,
@@ -436,8 +449,8 @@
   },
   "water": {
     "total": {
-      "areaM2": 6683450,
-      "buriedPct": 0.5
+      "areaM2": 6683448,
+      "buriedPct": 0.4
     },
     "river": {
       "areaM2": 1971882,
@@ -449,16 +462,16 @@
         "buriedPct": 0
       },
       "shenhai": {
-        "areaM2": 2549,
-        "buriedPct": 100
+        "areaM2": 2548,
+        "buriedPct": 0
       },
       "dinomuseum": {
-        "areaM2": 925,
-        "buriedPct": 99.4
+        "areaM2": 923,
+        "buriedPct": 0
       },
       "fangte": {
         "areaM2": 2580,
-        "buriedPct": 10.8
+        "buriedPct": 0
       },
       "lanternworld": {
         "areaM2": 3410,
