@@ -398,7 +398,7 @@ function makeSign(text, sub, w, h, bg, fg) {
 // pushQuad 已迁至 core/geom.js（import 引入）
 
 // 世界地形/道路/桥梁/隧道/水面/绿地生成已迁至 world/terrain-build.js：createTerrainBuild({...})
-const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, getWaterMat } = createTerrainBuild({
+const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, getWaterMat, layerOffset } = createTerrainBuild({
   THREE, TERR, DATA, getScene: () => scene, terrSample, drapeCut, BR, getQuality: () => QUALITY, hash01, clamp, waterYFor, WATER_Y,
   makeRoadTexture, makeGroundTexture, makeUrbanTexture, makeWaterMaterial,
   _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon,
@@ -872,7 +872,7 @@ function applyTime() {
 const { renderBigMap, buildBigMapScreen, initMinimap, drawMinimap, updateHUD, refreshAreaName, updateHint, mapView, clickablePOIs, zoomMapAt, resetMapView } = createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer: () => player, cars, monsters, pickups, TIME_MODES, state, nearestCar, rideableDinos, closeMap, teleportTo, getCamYaw: () => camYaw });
 
 // 逐帧更新已迁至 gameplay/update.js：createUpdate({...})
-const { getMoveInput, updatePlayer, animateDino, firePulse, fireRocket, getAimDir, getShotDir, getShotOrigin, updateCar, updateDinos, isInWater, updatePickups, updateAmbient, updateGame } = createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, getCamYaw: () => camYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, pickups, rand, rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer: () => player, getCamera: () => camera, getClock: () => clock, getFerrisWheel: () => ferrisWheel, pointInPoly });
+const { getMoveInput, updatePlayer, animateDino, firePulse, fireRocket, getAimDir, getShotDir, getShotOrigin, updateCar, updateDinos, isInWater, updatePickups, updateAmbient, updateGame } = createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, getCamYaw: () => camYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, pickups, rand, rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer: () => player, getCamera: () => camera, getClock: () => clock, getFerrisWheel: () => ferrisWheel, pointInPoly, rebuildNearby });
 
 // =====================================================================
 //  FLOW: START / PAUSE / MAP / LOAD

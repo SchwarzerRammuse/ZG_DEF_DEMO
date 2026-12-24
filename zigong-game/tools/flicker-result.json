@@ -1,0 +1,178 @@
+{
+  "date": "2026-12-24T14:28:39.147Z",
+  "version": "v2",
+  "threshold": 16,
+  "smoothThreshold": 20,
+  "frames": 5,
+  "method": "freeze=1 + 相机亚像素微抖动 + 仅统计平坦区(上一帧3x3亮度极差<=sth)内的相邻帧变化像素；on=S1生效(layers+near1/far12000) off=S1关闭",
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1050 Ti (0x00001C82) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "perf": {
+    "calls": 381,
+    "tris": 3196258,
+    "meshes": 1941,
+    "quality": "high"
+  },
+  "results": [
+    {
+      "name": "trench_redzone",
+      "q": "cam=-3700,45,2500,-3300,0,2500",
+      "frames": 5,
+      "ms": 10790,
+      "on": {
+        "flatMean": 0.4819,
+        "flatMax": 0.5218,
+        "flatGroundMean": 0.8316,
+        "flatGroundMax": 0.8965,
+        "rawMean": 3.2013,
+        "flatAreaPct": 80.9
+      },
+      "off": {
+        "flatMean": 0.4789,
+        "flatMax": 0.5164,
+        "flatGroundMean": 0.8374,
+        "flatGroundMax": 0.9024,
+        "rawMean": 3.2018,
+        "flatAreaPct": 81
+      },
+      "gainGround": 0.7
+    },
+    {
+      "name": "gongjing",
+      "q": "orbit=gongjing,70,32,90,8",
+      "frames": 5,
+      "ms": 9704,
+      "on": {
+        "flatMean": 0.0869,
+        "flatMax": 0.1602,
+        "flatGroundMean": 0.1341,
+        "flatGroundMax": 0.2454,
+        "rawMean": 0.8841,
+        "flatAreaPct": 89.5
+      },
+      "off": {
+        "flatMean": 0.0897,
+        "flatMax": 0.1436,
+        "flatGroundMean": 0.1389,
+        "flatGroundMax": 0.2191,
+        "rawMean": 0.8814,
+        "flatAreaPct": 89.5
+      },
+      "gainGround": 3.5
+    },
+    {
+      "name": "aiye",
+      "q": "orbit=aiye,60,35,70,8",
+      "frames": 5,
+      "ms": 9631,
+      "on": {
+        "flatMean": 0.0961,
+        "flatMax": 0.1343,
+        "flatGroundMean": 0.1479,
+        "flatGroundMax": 0.2038,
+        "rawMean": 1.1425,
+        "flatAreaPct": 89.7
+      },
+      "off": {
+        "flatMean": 0.0961,
+        "flatMax": 0.1343,
+        "flatGroundMean": 0.1479,
+        "flatGroundMax": 0.2038,
+        "rawMean": 1.145,
+        "flatAreaPct": 89.6
+      },
+      "gainGround": 0
+    },
+    {
+      "name": "oldstreet",
+      "q": "cam=-3560,30,1080,-3500,3,1235",
+      "frames": 5,
+      "ms": 9786,
+      "on": {
+        "flatMean": 0.1091,
+        "flatMax": 0.1374,
+        "flatGroundMean": 0.1746,
+        "flatGroundMax": 0.2174,
+        "rawMean": 0.8972,
+        "flatAreaPct": 88.8
+      },
+      "off": {
+        "flatMean": 0.0723,
+        "flatMax": 0.1018,
+        "flatGroundMean": 0.1149,
+        "flatGroundMax": 0.1631,
+        "rawMean": 0.8417,
+        "flatAreaPct": 88.8
+      },
+      "gainGround": -52
+    },
+    {
+      "name": "caideng",
+      "q": "orbit=caideng,90,40,120,8",
+      "frames": 5,
+      "ms": 9850,
+      "on": {
+        "flatMean": 0.0906,
+        "flatMax": 0.1373,
+        "flatGroundMean": 0.1286,
+        "flatGroundMax": 0.188,
+        "rawMean": 1.003,
+        "flatAreaPct": 86.2
+      },
+      "off": {
+        "flatMean": 0.1168,
+        "flatMax": 0.1639,
+        "flatGroundMean": 0.1611,
+        "flatGroundMax": 0.2229,
+        "rawMean": 1.0489,
+        "flatAreaPct": 86.4
+      },
+      "gainGround": 20.2
+    },
+    {
+      "name": "wangyemiao",
+      "q": "orbit=wangyemiao,70,32,90,8",
+      "frames": 5,
+      "ms": 9528,
+      "on": {
+        "flatMean": 0.0595,
+        "flatMax": 0.0983,
+        "flatGroundMean": 0.0853,
+        "flatGroundMax": 0.1418,
+        "rawMean": 0.7105,
+        "flatAreaPct": 88.2
+      },
+      "off": {
+        "flatMean": 0.0623,
+        "flatMax": 0.0873,
+        "flatGroundMean": 0.0869,
+        "flatGroundMax": 0.1219,
+        "rawMean": 0.7344,
+        "flatAreaPct": 88.2
+      },
+      "gainGround": 1.8
+    },
+    {
+      "name": "far_city",
+      "q": "cam=-3000,220,1500,-1500,0,3000",
+      "frames": 5,
+      "ms": 10387,
+      "on": {
+        "flatMean": 0.0482,
+        "flatMax": 0.0533,
+        "flatGroundMean": 0.0862,
+        "flatGroundMax": 0.0952,
+        "rawMean": 1.053,
+        "flatAreaPct": 78.8
+      },
+      "off": {
+        "flatMean": 0.6956,
+        "flatMax": 0.7857,
+        "flatGroundMean": 1.2474,
+        "flatGroundMax": 1.4086,
+        "rawMean": 2.1111,
+        "flatAreaPct": 78.4
+      },
+      "gainGround": 93.1
+    }
+  ]
+}

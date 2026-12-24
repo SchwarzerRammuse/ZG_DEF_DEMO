@@ -694,5 +694,5 @@ export function createTerrainBuild({ THREE, TERR, DATA, getScene, terrSample, dr
     if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [84, 152, 96]);
   }
 
-  return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, getWaterMat: () => waterMat };
+  return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, getWaterMat: () => waterMat, layerOffset };
 }

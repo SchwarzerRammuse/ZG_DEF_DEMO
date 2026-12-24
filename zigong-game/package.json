@@ -22,7 +22,7 @@
     "handoff:c5": "node tools/cliff-handoff-c5.mjs",
     "diagnose:cliff": "node tools/cliff-diagnose.mjs",
     "verify:local": "npm run verify:data && npm run smoke && npm run verify:ground && npm run verify:pad && npm run verify:nateng && npm run verify:perf",
-    "verify:build": "node tools/build-guard.mjs"
+    "verify:build": "node tools/build-guard.mjs && node tools/check-scope.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

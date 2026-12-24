@@ -1,3 +1,4 @@
+import { REBUILD_HOLD_SEC } from '../core/constants.js';
 // HUD / 小地图 / 大地图：createHud({...})
 export function createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer, cars, monsters, pickups, TIME_MODES, state, nearestCar, rideableDinos, closeMap, teleportTo, getCamYaw }) {
   let bigMapCanvas;
@@ -345,7 +346,7 @@ function updateHUD(dt) {
   } else $('challengeBar').hidden = true;
   // rebuild
   $('rebuildProgress').hidden = state.rebuildHold <= 0.01;
-  $('rebuildFill').style.width = clamp(state.rebuildHold / 0.8, 0, 1) * 100 + '%';
+  $('rebuildFill').style.width = clamp(state.rebuildHold / REBUILD_HOLD_SEC, 0, 1) * 100 + '%';
   // minimap
   drawMinimap();
   // area name every 0.35s

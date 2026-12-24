@@ -1,3 +1,4 @@
+import { AUDIO_MASTER_GAIN } from '../core/constants.js';
 // 程序化音效（WebAudio 振荡器 + 噪声）：initAudio / tone / noise / sfx
 export function createAudio({ state }) {
   let actx = null, masterGain = null, noiseBuf = null;
@@ -8,7 +9,7 @@ export function createAudio({ state }) {
       actx = new AC();
       if (actx.state === 'suspended' && actx.resume) actx.resume().catch(() => {});
       masterGain = actx.createGain();
-      masterGain.gain.value = state.muted ? 0 : 0.2;
+      masterGain.gain.value = state.muted ? 0 : AUDIO_MASTER_GAIN;
       masterGain.connect(actx.destination);
       const len = actx.sampleRate * 1.2;
       noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
@@ -53,7 +54,7 @@ export function createAudio({ state }) {
     }
   }
   function setMasterMuted(muted) {
-    if (masterGain) masterGain.gain.value = muted ? 0 : 0.2;
+    if (masterGain) masterGain.gain.value = muted ? 0 : AUDIO_MASTER_GAIN;
   }
   return { initAudio, tone, noise, sfx, setMasterMuted };
 }

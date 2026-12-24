@@ -444,7 +444,7 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
     hitMarker();
     if (m.hp <= 0) {
       m.alive = false;
-      scene.remove(m.model);
+      getScene().remove(m.model);
       spawnDebrisBurst(m.x, 2 * m.scale, m.z, m.boss ? 26 : 10, m.boss ? [255, 150, 90] : [130, 232, 255], m.boss ? 12 : 7);
       addScore(m.boss ? 1200 : 160, hitPos || new THREE.Vector3(m.x, 2, m.z));
       state.kills++;

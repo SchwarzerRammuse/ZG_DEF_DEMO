@@ -55,6 +55,39 @@ const cases = [
     url: pathToFileURL(path.join(root, 'dist/index.html')).href + '?autostart=1&time=1&test=boom&nolock=1',
     waitFor: () => window.__zgBooted === true && window.__zgTestOk === 'boom',
   },
+  {
+    // R10 返工：交互回归（静音 / 长按 E 重建 / 层序探针）
+    name: '静态站点版 · 交互回归',
+    url: pathToFileURL(path.join(root, 'dist/index.html')).href + '?autostart=1&nolock=1',
+    waitFor: () => window.__zgBooted === true && window.__zgCtl && window.__zgCtl.state.mode === 'play',
+    run: async (page) => {
+      await page.click('#btnMute');
+      await page.click('#btnMute');
+      await page.keyboard.down('KeyE');
+      await new Promise((r) => setTimeout(r, 1200));
+      await page.keyboard.up('KeyE');
+      const layers = await page.evaluate(() => window.__zgCtl.layers(true));
+      const layersOff = await page.evaluate(() => window.__zgCtl.layers(false));
+      if (!(layers > 0) || layers !== layersOff) throw new Error(`layers() 异常: ${layers}/${layersOff}`);
+    },
+  },
+  {
+    // R10 返工：触屏跳跃（?touch=1 点 #tJump）
+    name: '静态站点版 · 触屏跳跃',
+    url: pathToFileURL(path.join(root, 'dist/index.html')).href + '?autostart=1&nolock=1&touch=1',
+    waitFor: () => window.__zgBooted === true && window.__zgCtl && window.__zgCtl.state.mode === 'play',
+    run: async (page) => {
+      const touch = await page.evaluate(() => {
+        const el = document.getElementById('tJump');
+        el.dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true }));
+        return window.__zgCtl.state.isTouch;
+      });
+      if (!touch) throw new Error('touch=1 未启用触屏模式');
+      await new Promise((r) => setTimeout(r, 250));
+      const held = await page.evaluate(() => window.__zgCtl.keys[' ']);
+      if (held !== false) throw new Error('触屏跳跃后空格键位卡死');
+    },
+  },
 ];
 
 const browser = await puppeteer.launch({ executablePath: chromePath, headless: true, args });
@@ -77,6 +110,10 @@ for (const c of cases) {
     await page.goto(c.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForFunction(c.waitFor, { timeout: 180000, polling: 500 });
     await new Promise((r) => setTimeout(r, 1500));
+    if (c.run) {
+      await c.run(page);
+      await new Promise((r) => setTimeout(r, 300));
+    }
     const shot = path.join(shotDir, c.name.replace(/[^\w\u4e00-\u9fa5]+/g, '_') + '.png');
     await page.screenshot({ path: shot });
     if (errors.length) throw new Error(errors.slice(0, 5).join(' | '));

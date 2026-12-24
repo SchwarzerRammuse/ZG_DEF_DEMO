@@ -1,3 +1,4 @@
+import { JUMP_BUFFER_SEC } from '../core/constants.js';
 // 键盘/鼠标/触屏输入：initInput / setupTouch：createInput({...})
 export function createInput({ $, clamp, sfx, setAudioMuted, state, keys, touch, canvas, helpScreen, getPlayer, getCamYaw, setCamYaw, getCamPitch, setCamPitch, closeMap, openMap, pauseGame, resumeGame, resetMapView, zoomMapAt, cycleTime, interact, setWeapon, shockwave, toggleWave, toggleView, toggleLookMode, enableFreeLook, requestLock, syncLookClass, toast }) {
 // =====================================================================
@@ -25,7 +26,7 @@ function initInput() {
     if (e.repeat) { keys[k] = true; return; }
     keys[k] = true;
     // 跳跃缓冲：低帧率时一次短按可能在两帧之间按下又松开，必须在 keydown 直接记账
-    if (k === ' ' && !getPlayer().inCar && !getPlayer().onDino) getPlayer().jumpBuf = 0.18;
+    if (k === ' ' && !getPlayer().inCar && !getPlayer().onDino) getPlayer().jumpBuf = JUMP_BUFFER_SEC;
     switch (k) {
       case '1': setWeapon(0); break;
       case '2': setWeapon(1); break;
@@ -150,7 +151,7 @@ function setupTouch() {
     el.addEventListener('touchend', (e) => { e.preventDefault(); e.stopPropagation(); if (off) off(); }, { passive: false });
   };
   bind('tFire', () => { keys.fire = true; }, () => { keys.fire = false; });
-  bind('tJump', () => { keys[' '] = true; if (player && !getPlayer().inCar && !getPlayer().onDino) getPlayer().jumpBuf = 0.18; setTimeout(() => { keys[' '] = false; }, 120); });
+  bind('tJump', () => { keys[' '] = true; if (getPlayer() && !getPlayer().inCar && !getPlayer().onDino) getPlayer().jumpBuf = JUMP_BUFFER_SEC; setTimeout(() => { keys[' '] = false; }, 120); });
   bind('tAct', () => interact());
   bind('tWeapon', () => setWeapon(state.weapon === 0 ? 1 : 0));
 }

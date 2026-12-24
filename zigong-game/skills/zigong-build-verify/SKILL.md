@@ -8,7 +8,8 @@ description: 《守护盐都》项目的构建、冒烟与无头截图验证流�
 ## 目录约定
 
 - 工程根：`<repo>/zigong-game/`（本机：`C:\Users\laiju\Desktop\GTAZG_DEMO\zigong-game`）
-- 源码：`src/game.js`（ESM 入口 + 内部 IIFE，约 1,247 行）、`src/core/*.js`、`src/terrain/*.js`、`src/render/*.js`、`src/city/*.js`、`src/world/*.js`、`src/actors/*.js`、`src/fx/*.js`、`src/audio/*.js`、`src/ui/*.js`、`src/gameplay/*.js`、`src/input/*.js`（A1 拆分模块：`core/{geom,terrain,water,bridge}`、`terrain/{conformal,surface,water-ribbon}`、`render/{textures,materials,facade-material}`、`city/{buildings,cluster-geometry,landmark-helpers,landmark-utils,landmarks}`、`world/{terrain-build,scenery}`、`actors/{models,vehicles,peds}`、`fx/effects`、`audio/sfx`、`ui/hud`、`gameplay/{actions,update}`、`input/controls`）、`src/index.html`、`src/style.css`；构建时由 `tools/bundle-game.mjs`（esbuild `bundle/format:iife`）打包为单段脚本，产物仍是单文件
+- 源码：`src/game.js`（ESM 入口 + 内部 IIFE，约 1,249 行）、`src/core/*.js`、`src/terrain/*.js`、`src/render/*.js`、`src/city/*.js`、`src/world/*.js`、`src/actors/*.js`、`src/fx/*.js`、`src/audio/*.js`、`src/ui/*.js`、`src/gameplay/*.js`、`src/input/*.js`（R10 返工后共 33 个源文件：`core/{geom,terrain,water,bridge,constants}`、`terrain/{conformal,surface,water-ribbon}`、`render/{textures,materials,facade-material}`、`city/{buildings,cluster-geometry,landmark-helpers,landmark-utils,landmarks(+main1/main2/gongjing-parts/gongjing/east)}`、`world/{terrain-build,scenery}`、`actors/{models,vehicles,peds}`、`fx/effects`、`audio/sfx`、`ui/hud`、`gameplay/{actions,update}`、`input/controls`）、`src/index.html`、`src/style.css`；构建时由 `tools/bundle-game.mjs`（esbuild `bundle/format:iife`）打包为单段脚本，产物仍是单文件
+- 新增安全网（R10 返工）：`tools/check-scope.mjs` 未声明引用扫描（已并入 `npm run verify:build`）；`tools/build-guard.mjs` 的 `assertSourceTree` 扫描 `src/**/*.js` 全量；`tools/smoke.mjs` 共 4 条（单文件启动 / 静态站爆炸 / 交互回归 静音+长按E+layers / 触屏跳跃）
 - 产物：`zigong-game/dist/*`（不入库）+ `<repo>/守护盐都.html`（单文件离线版，入库）
 - 依赖：`npm install` 后只有 `esbuild` 与 `puppeteer-core`
 - Chrome：`C:\Program Files\Google\Chrome\Application\chrome.exe`

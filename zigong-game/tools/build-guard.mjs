@@ -27,23 +27,42 @@ export function detectThreeRevision(three) {
   return m ? m[1] : null;
 }
 
-export function assertSources({ game, three, html, data }) {
-  if (typeof game === 'string') {
-    // 1) 语法校验（A1 起 game.js 为 ESM 源码，用 esbuild 解析而非 vm.Script；不执行）
-    if (/^\s*(import|export)\s/m.test(game)) transformSync(game, { loader: 'js', format: 'esm', target: 'es2020' });
-    else new vm.Script(game, { filename: 'src/game.js' });
-    // 2) 禁令：eval / fetch / sourceMappingURL / 外部存储（localStorage 仅允许 zg_quality）
-    if (/\bsourceMappingURL\b/.test(game)) throw new Error('A2 guard: game.js 含 sourceMappingURL');
-    if (/\beval\s*\(/.test(game)) throw new Error('A2 guard: game.js 含 eval(');
-    if (/\bfetch\s*\(/.test(game)) throw new Error('A2 guard: game.js 含 fetch(');
-    if (/new\s+XMLHttpRequest\b/.test(game)) throw new Error('A2 guard: game.js 含 XMLHttpRequest');
-    const lines = game.split('\n');
-    lines.forEach((ln, i) => {
-      if (ln.includes('localStorage') && !ln.includes('zg_quality')) {
-        throw new Error(`A2 guard: game.js:${i + 1} localStorage 仅允许 zg_quality 键`);
-      }
-    });
+function checkSourceText(name, code) {
+  // 1) 语法校验（A1 起为 ESM 源码，用 esbuild 解析而非 vm.Script；不执行）
+  if (/^\s*(import|export)\s/m.test(code)) transformSync(code, { loader: 'js', format: 'esm', target: 'es2020' });
+  else new vm.Script(code, { filename: name });
+  // 2) 禁令：eval / fetch / sourceMappingURL / 外部存储（localStorage 仅允许 zg_quality）
+  if (/\bsourceMappingURL\b/.test(code)) throw new Error(`A2 guard: ${name} 含 sourceMappingURL`);
+  if (/\beval\s*\(/.test(code)) throw new Error(`A2 guard: ${name} 含 eval(`);
+  if (/\bfetch\s*\(/.test(code)) throw new Error(`A2 guard: ${name} 含 fetch(`);
+  if (/new\s+XMLHttpRequest\b/.test(code)) throw new Error(`A2 guard: ${name} 含 XMLHttpRequest`);
+  code.split('\n').forEach((ln, i) => {
+    if (ln.includes('localStorage') && !ln.includes('zg_quality')) {
+      throw new Error(`A2 guard: ${name}:${i + 1} localStorage 仅允许 zg_quality 键`);
+    }
+  });
+}
+
+// R10 P1-2：源码安全网覆盖 src/**/*.js 全部模块（不再只扫 game.js）
+export function assertSourceTree(srcDir) {
+  const out = [];
+  const walk = (dir) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(p);
+      else if (ent.name.endsWith('.js')) out.push(p);
+    }
+  };
+  walk(srcDir);
+  for (const file of out.sort()) {
+    const rel = path.relative(path.resolve(srcDir, '..'), file).replace(/\\/g, '/');
+    checkSourceText(rel, fs.readFileSync(file, 'utf8'));
   }
+  return out.length;
+}
+
+export function assertSources({ game, three, html, data }) {
+  if (typeof game === 'string') checkSourceText('game.js', game);
   if (typeof three === 'string') {
     const rev = detectThreeRevision(three);
     if (rev !== THREE_REVISION) throw new Error(`A2 guard: three.js 主版本号 r${rev ?? '未知'} 不是 r${THREE_REVISION}（阶段 D 前锁定）`);
@@ -85,8 +104,9 @@ export function assertArtifact(out) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const src = (f) => fs.readFileSync(path.join(root, f), 'utf8');
-  assertSources({ game: src('src/game.js'), three: src('vendor/three.min.js'), html: src('src/index.html'), data: src('data/game-data.json') });
-  console.log('A2 guard: 源码自检 OK（语法 / 禁令 / three r' + THREE_REVISION + '）');
+  const nFiles = assertSourceTree(path.join(root, 'src'));
+  assertSources({ three: src('vendor/three.min.js'), html: src('src/index.html'), data: src('data/game-data.json') });
+  console.log(`A2 guard: 源码自检 OK（${nFiles} 个模块，语法 / 禁令 / three r${THREE_REVISION}）`);
   const outFile = path.resolve(root, '..', '守护盐都.html');
   if (fs.existsSync(outFile)) {
     const r = assertArtifact(fs.readFileSync(outFile, 'utf8'));

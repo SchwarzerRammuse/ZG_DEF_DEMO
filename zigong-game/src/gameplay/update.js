@@ -1,5 +1,6 @@
+import { REBUILD_HOLD_SEC } from '../core/constants.js';
 // 逐帧更新：玩家/载具/恐龙/拾取物/怪物与总调度：createUpdate({...})
-export function createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake, setCamShake, getCamYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, pickups, rand, rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer, getCamera, getClock, getFerrisWheel, pointInPoly }) {
+export function createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake, setCamShake, getCamYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, pickups, rand, rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer, getCamera, getClock, getFerrisWheel, pointInPoly, rebuildNearby }) {
 // =====================================================================
 //  GAME UPDATE
 // =====================================================================
@@ -114,7 +115,7 @@ function updatePlayer(dt) {
   // rebuild hold
   if (keys['e']) {
     state.rebuildHold += dt;
-    if (state.rebuildHold >= 0.8) { state.rebuildHold = 0; rebuildNearby(260); }
+    if (state.rebuildHold >= REBUILD_HOLD_SEC) { state.rebuildHold = 0; rebuildNearby(260); }
   } else state.rebuildHold = 0;
 }
 
