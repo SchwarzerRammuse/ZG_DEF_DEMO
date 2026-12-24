@@ -12,7 +12,11 @@
     "check:stats": "node tools/check-stats.mjs",
     "check:landmarks": "node tools/check-landmarks.mjs",
     "check": "node tools/check-landmarks.mjs && node tools/check-stats.mjs --strict",
-    "perf": "node tools/perf.mjs"
+    "perf": "node tools/perf.mjs",
+    "verify:data": "npm run check && node tools/bridge-water-qc.mjs && node tools/bridge-tag-diagnose.mjs",
+    "verify:ground": "node tools/check-ground.mjs --gate",
+    "verify:perf": "node tools/perf.mjs",
+    "verify:local": "npm run verify:data && npm run smoke && npm run verify:ground && npm run verify:perf"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

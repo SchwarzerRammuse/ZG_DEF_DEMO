@@ -1,19 +1,19 @@
 {
-  "version": 1,
+  "version": 2,
   "updated": "2026-12-24",
-  "note": "V4.0 P0-1③ 桥面净空硬门禁白名单：仅允许『跨山脊疑似误标』(needLift > 5 m，桥面按基线纵断面未抬升) 的桥在此登记；按 (x,z) ±5 m 与运行时 stat.humpSuspects 匹配。未登记的 humpSuspect 使 --gate FAIL；登记项不再出现在 humpSuspects 时 GATE WARN 提示销账。每条须写 reason 与销账路径。",
+  "note": "V4.0 P0-1③ 桥面净空硬门禁白名单：仅允许『跨山脊疑似误标』(needLift > 5 m，桥面按基线纵断面未抬升) 的桥在此登记；按 (x,z) ±5 m 与运行时 stat.humpSuspects 匹配。未登记的 humpSuspect 使 --gate FAIL；登记项不再出现在 humpSuspects 时 GATE WARN 提示销账。每条须写 reason 与 ticket（销账去向）。ticket 含义见 tools/bridge-tag-diagnose.json（诊断工具 tools/bridge-tag-diagnose.mjs）。",
   "allow": [
-    { "x": -6470, "z": 4525, "reason": "两端地形 0/0 m，疑似 0 m 干地假山（needLift 13.1 m）；待 0 m 干地修复后重判，不改桥", "ticket": "0m-dryland" },
-    { "x": -6659, "z": 4518, "reason": "两端地形 0/0 m，疑似 0 m 干地假山（needLift 12.15 m）；待 0 m 干地修复后重判，不改桥", "ticket": "0m-dryland" },
-    { "x": -6475, "z": 4538, "reason": "两端地形 0/0 m，疑似 0 m 干地假山（needLift 5.47 m）；待 0 m 干地修复后重判，不改桥", "ticket": "0m-dryland" },
-    { "x": 1888, "z": 4738, "reason": "跨山脊疑似 OSM bridge 标签误标（两端 4.28/4.23 m，needLift 14.73 m）；待 bridge 标签 vs 水体距离质检诊断", "ticket": "osm-bridge-tag" },
-    { "x": -4882, "z": 2144, "reason": "汇园路：跨山脊（两端 6.31/6.45 m，needLift 10.17 m）；待 bridge 标签 vs 水体距离质检诊断", "ticket": "osm-bridge-tag" },
-    { "x": -42, "z": -2915, "reason": "燊海井路：跨山脊（两端 4.84/2.72 m，needLift 9.12 m）；待 bridge 标签 vs 水体距离质检诊断", "ticket": "osm-bridge-tag" },
-    { "x": -9190, "z": 4054, "reason": "跨山脊（两端 0.8/4.25 m，needLift 7.02 m）；待 bridge 标签 vs 水体距离质检诊断", "ticket": "osm-bridge-tag" },
-    { "x": -2752, "z": 5528, "reason": "迎宾大道：跨山脊（两端 1.3/0.65 m，needLift 6.81 m）；待 bridge 标签 vs 水体距离质检诊断", "ticket": "osm-bridge-tag" },
-    { "x": 1982, "z": 4864, "reason": "跨山脊（两端 0.9/2.36 m，needLift 6.69 m）；待 bridge 标签 vs 水体距离质检诊断", "ticket": "osm-bridge-tag" },
-    { "x": -9463, "z": 3883, "reason": "跨山脊（两端 1.8/3.09 m，needLift 6.53 m）；待 bridge 标签 vs 水体距离质检诊断", "ticket": "osm-bridge-tag" },
-    { "x": -7267, "z": 2811, "reason": "跨山脊（两端 3.12/3.87 m，needLift 6.16 m）；待 bridge 标签 vs 水体距离质检诊断", "ticket": "osm-bridge-tag" },
-    { "x": 2222, "z": 4655, "reason": "跨山脊（两端 1.42/0.97 m，needLift 5.01 m，刚过阈值）；待 bridge 标签 vs 水体距离质检诊断", "ticket": "osm-bridge-tag" }
+    { "x": -6470, "z": 4525, "ticket": "0m-dryland", "reason": "两端地形 0/0 m，疑似 0 m 干地假山（needLift 13.1 m）；OSM way 1036453628 bridge=yes layer=1 tertiary；待 0 m 干地修复后重判，不改桥" },
+    { "x": -6659, "z": 4518, "ticket": "0m-dryland", "reason": "两端地形 0/0 m，疑似 0 m 干地假山（needLift 12.15 m）；OSM way 1036453629 bridge=yes layer=1 tertiary；待 0 m 干地修复后重判，不改桥" },
+    { "x": -6475, "z": 4538, "ticket": "0m-dryland", "reason": "两端地形 0/0 m，疑似 0 m 干地假山（needLift 5.47 m）；OSM way 1036453631 bridge=yes layer=1 trunk；待 0 m 干地修复后重判，不改桥" },
+    { "x": 1888, "z": 4738, "ticket": "ramp-overpass", "reason": "OSM way 876473655 bridge=yes tertiary_link oneway（无 layer，立交匝道），非标签误标；DEM 无路堑，桥面基线被山脊盖住（needLift 14.73 m）——待阶段 B/C 高架单列策略处理" },
+    { "x": -4882, "z": 2144, "ticket": "rail-overpass", "reason": "汇园路：OSM way 459259422 bridge=yes secondary（无 layer），沿线与铁轨斜交 4.6 m（疑跨铁路桥）；needLift 10.17 m 来自山脊 DEM——待铁路/道路交叉断面确认后再定" },
+    { "x": -42, "z": -2915, "ticket": "overpass-layer1", "reason": "燊海井路：OSM way 1215715410 bridge=yes layer=1 primary，跨路高架（下穿 c=2 路 1.1 m），非标签误标；DEM 无路堑（needLift 9.12 m，距水 24.5 m）——待阶段 B/C 高架单列" },
+    { "x": -9190, "z": 4054, "ticket": "overpass-layer1", "reason": "OSM way 986521371 bridge=yes layer=1 tertiary，跨主干路（c=0 w=16 下穿），非标签误标；needLift 7.02 m——待阶段 B/C 高架单列" },
+    { "x": -2752, "z": 5528, "ticket": "overpass-layer1", "reason": "迎宾大道：OSM way 1161614752 bridge=yes layer=1 primary，跨路（c=0 w=8 / c=1 下穿），非标签误标；needLift 6.81 m（距水 65.5 m）——待阶段 B/C 高架单列" },
+    { "x": 1982, "z": 4864, "ticket": "overpass-layer1", "reason": "OSM way 877380359 bridge=yes layer=1 tertiary_link，立交匝道跨路，非标签误标；needLift 6.69 m——待阶段 B/C 高架单列" },
+    { "x": -9463, "z": 3883, "ticket": "overpass-layer1", "reason": "OSM way 986521370 bridge=yes layer=1 tertiary，跨主干路（c=0 w=16 下穿），非标签误标；needLift 6.53 m——待阶段 B/C 高架单列" },
+    { "x": 2222, "z": 4655, "ticket": "overpass-layer1", "reason": "OSM way 877380361 bridge=yes layer=1 tertiary_link，立交匝道，非标签误标；needLift 5.01 m——待阶段 B/C 高架单列" },
+    { "x": -7267, "z": 2811, "ticket": "water-buried", "reason": "OSM way 864965518 bridge=yes layer=1 primary，压在水面 0 m（跨河真桥），但 DEM 高出基线 6.16 m——与「水面被埋 / 地形单层」同源，待水面单层规则与数据侧水面判定后重判" }
   ]
 }
