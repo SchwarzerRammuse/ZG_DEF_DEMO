@@ -12,14 +12,19 @@ const NO_GATE = args.includes('--no-gate');
 const CHROME = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const DIST = arg('--url', path.resolve(__dirname, '..', 'dist', 'index.html'));
 const Q = arg('--q', '');
+// 4 机位定义；minFps 阈值统一读 perf-baseline.json 的 shotsMinFps（V4.0 布线：不再硬编码）
 const SHOTS = [
-  { name: 'spawn', q: 'autostart=1&clean=1&time=1&nolock=1', minFps: 30 },
-  { name: 'street', q: 'autostart=1&clean=1&time=1&nolock=1&cam=-3560,30,1080,-3500,3,1235', minFps: 24 },
-  { name: 'cldmuseum_orbit', q: 'autostart=1&clean=1&time=1&nolock=1&orbit=cldmuseum,70,32,90,8', minFps: 30 },
-  { name: 'top', q: 'autostart=1&clean=1&time=1&nolock=1&top=1', minFps: 15 },
+  { name: 'spawn', q: 'autostart=1&clean=1&time=1&nolock=1' },
+  { name: 'street', q: 'autostart=1&clean=1&time=1&nolock=1&cam=-3560,30,1080,-3500,3,1235' },
+  { name: 'cldmuseum_orbit', q: 'autostart=1&clean=1&time=1&nolock=1&orbit=cldmuseum,70,32,90,8' },
+  { name: 'top', q: 'autostart=1&clean=1&time=1&nolock=1&top=1' },
 ];
 const BASE_PATH = path.resolve(__dirname, 'perf-baseline.json');
 const baseline = fs.existsSync(BASE_PATH) ? JSON.parse(fs.readFileSync(BASE_PATH, 'utf8')) : { thresholds: { calls: 800, meshes: 2000, bootMs: 10000 } };
+// 与 perf-baseline.json 现有值相同的兜底（仅在缺文件/缺键时使用）
+const MIN_FPS_FALLBACK = { spawn: 30, street: 24, cldmuseum_orbit: 30, top: 15 };
+const shotsMinFps = baseline.shotsMinFps || {};
+for (const sh of SHOTS) if (typeof shotsMinFps[sh.name] !== 'number') console.log(`WARN perf-baseline.json 缺少 shotsMinFps.${sh.name}，用兜底 ${MIN_FPS_FALLBACK[sh.name]}`);
 
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: 'new',
@@ -61,8 +66,8 @@ fs.writeFileSync(path.resolve(__dirname, 'perf-result.json'), JSON.stringify(out
 console.log('GPU:', gpu);
 let fail = 0;
 for (const r of results) {
-  const sh = SHOTS.find((s) => s.name === r.name);
-  if (r.fps < sh.minFps) { console.log(`FAIL fps ${r.name}: ${r.fps} < ${sh.minFps}`); fail++; }
+  const minFps = typeof shotsMinFps[r.name] === 'number' ? shotsMinFps[r.name] : MIN_FPS_FALLBACK[r.name];
+  if (r.fps < minFps) { console.log(`FAIL fps ${r.name}: ${r.fps} < ${minFps}`); fail++; }
 }
 const maxCalls = Math.max(...results.map((r) => r.calls));
 const maxMeshes = Math.max(...results.map((r) => r.meshes));
@@ -70,6 +75,8 @@ const maxBoot = Math.max(...results.map((r) => r.bootMs));
 const th = baseline.thresholds || { calls: 800, meshes: 2000, bootMs: 10000 };
 for (const r of results) { const lim = r.shadow ? (th.callsShadow || 1200) : (th.calls || 800); if (r.calls > lim) { console.log(`FAIL calls ${r.name}: ${r.calls} > ${lim} (${r.shadow ? '阴影开' : '阴影关'})`); fail++; } }
 if (maxMeshes > th.meshes) { console.log(`FAIL meshes ${maxMeshes} > ${th.meshes}`); fail++; }
-if (maxBoot > th.bootMs) { console.log(`FAIL bootMs ${maxBoot} > ${th.bootMs}`); fail++; }
+// V4.0 复核决定：bootMs 阈值（10000）作为旧架构基线的一部分不改动，但**降级为 WARN、不计入 fail**——
+// 干净基线（baseline/v382/perf.txt）实测 street bootMs=10391 已 FAIL，boot 对机器负载敏感；留到阶段 B 重定基线时一并定。
+if (maxBoot > th.bootMs) { console.log(`WARN bootMs ${maxBoot} > ${th.bootMs}（仅告警，不计入 fail）`); }
 console.log(fail ? `perf FAILED (${fail})` : 'perf PASSED');
 if (fail && !NO_GATE) process.exit(1);

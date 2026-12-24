@@ -1,0 +1,10 @@
+{
+  "version": 3,
+  "updated": "2026-12-24",
+  "note": "V4.0 P0-1③ 桥面净空硬门禁白名单：仅允许『跨山脊疑似误标』(needLift > 5 m，桥面按基线纵断面未抬升) 的桥在此登记；按 (x,z) ±5 m 与运行时 stat.humpSuspects 匹配。未登记的 humpSuspect 使 --gate FAIL；登记项不再出现在 humpSuspects 时 GATE WARN 提示销账。v3（2026-12-24，A3 process-terrain R5 重写后重标）：地形撤 BASE_DROP/取消压平归零后 humpSuspect 12→3（0 m 干地 3 条、汇园路、立交匝道等 9 条随地形修复自然消解），剩余 3 条均为 layer=1 跨路高架（DEM 无路堑），待阶段 B/C「高架单列」销账。",
+  "allow": [
+    { "x": -42, "z": -2915, "ticket": "overpass-layer1", "reason": "燊海井路：OSM way 1215715410 bridge=yes layer=1 primary，跨路高架（下穿 c=2 路 1.1 m），非标签误标；DEM 无路堑，needLift 9.13 m——待阶段 B/C 高架单列" },
+    { "x": -196, "z": -2839, "ticket": "overpass-layer1", "reason": "燊海井路：OSM way 1215715411 bridge=yes layer=1 primary，非标签误标；needLift 7.83 m——待阶段 B/C 高架单列" },
+    { "x": -2216, "z": 5733, "ticket": "overpass-layer1", "reason": "迎宾大道：OSM way 1161614753 bridge=yes layer=1 primary，跨路（c=0/1 下穿），非标签误标；needLift 9.02 m——待阶段 B/C 高架单列" }
+  ]
+}

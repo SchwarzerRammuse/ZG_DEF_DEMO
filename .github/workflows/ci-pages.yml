@@ -30,6 +30,8 @@ jobs:
           cache-dependency-path: zigong-game/package-lock.json
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+      - name: Data checks (offline: landmarks / stats strict / bridge QC)
+        run: npm run verify:data
       - name: Build single-file offline game
         run: npm run build
       - name: Build static site (dist)

@@ -1,0 +1,149 @@
+{
+  "date": "2026-12-24T05:23:42.692Z",
+  "method": "hump 目标来自 tools/bridge-water-qc.json.humpSuspects；OSM way 按 bridge 标签 + 与桥面采样点最小距离 ≤10 m 匹配 raw_osm_features.json ∪ feat_*.json（raw 合并结果与 feat_west_r0 不同步，须取并集）；cross = 桥面沿线 ≤8 m 斜交（夹角≥25°）穿过的其他道路/铁轨（已排除续接与双幅并行）；label 启发式：cross-water（dWater≤1 m）/ likely-overpass（layer≥1 或 有下穿道路/铁轨）/ culvert-or-ditch（≤80 m 近水但不压水）/ likely-mislabel（其余）",
+  "summary": {
+    "likely-overpass": 3
+  },
+  "rows": [
+    {
+      "n": "燊海井路",
+      "x": -42,
+      "z": -2915,
+      "c": 0,
+      "w": 14,
+      "L": 172,
+      "needLift": 9.13,
+      "dWaterM": 24.5,
+      "beyondThr": false,
+      "osmId": 1215715410,
+      "osmMatchD": 0,
+      "tags": {
+        "bridge": "yes",
+        "layer": "1",
+        "highway": "primary",
+        "oneway": "yes",
+        "name": "燊海井路"
+      },
+      "osmLen": 172,
+      "cross": [
+        {
+          "kind": "road",
+          "n": "(未命名)",
+          "c": 2,
+          "w": 4,
+          "b": false,
+          "tn": false,
+          "d": 1.1,
+          "ang": 56,
+          "x": -749,
+          "z": -2819,
+          "L": 1166
+        }
+      ],
+      "layerTag": 1,
+      "label": "likely-overpass"
+    },
+    {
+      "n": "迎宾大道",
+      "x": -2216,
+      "z": 5733,
+      "c": 0,
+      "w": 14,
+      "L": 574,
+      "needLift": 9.02,
+      "dWaterM": 53,
+      "beyondThr": false,
+      "osmId": 1161614753,
+      "osmMatchD": 0,
+      "tags": {
+        "bridge": "yes",
+        "layer": "1",
+        "highway": "primary",
+        "oneway": "yes",
+        "name": "迎宾大道"
+      },
+      "osmLen": 574,
+      "cross": [
+        {
+          "kind": "road",
+          "n": "(未命名)",
+          "c": 1,
+          "w": 9,
+          "b": false,
+          "tn": false,
+          "d": 1.6,
+          "ang": 88,
+          "x": -2454,
+          "z": 5616,
+          "L": 38
+        },
+        {
+          "kind": "road",
+          "n": "(未命名)",
+          "c": 0,
+          "w": 8,
+          "b": false,
+          "tn": false,
+          "d": 0.3,
+          "ang": 60,
+          "x": -2417,
+          "z": 5631,
+          "L": 60
+        },
+        {
+          "kind": "road",
+          "n": "(未命名)",
+          "c": 0,
+          "w": 8,
+          "b": false,
+          "tn": false,
+          "d": 0.2,
+          "ang": 68,
+          "x": -2508,
+          "z": 5636,
+          "L": 62
+        }
+      ],
+      "layerTag": 1,
+      "label": "likely-overpass"
+    },
+    {
+      "n": "燊海井路",
+      "x": -196,
+      "z": -2839,
+      "c": 0,
+      "w": 14,
+      "L": 171,
+      "needLift": 7.83,
+      "dWaterM": 10,
+      "beyondThr": false,
+      "osmId": 1215715411,
+      "osmMatchD": 0,
+      "tags": {
+        "bridge": "yes",
+        "layer": "1",
+        "highway": "primary",
+        "oneway": "yes",
+        "name": "燊海井路"
+      },
+      "osmLen": 171,
+      "cross": [
+        {
+          "kind": "road",
+          "n": "(未命名)",
+          "c": 2,
+          "w": 4,
+          "b": false,
+          "tn": false,
+          "d": 0.9,
+          "ang": 55,
+          "x": -749,
+          "z": -2819,
+          "L": 1166
+        }
+      ],
+      "layerTag": 1,
+      "label": "likely-overpass"
+    }
+  ]
+}
