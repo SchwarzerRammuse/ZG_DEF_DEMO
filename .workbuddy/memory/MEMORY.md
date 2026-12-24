@@ -17,6 +17,7 @@
 ### 同步在线资料库
 - **主文件节点 `JWRpxzTTWGeULRnUqiA5sL`**（2026-12-24 22:20 起，当前账号 Nacht 个人空间 `yYr47YOYYV0s6g5RB5p9fn`，链接 https://www.workbuddy.cn/space/d/JWRpxzTTWGeULRnUqiA5sL ，已含 R10）
 - 旧节点 `R19F732FxRdJVdojhEwuWg`（个人空间 `yLX7B8BQY18UfTrvwLD6AX`）属账号 **deck**（uid `eb1912a2-7b57-4e73-aeae-711694219960`），当前账号 myRole=`invalid`，读写均 `12607 permission denied`，自己也改不了协作者；除非用户在 deck 账号下授权，否则不再同步旧节点
+- **已在 `workbuddy/进度主文件.md` 顶部与 `workbuddy/README.md` §4-4 留 ⚠️ 给 deck 上线后看**：二选一——① 把 Nacht（uid `72251c4e-c485-4f07-a244-83dd72acb9da`）加为旧节点协作者后把 R10+ 补回旧节点；② 统一改用新节点 `JWRpxzTTWGeULRnUqiA5sL`；并先在 MEMORY.md 本节登记决定（2026-12-24 22:30 用户要求注明）
 - 先比对在线 `contentVersion` 与本地文件时间，**条目双向核对**（防单边缺失），以较新者为基底整篇覆盖上传
 - **不要整篇回写覆盖本地**：从在线取回的内容会带入 `****` 转义残留与列表项多余空行。正确做法是以 `git show main:workbuddy/进度主文件.md` 为基底、只追加本轮段落
 
