@@ -6,6 +6,7 @@ import { buildConformalPolygons as _buildConformalPolygons } from './terrain/con
 import { buildRibbonGeometry as _buildRibbonGeometry, buildPolygons as _buildPolygons } from './terrain/surface.js';
 import { buildWaterRibbon as _buildWaterRibbon } from './terrain/water-ribbon.js';
 import { createTextures } from './render/textures.js';
+import { createMaterials } from './render/materials.js';
 
 /* =====================================================================
    守护盐都 · ZIGONG GUARDIANS
@@ -15,7 +16,8 @@ import { createTextures } from './render/textures.js';
 (() => {
 'use strict';
 
-const { makeCanvas, makeFacadeTextures, makeGroundTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture } = createTextures({ THREE, document });
+const { makeCanvas, makeFacadeTextures, makeGroundTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture } = createTextures({ THREE, document });
+const { makeWaterMaterial } = createMaterials({ THREE });
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -1266,24 +1268,6 @@ function buildTunnels() {
   window.__zgTunnels = { ways: nTun, len: Math.round(totalLen), lamps: lampN };
 }
 
-function makeWaterMaterial() {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.93, side: THREE.DoubleSide });
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = { value: 0 };
-    shader.vertexShader = 'varying vec3 vWPos;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWPos = (modelMatrix * vec4(position, 1.0)).xyz;');
-    shader.fragmentShader = 'uniform float uTime;\nvarying vec3 vWPos;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      {
-        float t = uTime;
-        float w1 = sin(vWPos.x * 0.21 + t * 1.1) + sin(vWPos.z * 0.17 - t * 0.8);
-        float w2 = sin((vWPos.x + vWPos.z) * 0.085 + t * 0.55) + sin((vWPos.x - vWPos.z) * 0.31 - t * 1.6);
-        float spark = smoothstep(1.15, 2.55, w1 + w2 * 0.55);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.58, 0.80, 0.90), 0.16 + 0.52 * spark);
-      }`);
-    m.userData.shader = shader;
-  };
-  return m;
-}
-
 function buildWaterRibbon(waters, y, polys) {
   return _buildWaterRibbon(waters, y, polys, { THREE });
 }
@@ -1335,16 +1319,7 @@ function buildNature() {
 // =====================================================================
 //  SCENERY: 树木 + 路灯（InstancedMesh 合批）
 // =====================================================================
-function makeGlowTexture() {
-  const c = makeCanvas(64, 64), x = c.getContext('2d');
-  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.25, 'rgba(255,240,210,.75)');
-  g.addColorStop(0.6, 'rgba(255,210,150,.22)');
-  g.addColorStop(1, 'rgba(255,180,100,0)');
-  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-}
+// （makeGlowTexture / makeBeamTexture 已迁至 render/textures.js）
 
 function buildScenery() {
   let seedNum = 998244353;
@@ -1481,16 +1456,6 @@ function buildScenery() {
 }
 
 // 车灯光束贴图：顶点（车头，v=1）亮 → 远端（v=0）淡出
-function makeBeamTexture() {
-  const c = makeCanvas(32, 128), x = c.getContext('2d');
-  const g = x.createLinearGradient(0, 0, 0, 128);
-  g.addColorStop(0, 'rgba(255,246,224,0.95)');
-  g.addColorStop(0.25, 'rgba(255,240,210,0.5)');
-  g.addColorStop(1, 'rgba(255,236,200,0)');
-  x.fillStyle = g; x.fillRect(0, 0, 32, 128);
-  const t = new THREE.CanvasTexture(c);
-  return t;
-}
 // 车辆前照灯：锥形光束 + 车头地面光斑（Additive，夜间由 updateCarLights 点亮）
 function attachHeadlights(g, type) {
   if (!headConeGeo) {

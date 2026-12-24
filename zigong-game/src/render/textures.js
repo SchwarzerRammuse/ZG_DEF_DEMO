@@ -150,5 +150,27 @@ export function createTextures({ THREE, document }) {
     return t;
   }
 
-  return { makeCanvas, makeFacadeTextures, makeGroundTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture };
+  function makeGlowTexture() {
+    const c = makeCanvas(64, 64), x = c.getContext('2d');
+    const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.25, 'rgba(255,240,210,.75)');
+    g.addColorStop(0.6, 'rgba(255,210,150,.22)');
+    g.addColorStop(1, 'rgba(255,180,100,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+
+  function makeBeamTexture() {
+    const c = makeCanvas(32, 128), x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, 'rgba(255,246,224,0.95)');
+    g.addColorStop(0.25, 'rgba(255,240,210,0.5)');
+    g.addColorStop(1, 'rgba(255,236,200,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 32, 128);
+    const t = new THREE.CanvasTexture(c);
+    return t;
+  }
+
+  return { makeCanvas, makeFacadeTextures, makeGroundTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture };
 }
