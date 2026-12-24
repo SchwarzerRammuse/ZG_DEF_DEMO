@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T07:26:39.379Z",
+  "date": "2026-12-24T07:37:03.085Z",
   "layers": [
     {
       "layer": 1,
@@ -146,16 +146,16 @@
     },
     {
       "layer": 6,
-      "tris": 3936,
-      "areaKm2": 3.608,
-      "penTris": 808,
-      "penAreaPct": 17.769,
-      "deepTris": 1967,
-      "deepAreaPct": 36.974,
-      "rangeMean": 0.2265,
-      "rangeMax": 2.835,
+      "tris": 24766,
+      "areaKm2": 1.972,
+      "penTris": 8235,
+      "penAreaPct": 36.913,
+      "deepTris": 16271,
+      "deepAreaPct": 62.53,
+      "rangeMean": 0.4189,
+      "rangeMax": 2.854,
       "gapMin": -2.999,
-      "gapMax": 0.15
+      "gapMax": 0.148
     }
   ],
   "models": {
@@ -440,8 +440,8 @@
       "buriedPct": 0.5
     },
     "river": {
-      "areaM2": 3607952,
-      "buriedPct": 54.2
+      "areaM2": 1971882,
+      "buriedPct": 99.1
     },
     "perLandmark": {
       "caideng": {
