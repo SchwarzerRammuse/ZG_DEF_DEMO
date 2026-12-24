@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T06:54:39.231Z",
+  "date": "2026-12-24T07:26:39.379Z",
   "layers": [
     {
       "layer": 1,
@@ -240,17 +240,17 @@
         },
         {
           "id": "fangte",
-          "baseY": 13.51,
-          "terrMin": 6.23,
-          "terrMax": 14.13,
+          "baseY": 13.5,
+          "terrMin": 6.14,
+          "terrMax": 14.2,
           "worstGapM": 1.19,
           "plinth": {
-            "top": 13.51,
+            "top": 13.5,
             "bottom": 11.43,
             "w": 138,
             "d": 87.4,
             "terrMin": 12.23,
-            "terrMax": 13.46
+            "terrMax": 13.45
           },
           "manual": false,
           "bboxOutlier": false,

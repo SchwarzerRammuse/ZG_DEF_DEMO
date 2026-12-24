@@ -115,7 +115,7 @@ for (const b of data.buildings || []) {
   let sx = 0, sz = 0; const n = p.length / 2;
   for (let i = 0; i < p.length; i += 2) { sx += p[i]; sz += p[i + 1]; }
   const cx = sx / n, cz = sz / n;
-  // V4.0 A3（R5）：建筑目标高程 = footprint 局部自然均值（中心 + 前 4 个角点，与 nat-eng-gate 同口径）
+  // V4.0 A3（R5/进度 41）：建筑目标高程 = footprint 全部轮廓顶点 + 中心 的 natT 均值（与 nat-eng-gate 同口径）
   bucketAdd(bldBuckets, Math.floor(cx / CELL), Math.floor(cz / CELL), { cx, cz, p, ny: 0 });
 }
 const waterPolys = (data.water || []).map((w) => {
@@ -235,7 +235,7 @@ const natT = (x, z) => Math.max(natAt(x, z), terraceAt(x, z));
 for (const arr of bldBuckets.values()) for (const b of arr) {
   const p = b.p;
   let ny = natT(b.cx, b.cz), nc = 1;
-  for (let i = 0; i < p.length && i < 8; i += 2) { ny += natT(p[i], p[i + 1]); nc++; }
+  for (let i = 0; i < p.length; i += 2) { ny += natT(p[i], p[i + 1]); nc++; }
   b.ny = ny / nc;
 }
 // V4.0 A3（R5）：地标台地高程 = 地标 r 内**局部自然参考**中位数（非水域节点优先，全水时退回 r 内全部节点）；
@@ -406,7 +406,13 @@ if (!LEGACY) for (const b of data.buildings || []) {
   for (let i = 0; i < p.length; i += 2) { sx += p[i]; sz += p[i + 1]; }
   const cx = sx / n, cz = sz / n;
   const yp = Math.round(bilinear(hPre, cx, cz) * 10) / 10, yc = Math.round(bilinear(h, cx, cz) * 10) / 10;
-  if (yc - yp < -0.3) { b.y = yp; bAdjusted++; } else if (b.y !== undefined) delete b.y;
+  // R6/进度 41：b.y 对齐 footprint natT 均值（同 bldBuckets 目标高程 & 闸门 hRef），
+  // 不再取格点 hPre 双线性——55 m 网格下小建筑平区抓不住节点，hPre 会被路廊/台地混高数米。
+  if (yc - yp < -0.3) {
+    let ny = natT(cx, cz), nc = 1;
+    for (let i = 0; i < p.length; i += 2) { ny += natT(p[i], p[i + 1]); nc++; }
+    b.y = Math.round((ny / nc) * 10) / 10; bAdjusted++;
+  } else if (b.y !== undefined) delete b.y;
 }
 console.log('building base y adjusted (plinth):', bAdjusted);
 let slopeMax = 0;
