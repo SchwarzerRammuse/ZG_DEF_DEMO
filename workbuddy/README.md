@@ -16,7 +16,7 @@
 ## 2. 工作流（每个 session 必须遵守）
 
 1. **审阅**：读项目源码、`tools/`、`data/game-data.json`、`守护盐都-README.md`、`下一步开发计划.md`、预览图，必要时跑 `npm run smoke` / 无头探针，量化取证。
-2. **先列给用户审阅**：任何"评审意见 / 改进指导"写入文件之前，必须先在对话里把要写的内容列出来给用户审阅，得到明确同意后再写入。
+2. **写入即提交（2026-12-24 14:22 用户修订）**：评审意见 / 改进指导写入文件后直接 `git commit + push`，不再等二次确认；无需每次先列给用户审阅。
 3. **写入**：意见落到 `workbuddy/reviews/评审意见_YYYY-MM-DD.md`（或按轮次编号 `R01_...md`）；同一轮需要给开发者的"可执行清单"单独放 `workbuddy/reviews/指导_豆包work_YYYY-MM-DD.md`，与评审正文分开。
 4. **记录**：本地写 `.workbuddy/memory/YYYY-MM-DD.md`（只追加）与 `workbuddy/进度主文件.md`（带时间戳）。
 5. **提交 GitHub**：每次修改后 `git add → git commit → git push origin main`，使用本地 SSH key（见第 5 节）。提交信息用 `docs(review): ...` / `chore(workbuddy): ...`。
@@ -38,7 +38,7 @@ workbuddy/
     指导_豆包work_YYYY-MM-DD.md  给开发者的可执行任务清单（可选拆分）
 ```
 
-> 说明：`reviews/` 下已有八轮评审（均经用户审阅批准后写入）：
+> 说明：`reviews/` 下已有九轮评审（R1–R8 经用户审阅批准写入，R9 起按「写入即提交」约定执行）：
 > - 第 1 轮（V3.6）：`reviews/评审意见_2026-12-23.md`、`reviews/指导_豆包work_2026-12-23.md`
 > - 第 2 轮（V3.7，`b117107`）：`reviews/评审意见_2026-12-23_R2.md`、`reviews/指导_豆包work_2026-12-23_R2.md`（验收核对 + 四不压/水面埋没等 P0 缺陷 + V3.8 修订建议）
 > - 第 3 轮（V3.8 前置修复，`60172d5`）：`reviews/评审意见_2026-12-23_R3.md`、`reviews/指导_豆包work_2026-12-23_R3.md`（水掩膜过度/地标台地破坏/压平率口径失真 + **性能专项 P0：Mesh 20,382、draw calls 13,117、老街 11,666 个 Mesh、HUD 20 fps 封顶** + 地形三修与性能修复包验收门槛）
@@ -52,6 +52,7 @@ workbuddy/
 > - 第 7 轮（perf 新地形复跑核验，豆包 main `7213cf7` + `f244d74`）：`reviews/评审意见_2026-12-24_R7.md`（**`perf` FAIL 成立、A3 暂不收口判断正确**，R6 要求的"perf 提到 A3 收口前"已做且 `dist/data.js` 经验证含新地形；但**对比基线用错**——表格"基线 45.1/43.7/46.7/46.0"来自 `bc5d7ac` 12:32 临时测量，**不是冻结基线** `baseline/v382`（34.8/33.1/42.6/45.8），重算后**仅 spawn 退化 −15.8%，street +0.6%、cldmuseum +2.8%、top −5.2%**，所谓"spawn/street 低 20–35%"里 street 是虚的；calls "+29" 实为 **+2**（冻结基线 818）、meshes "−5" 实为 **+6**（冻结基线 1929，"比基线略好"不成立）；**根因新发现**：spawn 机位 = `perf.mjs:17` 无 `cam=` → `createPlayer()` 的 `teleportTo(LM[0].x, LM[0].z)` → `game.js:320` `LM[0]` = **caideng 彩灯公园**，正是 R6 P0-2 里 7 个 `manual` 地标中高差最大者（25.39 m，台基被拒没做）；复算 caideng 周边 **r=110 落差 37.37 m**（min 0.31 / max 37.68，南侧节点掉到 16 / 5.4 / **0.0 m**）→ spawn 视野横着 37 m 断崖；这解释了"几何没变却掉档"（tris +294 / calls +2 / meshes +6，**不是更多几何而是地形不平整**，overdraw / 阴影范围 / 地表材质混合变化）→ **R6 P0-2 与本次 perf FAIL 是同一病灶**；**噪声假说排除**：p50 全部落在 144 Hz vsync 量子（6.944 ms）整数倍，spawn 4.00q→**5.00q** 而其余三机位**一帧未变**，全局 CPU 43–82% 不会只打一个机位，不建议做空闲机复测；正面：`7213cf7` 白名单 v4 已如实写"挂账非已修复"并定销账标准（`humpSuspects=0` + 主跨净空 ≥0.5 m）、闸门 A 补披露 `vsIsoUp=345`；其它：`bridge-whitelist.json` v4 起末尾缺换行、`cliff-diagnose.png` 392 KB 入库建议改 gitignore；**建议顺序**：① 优先修 caideng 台基（一处同时压着 R6 P0-2 + spawn perf + 病灶 S13），修完复测 spawn → ② manual 门禁按 `worstGapM>10 m` 升 FAIL **须放在 caideng 之后**（否则门禁立刻红，掩盖"修了还是挂账"）→ ③ 桥面纵坡 → ④ 建筑 hasBY 分桶；perf 报告一律写明 `baseline/v382`，两次测量都归档（本次 28.1 未入库））
 
 > - 第 8 轮（A3 收口后执行顺序复核，豆包进度更新 38–44）：`reviews/评审意见_2026-12-24_R8.md`（**计划骨架成立**——三条硬约束 / 阶段串行+内部三轨并行 / A7 拆两段 / B 在 r128 上做而升级延后到 D 均同意；豆包 A3 第 3–9 步质量高，R6/R7 的 3 条 P0 全部销账，nanhu 试验失败后**完整回退并记录备查**未为门禁绿放宽阈值。**4 处顺序调整（2 处 P0）**：① **P0 A3 收口口径未定义而 `nat-eng-gate --gate` 当前 FAIL**（实读：建筑 `fail=9`、路廊 `steepSegments=772` / `natAdjFailOver2m=1165` / `noNatNeighbor=2989`；A/C PASS）——A3 有以"部分门禁绿、红的那条没人提"收口的风险，与 R6"1.5 m 门禁只覆盖 2/15"同类；但**不建议在 A3 硬啃 772 段**（进度 36 `cliff-diagnose` 已证 9,000 陡坡采样中 6,131 条距陡坎 >120 m = 天然坡/中线切换，清零需"道路纵断面约束传播"= C5 内容）→ 建议路廊按病灶归因分桶（≤120 m 留 A3，>120 m **显式移交 C5 并注明"移交非销账"**）、`verify:nateng` **现在接进 `verify:local`**（已核 `package.json` 确实不含）；② **P0 `perf-result.json` 的 PASS 不对应当前代码**——测量 14:45（进度 39 那轮）< `game-data.json` 15:24 < `src/game.js` 15:53，进度 40/42/43 三次均因外部负载判无效故保留 14:45 那份，而进度 39→44 地形又改 4 次（`b.y` 对齐动 2,159 节点、水面单层化、陡坡贴地、nanhu 回退），与 R6"perf 12:32 早于新地形 13:15"同类；顺带核出 **spawn calls 822 实际超 `thresholds.calls=800`（+22）**，不 FAIL 是因 `perf.mjs:76` 走 `r.shadow ? callsShadow(1200) : calls(800)` 而 spawn `shadow=true`，冻结基线 v382 spawn calls 818 同样超 800 → **既有设计非新问题**，但 spawn 若关阴影会立刻 FAIL，建议在 `perf-baseline.json` 注明分支；③ **P1 A1/A2 顺序对调**——`src/` 仅 `game.js`（**7,524 行**，A3 九步改动全落在此）+ `index.html` + `style.css`，A1 未开工；建议 **A2 提前到 A3 收口前**（零风险、0.5 天、立刻降验证成本——当前无任何产物级校验：无 `vm.Script`/外部资源禁令/gzip 往返/20 MiB 上限）、**A1 推到 A3 收口后 B 开工前**；④ **P1 阶段 B 内部改 B3 → B1 → B2**——阴影缓存改造量小（`light.shadow.autoUpdate=false` + 脏标记，r128 原生支持）收益大（参考项目 `core.js:83-90` 静态 896/1536/2560 + 动态 768 双 target、`shadows.js` 的 `staticShadow()`/`shadow()` 分离 + `shadowDirty`），批次化改造量大（`DistrictBatch` 152 行 + 配套）；**更硬的理由**：meshes **1,939/2,000 余量 61 = 3.05%**（计划 A7-2 写的"1929 / 3.6%"是旧数字），而 C2 要把街区覆盖率 5.4%→20%（建筑 233→约 **863 栋**）→ **B1 必须早于 C2**。**r128→r180 时机**：计划放阶段 D 的理由（"不与重构叠加，否则出问题无法归因"）**同意**，但漏了一条——B1 的 `updateRange` 在 r159 起改 `addUpdateRange()`/`clearUpdateRanges()`（**API 变了必须改**）、B6 的 `WebGLMultisampleRenderTarget` 在 r180 走原生 `samples`（**实验类 API 可能已移除需重写**）、B3/B4/B7 稳定，建议 B 验收加"每项任务在 r180 下的返工量"；已核版本：本项目 `const e="128"`、`ref/shrjy` `revision:"180"`——差 52 个大版本。**小项**：`cliff-diagnose.png`（392 KB）建议保留但若每轮产图则改只入库 `.json`+`.svg`；`bridge-whitelist.json` 末尾换行已连续三轮挂"小项待办"——**建议直接做掉**）
+> - 第 9 轮（A3 进度 45–50 复核 + 38 条陡坡归属裁决，豆包 `main` `7bf5567..1bdb6cf`）：`reviews/评审意见_2026-12-24_R9.md`（**R8 四项调整全部落地**：A2 构建安全网完成、`verify:nateng` 接入 `verify:local`、干净 perf 复测、计划顺序修订；独立复跑 `nat-eng-gate` 与入库 JSON 逐字段一致、`check-stats --strict` OK、`build-guard` OK、`check-ground --gate` GATE OK；桥 hump 3→0 / 白名单 v5 清空 / 水域多边形被埋 0% / manual 7→2，R6/R7 P0 基本销账。**38 条裁决：有条件认可移交 C5，允许 A3 收口转 A1**，4 条约束——落 `tools/cliff-handoff-c5.json` 精确清单（圈内 38+圈外 2,220）、`nat-eng-gate --gate` 保持 FAIL 且措辞为「归因并移交」、C5 总账如实传递（8,272 采样/739 段/1,165 节点/140.4%）、「多数 cd≤50 m」实为 19/38。**4 处新发现口径问题**：① P1 `game.js:51` 对角线三角剖分 vs `check-stats.mjs:78`/`nat-eng-gate.mjs:84` 双线性不一致，统一后圈内 38→33；② P1 perf spawn 30.3 仅高于阈值 0.3 fps（p50 34.5 ms≈29.0 fps）；③ P1 水域埋没改按 `waterYFor` 后需补「水面抬升量」诊断；④ P1 计划 14.1 建筑 max 2.9 m 未同步实测 5.53 m；P2 `build-guard.mjs` three 版本字面串判定脆弱、78 座桥距水 >80 m 旧遗留、README 旧写入规则已同步修订）
 
 ## 4. 新 session 接替指引（Handover）
 
@@ -59,7 +60,7 @@ workbuddy/
 2. 核对仓库最新提交与 `下一步开发计划.md` 顶部「最新现状总览」，确认当前版本号与开发进度（豆包 work 可能已推进若干版本）。
 3. 需要 SSH 推送时：`ssh -T git@github.com` 自检（应返回 `Hi SchwarzerRammuse!`），远端必须是 `git@github.com:SchwarzerRammuse/ZG_DEF_DEMO.git`，**不要改用 HTTPS**。
 4. 在线资料库：主文件标题 `守护盐都_工作进度主文件_2026-12-23`，在个人空间 `yLX7B8BQY18UfTrvwLD6AX` 下，链接 <https://www.workbuddy.cn/space/d/R19F732FxRdJVdojhEwuWg>（nodeBlockId `R19F732FxRdJVdojhEwuWg`）；用 `library_search` 找到 nodeId 后按第 2 节第 6 条同步。
-5. 遵循「先列给用户审阅、再写入」的硬规则；不要直接改 `src/game.js` 等开发代码（Reviewer 只提意见；用户明确要求修改时除外）。
+5. 遵循「写入即提交、不再二次确认」的约定（2026-12-24 14:22 修订）；不要直接改 `src/game.js` 等开发代码（Reviewer 只提意见；用户明确要求修改时除外）。
 
 ## 5. Git / SSH 约定
 
