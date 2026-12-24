@@ -75,12 +75,14 @@ const T = D.terrain;
 const hbBuf = Buffer.from(T.hb, 'base64');
 const q16 = new Int16Array(hbBuf.buffer, hbBuf.byteOffset, hbBuf.length / 2);
 const H = (i) => q16[i] / 10;
+// R9：与 src/game.js terrSample 同口径（网格三角剖分，对角线 b–c），不用双线性。
 function terrSample(x, z) {
   let fx = (x - T.x0) / T.dx, fz = (z - T.z0) / T.dz;
   fx = Math.max(0, Math.min(T.nx - 1.001, fx)); fz = Math.max(0, Math.min(T.nz - 1.001, fz));
-  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i0 = iz * T.nx + ix, i1 = i0 + T.nx;
-  const a = H(i0) + (H(i0 + 1) - H(i0)) * tx, b = H(i1) + (H(i1 + 1) - H(i1)) * tx;
-  return a + (b - a) * tz;
+  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, i0 = iz * T.nx + ix;
+  const ha = H(i0), hb = H(i0 + T.nx), hc = H(i0 + 1), hd = H(i0 + T.nx + 1);
+  if (u + v <= 1) return ha + (hc - ha) * u + (hb - ha) * v;
+  return hd + (hb - hd) * (1 - u) + (hc - hd) * (1 - v);
 }
 let wTot = 0, wHi15 = 0, wHi30 = 0, wMax = 0, wpBad = 0, wpPart = 0, wpOk = 0;
 // 进度 49：水域被埋改为按「该水面实际高程」判定（与 src/game.js waterYFor ①②③ 同口径），
@@ -134,20 +136,16 @@ const H37 = (i) => q37[i] / 10;
 const isoBuf = Buffer.from(fs.readFileSync(path.resolve(__dirname, 'terrain_v37iso.baseline.b64'), 'utf8').trim(), 'base64');
 const qIso = new Int16Array(isoBuf.buffer, isoBuf.byteOffset, isoBuf.length / 2);
 const HIso = (i) => qIso[i] / 10;
-function terrIso(x, z) {
+function triSample(get, x, z) {
   let fx = (x - T.x0) / T.dx, fz = (z - T.z0) / T.dz;
   fx = Math.max(0, Math.min(T.nx - 1.001, fx)); fz = Math.max(0, Math.min(T.nz - 1.001, fz));
-  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i0 = iz * T.nx + ix, i1 = i0 + T.nx;
-  const a = HIso(i0) + (HIso(i0 + 1) - HIso(i0)) * tx, b = HIso(i1) + (HIso(i1 + 1) - HIso(i1)) * tx;
-  return a + (b - a) * tz;
+  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, i0 = iz * T.nx + ix;
+  const ha = get(i0), hb = get(i0 + T.nx), hc = get(i0 + 1), hd = get(i0 + T.nx + 1);
+  if (u + v <= 1) return ha + (hc - ha) * u + (hb - ha) * v;
+  return hd + (hb - hd) * (1 - u) + (hc - hd) * (1 - v);
 }
-function terr37(x, z) {
-  let fx = (x - T.x0) / T.dx, fz = (z - T.z0) / T.dz;
-  fx = Math.max(0, Math.min(T.nx - 1.001, fx)); fz = Math.max(0, Math.min(T.nz - 1.001, fz));
-  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i0 = iz * T.nx + ix, i1 = i0 + T.nx;
-  const a = H37(i0) + (H37(i0 + 1) - H37(i0)) * tx, b = H37(i1) + (H37(i1 + 1) - H37(i1)) * tx;
-  return a + (b - a) * tz;
-}
+function terrIso(x, z) { return triSample(HIso, x, z); }
+function terr37(x, z) { return triSample(H37, x, z); }
 // 水域内 = 落在 water 多边形内的节点 ∪ 与 water 多边形相交的网格单元（与 process-terrain waterMask 同定义）
 const wCell = new Uint8Array(T.nx * T.nz);
 {

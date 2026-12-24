@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T08:54:03.588Z",
+  "date": "2026-12-24T09:18:14.760Z",
   "thrM": 80,
   "method": "桥候选口径同 buildBridges（b&&c<=2&&w>=6&&!tn&&L>=14）；每 ≤4 m 采样点；水体 = DATA.water 多边形 + DATA.waters 河道中线±w/2；dWaterM = 采样点到水体最小距离（0=压在水面）",
   "summary": {

@@ -81,12 +81,15 @@ for (const w of D.waters || []) { if (w.w < 20) continue; for (let i = 0; i < w.
 const BASE_NAT = riverN ? riverSum / riverN : 292;
 const natAt = (x, z) => Math.max(0, sampleRaw(x, z) - BASE_NAT);
 console.log(`自然层参考：BASE=${BASE_NAT.toFixed(1)} m（河面均值，不撤 BASE_DROP 的口径）`);
+// R9：与 src/game.js terrSample 同口径的地形采样——与网格三角剖分一致（对角线 b–c），
+// 不再用双线性（两者在陡坎/桥面可差数米，导致门禁数字与玩家看到的地形不一致）。
 const bil = (A, x, z) => {
   let fx = (x - x0) / dx, fz = (z - z0) / dz;
   fx = Math.max(0, Math.min(nx - 1.001, fx)); fz = Math.max(0, Math.min(nz - 1.001, fz));
-  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i0 = iz * nx + ix, i1 = i0 + nx;
-  const a = A[i0] + (A[i0 + 1] - A[i0]) * tx, b = A[i1] + (A[i1 + 1] - A[i1]) * tx;
-  return a + (b - a) * tz;
+  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, i0 = iz * nx + ix;
+  const ha = A[i0], hb = A[i0 + nx], hc = A[i0 + 1], hd = A[i0 + nx + 1];
+  if (u + v <= 1) return ha + (hc - ha) * u + (hb - ha) * v;
+  return hd + (hb - hd) * (1 - u) + (hc - hd) * (1 - v);
 };
 
 // ---------- 空间桶（与 process-terrain.mjs 同参数）----------
@@ -367,7 +370,7 @@ const gateRoad = {
     steepWays: { nearCliff: rWayNear, farFromCliff: rWayFar, nearCliffBridgeTag: rNearWayBridgeTag, nearCliffTunnel: rNearWayTunnel },
     coreFailNodes: { nearCliff: roadNbNear, farFromCliff: roadNbFar },
     landmarkRangeNote: '地标影响圈 = 距地标中心 ≤ r+150 m；近陡坎陡坡大部分在圈外（普通山路），需 C5 道路工程（高架/隧道/挡墙/路堑）承接',
-    handoffNote: '≤120 m 陡坎同源留 A3 处理；>120 m 天然坡/中线切换显式移交 C5（移交非销账）；圈外普通山路同属 C5 道路工程，待 WB 复核口径',
+    handoffNote: 'R9 裁决：圈内 38 条跨断崖道路与圈外陡坡采样一并移交 C5（清单 tools/cliff-handoff-c5.json，323 段 / 103 way），移交非销账；本闸门保持 FAIL，不因移交改门槛或加白名单',
   },
   pass: rSteepSteps === 0 && roadNbFail === 0,
 };

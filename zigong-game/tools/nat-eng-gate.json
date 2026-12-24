@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T09:00:34.934Z",
+  "date": "2026-12-24T09:21:35.483Z",
   "grid": {
     "nx": 397,
     "nz": 353,
@@ -268,9 +268,9 @@
     },
     "building": {
       "n": 9735,
-      "failOver2": 9,
-      "upOver2": 3,
-      "downOver2": 6,
+      "failOver2": 15,
+      "upOver2": 7,
+      "downOver2": 8,
       "maxAbsM": 5.53,
       "maxAtWay": 1096170380,
       "withBaseY": 823,
@@ -284,9 +284,9 @@
         },
         "noBY": {
           "n": 8912,
-          "fail": 9,
-          "up": 3,
-          "down": 6,
+          "fail": 15,
+          "up": 7,
+          "down": 8,
           "maxAbsM": 5.53
         }
       },
@@ -300,6 +300,14 @@
           "hasBY": false
         },
         {
+          "cx": -9450,
+          "cz": 950,
+          "eff": 25.1,
+          "hRef": 27.7,
+          "d": -2.6,
+          "hasBY": false
+        },
+        {
           "cx": -3788,
           "cz": 1313,
           "eff": 8.4,
@@ -308,19 +316,27 @@
           "hasBY": false
         },
         {
-          "cx": -3940,
-          "cz": 985,
-          "eff": 8.4,
-          "hRef": 11,
-          "d": -2.6,
+          "cx": -2658,
+          "cz": 289,
+          "eff": 14.8,
+          "hRef": 17.4,
+          "d": -2.5,
           "hasBY": false
         },
         {
-          "cx": -3483,
-          "cz": 837,
-          "eff": 4.3,
-          "hRef": 1.9,
-          "d": 2.5,
+          "cx": -3940,
+          "cz": 985,
+          "eff": 8.5,
+          "hRef": 11,
+          "d": -2.5,
+          "hasBY": false
+        },
+        {
+          "cx": -4422,
+          "cz": 719,
+          "eff": 3.1,
+          "hRef": 0.8,
+          "d": 2.3,
           "hasBY": false
         },
         {
@@ -332,19 +348,19 @@
           "hasBY": false
         },
         {
-          "cx": -2658,
-          "cz": 289,
-          "eff": 15.1,
-          "hRef": 17.4,
-          "d": -2.2,
+          "cx": -4031,
+          "cz": 992,
+          "eff": 6.5,
+          "hRef": 4.3,
+          "d": 2.2,
           "hasBY": false
         },
         {
-          "cx": -3492,
-          "cz": 848,
-          "eff": 4.9,
-          "hRef": 2.7,
-          "d": 2.2,
+          "cx": -4698,
+          "cz": 1331,
+          "eff": 8.8,
+          "hRef": 11,
+          "d": -2.2,
           "hasBY": false
         },
         {
@@ -356,11 +372,43 @@
           "hasBY": false
         },
         {
-          "cx": -4697,
-          "cz": 392,
-          "eff": 8.8,
-          "hRef": 10.9,
+          "cx": -4096,
+          "cz": 1013,
+          "eff": 5,
+          "hRef": 2.9,
+          "d": 2.1,
+          "hasBY": false
+        },
+        {
+          "cx": 4592,
+          "cz": 95,
+          "eff": 3.9,
+          "hRef": 1.8,
+          "d": 2.1,
+          "hasBY": false
+        },
+        {
+          "cx": -9388,
+          "cz": 43,
+          "eff": 29.9,
+          "hRef": 27.8,
+          "d": 2.1,
+          "hasBY": false
+        },
+        {
+          "cx": -4556,
+          "cz": 874,
+          "eff": 8.9,
+          "hRef": 11,
           "d": -2.1,
+          "hasBY": false
+        },
+        {
+          "cx": -3483,
+          "cz": 837,
+          "eff": 3.9,
+          "hRef": 1.9,
+          "d": 2,
           "hasBY": false
         }
       ],
@@ -368,12 +416,12 @@
     },
     "road": {
       "samples": 118235,
-      "steepStepsOver8pct": 8272,
-      "steepSegments": 739,
-      "steepMaxPct": 140.4,
+      "steepStepsOver8pct": 8778,
+      "steepSegments": 778,
+      "steepMaxPct": 167.5,
       "steepMaxAt": [
-        -5244,
-        5930
+        -5353,
+        5330
       ],
       "coreNodes": 6739,
       "natAdjFailOver2m": 1165,
@@ -387,19 +435,20 @@
         "cliffMinM": 15,
         "distThresholdM": 120,
         "steepSteps": {
-          "nearCliff": 2258,
-          "farFromCliff": 6014,
+          "nearCliff": 2211,
+          "farFromCliff": 6567,
           "nearCliffInLandmarkRange": 38,
-          "nearCliffOutsideLandmarkRange": 2220,
+          "nearCliffOutsideLandmarkRange": 2173,
           "nearCliffInLandmarkByLm": {
             "caideng": 29,
-            "zilaostreet": 7,
+            "salt": 1,
+            "zilaostreet": 6,
             "cldmuseum": 2
           }
         },
         "steepWays": {
-          "nearCliff": 185,
-          "farFromCliff": 554,
+          "nearCliff": 186,
+          "farFromCliff": 592,
           "nearCliffBridgeTag": 3,
           "nearCliffTunnel": 4
         },
@@ -408,7 +457,7 @@
           "farFromCliff": 1105
         },
         "landmarkRangeNote": "地标影响圈 = 距地标中心 ≤ r+150 m；近陡坎陡坡大部分在圈外（普通山路），需 C5 道路工程（高架/隧道/挡墙/路堑）承接",
-        "handoffNote": "≤120 m 陡坎同源留 A3 处理；>120 m 天然坡/中线切换显式移交 C5（移交非销账）；圈外普通山路同属 C5 道路工程，待 WB 复核口径"
+        "handoffNote": "R9 裁决：圈内 38 条跨断崖道路与圈外陡坡采样一并移交 C5（清单 tools/cliff-handoff-c5.json，323 段 / 103 way），移交非销账；本闸门保持 FAIL，不因移交改门槛或加白名单"
       },
       "pass": false
     }

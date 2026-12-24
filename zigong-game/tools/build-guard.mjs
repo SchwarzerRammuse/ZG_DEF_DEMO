@@ -13,6 +13,19 @@ export const LIMIT_20MIB = 20 * 1048576;
 export const WARN_12MIB = 12 * 1048576;
 export const THREE_REVISION = '128';
 
+// R9 P2：不依赖压缩产物字面串，直接读 THREE.REVISION；沙箱执行失败时退回源码特征匹配
+export function detectThreeRevision(three) {
+  try {
+    const ctx = { console, self: {}, window: {} };
+    vm.createContext(ctx);
+    vm.runInContext(three, ctx, { timeout: 3000 });
+    const r = ctx.THREE && ctx.THREE.REVISION;
+    if (r !== undefined) return String(r);
+  } catch (e) { /* fall through */ }
+  const m = three.match(/REVISION[=:]\s*["']?(\d+)/) || three.match(/\be\s*=\s*["'](\d{3})["']/);
+  return m ? m[1] : null;
+}
+
 export function assertSources({ game, three, html, data }) {
   if (typeof game === 'string') {
     // 1) 语法校验（不执行）
@@ -29,8 +42,9 @@ export function assertSources({ game, three, html, data }) {
       }
     });
   }
-  if (typeof three === 'string' && !three.includes('const e="128",')) {
-    throw new Error(`A2 guard: three.js 主版本号不是 r${THREE_REVISION}（阶段 D 前锁定）`);
+  if (typeof three === 'string') {
+    const rev = detectThreeRevision(three);
+    if (rev !== THREE_REVISION) throw new Error(`A2 guard: three.js 主版本号 r${rev ?? '未知'} 不是 r${THREE_REVISION}（阶段 D 前锁定）`);
   }
   if (typeof html === 'string') {
     for (const re of [/<script[^>]+\bsrc\s*=/i, /<link[^>]+\bhref\s*=\s*["']https?:/i, /@import\s+/i, /url\(\s*["']?https?:/i]) {
@@ -60,10 +74,10 @@ export function assertArtifact(out) {
   ]) {
     if (re.test(html)) throw new Error(`A2 guard: 产物含外部资源引用（${name}）`);
   }
-  // 4) 内联游戏脚本语法校验（提取最后一个 <script> 块）
+  // 4) 所有内联 JS 脚本语法校验（R9：不只校验最后一块）
   const blocks = [...html.matchAll(/<script(?![^>]*type="application\/json")[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-  if (blocks.length) new vm.Script(blocks[blocks.length - 1], { filename: 'artifact:last-script' });
-  else throw new Error('A2 guard: 产物未找到内联脚本');
+  if (!blocks.length) throw new Error('A2 guard: 产物未找到内联脚本');
+  blocks.forEach((src, i) => new vm.Script(src, { filename: `artifact:script-${i + 1}` }));
   return { sizeMiB: +(size / 1048576).toFixed(2), gzipMiB: +(gz.length / 1048576).toFixed(2), scripts: blocks.length };
 }
 

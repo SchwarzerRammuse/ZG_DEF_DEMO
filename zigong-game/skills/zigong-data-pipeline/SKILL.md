@@ -62,3 +62,7 @@ const polyArea = p => { let a = 0; for (let i=0,j=p.length-2;i<p.length;j=i,i+=2
 
 - **进度 49（2026-12-24）**：大湖（≥80,000 m²，nanhu）也纳入 lakeBed（minFrac 0.15 → 整湖床 11.5 m，岸角同步），nanhu 湖被埋 73.6%→0%；check-stats 水域被埋改按实际水面高程（复刻 waterYFor ①②③）判定，保留原始 h>0.15 参考；圈内陡坡 49→38、近陡坎 2,258、陡坡 8,272（739 条路），GATE OK。
 
+
+- **进度 51（2026-12-24，R9 落地）**：	ools/cliff-handoff-c5.mjs 生成 C5 移交清单（323 段 / 103 way；圈内 38 = caideng29/zilaostreet6/cldmuseum2/salt1，圈外 2,173）；
+at-eng-gate.mjs 与 check-stats.mjs 采样改对角线三角剖分（gate 建筑 15、max 5.53 m；路廊 8,778/778 段；圈内仍 38）；	ools/water-lift.mjs 水面抬升诊断（WARN 5 片，最大 lanternworld 7.35 m）接入 erify:data；build-guard 用 THREE.REVISION 并校验全部内联脚本；perf 仍为进度 49 边缘 PASS（spawn 30.3，余量 0.3 fps）。
+
