@@ -38,11 +38,14 @@
 - **"AST 作用域扫描无问题" ≠ 注入正确（R11 教训）**：`check-scope` 把函数形参视为已绑定，查不出「工厂按值捕获顶层 `let` 的 undefined」（`game.js:300` 的 `camera/clock` 在 `createActions({…})` 后才于 `boot()` 赋值）。抽模块复核必须**逐个工厂核对裸传的顶层晚绑定变量必须用 getter 注入**，并实跑「受击、拆楼、击杀、重建」等主循环入口的无头探针，别只靠静态扫描 + 启动/爆炸 smoke。
 - **拆楼/受击类探针可直接驱动**：密集建筑点可从 `data/game-data.json.buildings` 算质心密度（如 `-3896,1919.5`）；`?autostart=1&nolock=1&at=x,z` 传送 + `state.freeLook=true; state.weapon=1` + 左键扫射即可拆楼；`page.keyboard.press('j')` 起波后等 ~20–35 s 怪物近战即涉受击。脚本 `.workbuddy/tmp/{hurt_probe,destroy_probe,kill_probe}.mjs`。
 
-## 长期遗留（截至 2026-12-24 23:20）
+## 长期遗留（截至 2026-12-25 00:30）
 
-- **R10 返工（8bd8c93）已全项落地并复核通过**（R11 成立）；**R11 新发现 2 条 P0，A1 暂不收口，进二次返工**：`src/gameplay/actions.js:129` `destroyBuilding` 读 `camera.position`、`:167` `hurtPlayer` 读 `clock.elapsed`——两变量由 `game.js:633` 按值传入且当时为 `undefined`（`:1038/:1040` 才赋值，引入自 A1 step23 `a19be46`；R10 漏检）。修：`getCamera: () => camera` / `getClock: () => clock`；并补受击/拆楼 smoke + 禁止工厂裸传晚绑定 `let` 的静态检查。R12 复核通过后转 B3→B1
+- **A1 收口通过（R12，`02e707e`）→ 下一步 B3→B1**：R11 的 2 条 P0（`actions.js` `camera/clock` 按值捕获 undefined）已改 getter 注入，真实入口探针（拆楼 `destroyed=1` / 受击 `hp=0,lastHurt=50.38,dead=true` / 击杀 `kills=1`）均 `pageerrors=[]`；`smoke` 6/6；`check` 四道全绿（含新增 `tools/check-late-bind.mjs`）
+- **A1 遗留 P2（B3 顺手）**：`check-late-bind.mjs:38` 跳过带初值 `let/var`，只覆盖 18/36 顶层变量；7 处裸传可变数组（`landmarkGroups/rideableDinos/pickups` → `createLandmarkHelpers/createActorModels/createEffects/createHud/createUpdate`）当前只因「只原地 push、无重新赋值」而安全，将来若 `pickups = []` 重置会静默失效。建议扩到全部 36 个或改 getter
+- **A1 遗留 P3**：rework2 后未复跑 `perf`/`check-flicker`（仅读值方式改动，并入 B3 首检）
 - **git tag 已恢复**：`v3.8.2-legacy` 本地+远端指 `86b6cb9`（R10 P2 销账）；R10 其它 P2（残留 `_a1-*` 脚本、计划总览/目录表）也已销账
-- R10 P1-4 文档小缺口：进度 78 未写 perf 基线来源（应写 `tools/perf-baseline.json`，源自 `baseline/v382`），且写成了 `--no-gate`（实测门禁模式 PASS）
+- **R10/R11/R12 三轮共同根因**：抽模块后「游戏状态注入契约」失守 5 处（3 作用域泄漏 + 2 按值 undefined）。教训：AST 作用域扫描（check-scope）查不到按值捕获 undefined，需 `check-late-bind` + 真实入口探针（受击/拆楼/击杀/重建）双保险
+- 文档小缺口：进度 78 已改门禁模式并写明基线来源（销账）
 - `bridge-whitelist.json` 3 条 hump 桥挂账、caideng manual 25.39 m、tag 指错 等 R6–R9 挂账：A3 已销账（hump 0 / manual 仅 gongjing 1.49 + aiye 2.01 / 白名单 v5 空 / caideng 2.13）
 - `nat-eng-gate --gate` 仍为已知 FAIL（建筑 15 栋 max 5.53 m、路廊 8,778 采样 / 778 段 / 1,165 / 2,989，最大 167.5%）= A3 已归因移交 C5，**不是回归**
 - `进度主文件.md` 只记评审 session 条目（开发进度写在 `下一步开发计划.md` 与 `重构整改计划`），A1 进度 51–77 没进主文件属正常，不是缺口

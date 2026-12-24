@@ -38,7 +38,7 @@ workbuddy/
     指导_豆包work_YYYY-MM-DD.md  给开发者的可执行任务清单（可选拆分）
 ```
 
-> 说明：`reviews/` 下已有十一轮评审（R1–R8 经用户审阅批准写入，R9 起按「写入即提交」约定执行）：
+> 说明：`reviews/` 下已有十二轮评审（R1–R8 经用户审阅批准写入，R9 起按「写入即提交」约定执行）：
 > - 第 1 轮（V3.6）：`reviews/评审意见_2026-12-23.md`、`reviews/指导_豆包work_2026-12-23.md`
 > - 第 2 轮（V3.7，`b117107`）：`reviews/评审意见_2026-12-23_R2.md`、`reviews/指导_豆包work_2026-12-23_R2.md`（验收核对 + 四不压/水面埋没等 P0 缺陷 + V3.8 修订建议）
 > - 第 3 轮（V3.8 前置修复，`60172d5`）：`reviews/评审意见_2026-12-23_R3.md`、`reviews/指导_豆包work_2026-12-23_R3.md`（水掩膜过度/地标台地破坏/压平率口径失真 + **性能专项 P0：Mesh 20,382、draw calls 13,117、老街 11,666 个 Mesh、HUD 20 fps 封顶** + 地形三修与性能修复包验收门槛）
@@ -56,7 +56,8 @@ workbuddy/
 
 > - 第 10 轮（A1 模块拆分收口复核，豆包 `main` `0417345..10b2e2a` 共 27 提交）：`reviews/评审意见_2026-12-24_R10.md`（**骨架/构建/门禁成立**：`game.js` 7,525→1,247 行、26 模块、复跑 `build:all` 后 `git status` 干净（产物与源码逐字节一致，4.70 MiB / gzip 1.46 MiB）、`check` STRICT OK + A2 guard OK、`smoke` 2/2、`check-ground` GATE OK、`nat-eng-gate` 与 R9 数字逐项一致、`pad-diff` 0 节点改动、16 个 `window.__zg*` 保留、静音修复实测有效。**「零行为变化」不成立——3 条 P0 作用域泄漏（均无头实测）**：① `fx/effects.js:447` `damageMonster` 用裸 `scene.remove`（应为 `getScene()`）→ 击杀怪物/首领必抛 ReferenceError，模型不移除、不加分、打断当帧投射物/爆炸结算，守城挑战不可通关；② `gameplay/update.js:117` `rebuildNearby` 未注入 `createUpdate` → 长按 E 重建失效并打断当帧 `updateGame`；③ `input/controls.js:153` `player` 未定义 → 触屏 `#tJump` 必抛异常且 `keys[' ']` 卡死。**P1**：`game.js:1165` `layerOffset` 未定义 `__zgCtl.layers` 失效（`check-flicker:103` A/B 探针报错）；A2 源码安全网退化为只扫 `game.js`（26 模块不在 `npm run check` 禁令/语法扫描内）；计划明规则未达（`city/landmarks.js` 1,572 行 >800；无 `core/constants.js`，`0.8/0.18/0.2` 跨模块重复；目录表与实际不一致）；「画面与性能不退化」无验收证据（perf 仍为 16:53 结果，早于 A1 17:25）。**P2**：`tools/_a1-actions-extract.mjs`、`_a1-update-extract.mjs` 未清理；本地+远端 **git tag 全部消失**（`v3.8.2-legacy` 连同其它 tag，需确认有意/误删）；`下一步开发计划.md` 顶部总览滞后（V3.8.1 / 6809 行）。**裁决：A1 暂不收口，进 A1 返工（3 P0 + layerOffset 一行级 + build-guard 全量扫描 + no-undef 检查 + 4 条交互 smoke + landmarks 拆分 + 删残留脚本，约 0.5 天）；返工复核通过后转 B3→B1。**）
 > - 第 11 轮（A1 返工复核，豆包 `main` `8bd8c93`）：`reviews/评审意见_2026-12-24_R11.md`（**R10 返工清单全项落实并复核通过**：3 条 P0 + `layerOffset` 探针复测通过（layers=13 / 长按 E / touch 跳 / 静音 / 击杀 kills 0→1）、`build-guard` 扫 33 文件、`check-scope.mjs` 接入且负向验证可报错、`smoke` 4/4、`landmarks` 拆 6 文件（最大 653 行，15 个 `buildLandmark*` 名称一致）、`core/constants.js` 收 0.8/0.18/0.2、残留脚本删除、`v3.8.2-legacy`→`86b6cb9` 本地+远端恢复、计划目录表与进度 78 更新、`build:all` 后 `git status` 干净、`perf` 门禁 PASS（4 机位 60fps）+ `check-flicker` 复跑一致。**新发现 2 条 P0（R10 漏检，自纠）**：`gameplay/actions.js` 在 `game.js:633` 按值捕获尚未赋值的 `camera`/`clock`（`let` 顶层，`boot()` 内 `:1038/:1040` 才赋值）→ ① `:129 destroyBuilding` 读 `camera.position` 拆楼必抛 TypeError（实测 0.3 s，`destroyed=1` 后抛）；② `:167 hurtPlayer` 读 `clock.elapsed` 受击必抛（实测 17.7 s 近战，`hp 100→92.1` 但 `lastHurt` 仍 −99、`dead=false`）→ 不记受击、不死不回城、连续回血、当帧后续更新跳过。**裁决：A1 暂不收口，进 A1 二次返工（2 处 getter 化 + 2 条受击/拆楼回归 + 晚绑定裸传扫描；R12 复核通过转 B3→B1）**）
-
+> - 第 12 轮（A1 二次返工复核，豆包 `main` `02e707e`）：`reviews/评审意见_2026-12-25_R12.md`（**R11 的 2 条 P0 修复成立、真实入口全部通过**：`actions.js:129` `getCamera().position` / `:167` `getClock().elapsed`、`game.js:633` getter 注入；探针 `destroy_probe` `destroyed=1/score=715`、`hurt_probe` `hp=0/lastHurt=50.38/dead=true`、`kill_probe` `kills=1/alive 7→6`，三条均 `pageerrors=[]`；`smoke` **6/6** 新增受击/拆楼回归；新增 `tools/check-late-bind.mjs` 接入 `verify:build`，负向注入裸 `camera` 实测 FAIL exit 1；文档进度 79 + 重构计划 54 + 进度 78 perf 口径修正；`build:all` 后 `git status` 干净；`check` 四道全绿（STRICT / A2 guard 33 / scope 33 / late-bind 18）。**裁决：A1 收口通过，准予转 B3→B1**；留 P2：late-bind 检查只覆盖无初值 `let`（18/36），7 处裸传 `landmarkGroups/rideableDinos/pickups`（当前仅原地 `push` 安全、无重新赋值）建议补覆盖或改 getter；P3：rework2 后未复跑 perf/flicker，并入 B3 首检）
+> 
 ## 4. 新 session 接替指引（Handover）
 
 1. 先读本文件 → `SKILLS.md` → `进度主文件.md` 最新一条 → `reviews/` 里最近一份评审意见。
