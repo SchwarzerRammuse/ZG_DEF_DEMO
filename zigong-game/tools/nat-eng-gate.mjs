@@ -1,0 +1,349 @@
+// V4.0 A3：NAT/ENG 地形节点分类 + 双向高程闸门（R5 口径，只读诊断，不改数据）
+//
+// 口径（workbuddy/reviews/评审意见_2026-12-24_R5.md 第四节）：
+//   · 每个网格节点先分类：水域 / ENG（设计格，记录 zone 与原因）/ NAT（自然格）
+//   · 闸门 A（自然层）：NAT 节点对隔离基线（tools/terrain_v37iso.baseline.b64）双向 |h − hIso| > 1 m = 0（抬升/下降分开统计）
+//   · 闸门 B（设计层）：地标 = r 内 hNat 中位数 hRef，|hFinal − hRef| ≤ 2 m 且 base > 0.5 m（王爷庙豁免）；
+//                       建筑 = footprint hNat 均值，|hFinal − hRef| ≤ 2 m；
+//                       路廊 = 纵坡 ≤ 8%，且与相邻 NAT 节点高差 ≤ 2 m
+//   · 闸门 C：LAND_FLOOR 全图生效；0 m 干地 ≤ 0.05 km² 且仅王爷庙（贡井/艾叶/红圈 = 0）
+// 用法：node tools/nat-eng-gate.mjs [--json] [--out tools/nat-eng-gate.json]
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { LANDMARKS, ZILIUJING_ZONE } from './landmarks.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(__dirname, '..');
+const argv = process.argv.slice(2);
+const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
+const AS_JSON = argv.includes('--json');
+const OUT = path.resolve(root, arg('--out', 'tools/nat-eng-gate.json'));
+
+const DATA_FILE = arg('--data', 'data/game-data.json');
+const D = JSON.parse(fs.readFileSync(path.resolve(root, DATA_FILE), 'utf8'));
+const T = D.terrain;
+const { nx, nz, x0, z0, dx, dz } = T;
+const N = nx * nz;
+const cellKm2 = (dx * dz) / 1e6;
+const decB64 = (file) => { const b = Buffer.from(fs.readFileSync(path.resolve(__dirname, file), 'utf8').trim(), 'base64'); return new Int16Array(b.buffer, b.byteOffset, b.length / 2); };
+const qBuf = Buffer.from(T.hb, 'base64');
+const Q = new Int16Array(qBuf.buffer, qBuf.byteOffset, N);
+const QIso = decB64('terrain_v37iso.baseline.b64');
+const Q37 = decB64('terrain_v37.baseline.b64');
+if (QIso.length !== N || Q37.length !== N) { console.error('baseline 长度与 terrain 不一致'); process.exit(1); }
+const H = new Float64Array(N), HI = new Float64Array(N), H37 = new Float64Array(N);
+for (let i = 0; i < N; i++) { H[i] = Q[i] / 10; HI[i] = QIso[i] / 10; H37[i] = Q37[i] / 10; }
+
+// ---------- 自然层参考（与 process-terrain 同口径：平滑后的原始 DEM − 河面基准 BASE，不撤 BASE_DROP 时 BASE=河面均值）----------
+const raw = JSON.parse(fs.readFileSync(path.join(root, 'data/raw_terrain_hires.json'), 'utf8'));
+let eRaw = Float32Array.from(raw.elev);
+{
+  const out = new Float32Array(raw.nx * raw.nz);
+  for (let iz = 0; iz < raw.nz; iz++) for (let ix = 0; ix < raw.nx; ix++) {
+    let s = 0, w = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const jx = ix + b, jz = iz + a; if (jx < 0 || jx >= raw.nx || jz < 0 || jz >= raw.nz) continue;
+      const wt = (a === 0 ? 2 : 1) * (b === 0 ? 2 : 1); s += eRaw[jz * raw.nx + jx] * wt; w += wt;
+    }
+    out[iz * raw.nx + ix] = s / w;
+  }
+  eRaw = out;
+}
+const sampleRaw = (x, z) => {
+  let fx = (x - raw.x0) / raw.dx, fz = (z - raw.z0) / raw.dz;
+  fx = Math.max(0, Math.min(raw.nx - 1.001, fx)); fz = Math.max(0, Math.min(raw.nz - 1.001, fz));
+  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i0 = iz * raw.nx + ix, i1 = i0 + raw.nx;
+  const a = eRaw[i0] + (eRaw[i0 + 1] - eRaw[i0]) * tx, b = eRaw[i1] + (eRaw[i1 + 1] - eRaw[i1]) * tx;
+  return a + (b - a) * tz;
+};
+let riverSum = 0, riverN = 0;
+for (const w of D.waters || []) { if (w.w < 20) continue; for (let i = 0; i < w.p.length; i += 2) { riverSum += sampleRaw(w.p[i], w.p[i + 1]); riverN++; } }
+const BASE_NAT = riverN ? riverSum / riverN : 292;
+const natAt = (x, z) => Math.max(0, sampleRaw(x, z) - BASE_NAT);
+console.log(`自然层参考：BASE=${BASE_NAT.toFixed(1)} m（河面均值，不撤 BASE_DROP 的口径）`);
+const bil = (A, x, z) => {
+  let fx = (x - x0) / dx, fz = (z - z0) / dz;
+  fx = Math.max(0, Math.min(nx - 1.001, fx)); fz = Math.max(0, Math.min(nz - 1.001, fz));
+  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i0 = iz * nx + ix, i1 = i0 + nx;
+  const a = A[i0] + (A[i0 + 1] - A[i0]) * tx, b = A[i1] + (A[i1 + 1] - A[i1]) * tx;
+  return a + (b - a) * tz;
+};
+
+// ---------- 空间桶（与 process-terrain.mjs 同参数）----------
+const P = { ROAD_FLAT: 14, ROAD_BLEND: 52, BLD_FLAT: 9, BLD_BLEND: 40, LM_BLEND: 70, VALLEY_H: 11, VALLEY_IN: 10, VALLEY_PEAK: 55, VALLEY_OUT: 180, VALLEY_END: 300, BRIDGE_CLEAR: 130 };
+const CELL = 220;
+const segB = new Map(), bldB = new Map(), watB = new Map(), brB = new Map();
+const keyOf = (cx, cz) => cx + ',' + cz;
+function bucketAdd(map, cx, cz, item) { const k = keyOf(cx, cz); let a = map.get(k); if (!a) { a = []; map.set(k, a); } a.push(item); }
+function addSeg(map, x1, z1, x2, z2) {
+  const c0x = Math.floor(Math.min(x1, x2) / CELL), c1x = Math.floor(Math.max(x1, x2) / CELL);
+  const c0z = Math.floor(Math.min(z1, z2) / CELL), c1z = Math.floor(Math.max(z1, z2) / CELL);
+  const it = { x1, z1, x2, z2 };
+  for (let cx = c0x; cx <= c1x; cx++) for (let cz = c0z; cz <= c1z; cz++) bucketAdd(map, cx, cz, it);
+}
+function distSeg(px, pz, s) {
+  const ddx = s.x2 - s.x1, ddz = s.z2 - s.z1, L2 = ddx * ddx + ddz * ddz;
+  let t = L2 > 0 ? ((px - s.x1) * ddx + (pz - s.z1) * ddz) / L2 : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  return Math.hypot(px - (s.x1 + ddx * t), pz - (s.z1 + ddz * t));
+}
+function minDist(map, x, z, span, limit) {
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+  let best = limit + 1;
+  for (let ox = -span; ox <= span; ox++) for (let oz = -span; oz <= span; oz++) {
+    const arr = map.get(keyOf(cx + ox, cz + oz)); if (!arr) continue;
+    for (const s of arr) { const d = distSeg(x, z, s); if (d < best) best = d; }
+  }
+  return best;
+}
+for (const r of D.roads || []) {
+  if (r.w < 3.5) continue;
+  const p = r.p;
+  for (let i = 0; i + 3 < p.length; i += 2) {
+    if (r.w >= 5) addSeg(segB, p[i], p[i + 1], p[i + 2], p[i + 3]);
+    if (r.b && r.c <= 2 && r.w >= 6 && !r.tn) addSeg(brB, p[i], p[i + 1], p[i + 2], p[i + 3]);
+  }
+}
+for (const b of D.buildings || []) {
+  const p = b.p; let sx = 0, sz = 0; const n = p.length / 2;
+  for (let i = 0; i < p.length; i += 2) { sx += p[i]; sz += p[i + 1]; }
+  const cx = sx / n, cz = sz / n;
+  bucketAdd(bldB, Math.floor(cx / CELL), Math.floor(cz / CELL), { cx, cz });
+}
+const waterPolys = (D.water || []).map((w) => {
+  const p = w.p; let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
+  for (let i = 0; i < p.length; i += 2) { a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 1]); d = Math.max(d, p[i + 1]); }
+  for (let i = 0; i + 3 < p.length; i += 2) addSeg(watB, p[i], p[i + 1], p[i + 2], p[i + 3]);
+  return { p, bb: [a, c, b, d] };
+});
+for (const w of D.waters || []) { const p = w.p; for (let i = 0; i + 3 < p.length; i += 2) addSeg(watB, p[i], p[i + 1], p[i + 2], p[i + 3]); }
+function pointInPoly(x, z, p) {
+  let inside = false;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+const smoothstep = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+// 水面节点：与 process-terrain 同口径（water 多边形相交网格单元 4 角 + 严格在多边形内）
+const wCell = new Uint8Array(N), wCore = new Uint8Array(N);
+{
+  const mark = (a, b) => { if (a >= 0 && a < nx && b >= 0 && b < nz) wCell[b * nx + a] = 1; };
+  for (const wp of waterPolys) {
+    const [bx0, bz0, bx1, bz1] = wp.bb;
+    for (let k = 0; k < wp.p.length; k += 2) {
+      const vx = Math.floor((wp.p[k] - x0) / dx), vz = Math.floor((wp.p[k + 1] - z0) / dz);
+      mark(vx, vz); mark(vx + 1, vz); mark(vx, vz + 1); mark(vx + 1, vz + 1);
+    }
+    const i0 = Math.max(0, Math.floor((bx0 - x0) / dx) - 1), i1 = Math.min(nx - 2, Math.floor((bx1 - x0) / dx) + 1);
+    const j0 = Math.max(0, Math.floor((bz0 - z0) / dz) - 1), j1 = Math.min(nz - 2, Math.floor((bz1 - z0) / dz) + 1);
+    for (let iz = j0; iz <= j1; iz++) for (let ix = i0; ix <= i1; ix++) {
+      const cx0 = x0 + ix * dx, cz0 = z0 + iz * dz;
+      let hit = false;
+      for (let a = 0; a < 3 && !hit; a++) for (let b = 0; b < 3 && !hit; b++) {
+        const X = a === 0 ? cx0 : a === 1 ? cx0 + dx / 2 : cx0 + dx, Z = b === 0 ? cz0 : b === 1 ? cz0 + dz / 2 : cz0 + dz;
+        if (X < bx0 || X > bx1 || Z < bz0 || Z > bz1) continue;
+        if (pointInPoly(X, Z, wp.p)) hit = true;
+      }
+      if (hit) { mark(ix, iz); mark(ix + 1, iz); mark(ix, iz + 1); mark(ix + 1, iz + 1); }
+    }
+    const i2 = Math.max(0, Math.floor((bx0 - x0) / dx)), i3 = Math.min(nx - 1, Math.ceil((bx1 - x0) / dx));
+    const j2 = Math.max(0, Math.floor((bz0 - z0) / dz)), j3 = Math.min(nz - 1, Math.ceil((bz1 - z0) / dz));
+    for (let iz = j2; iz <= j3; iz++) for (let ix = i2; ix <= i3; ix++) {
+      const X = x0 + ix * dx, Z = z0 + iz * dz;
+      if (X < bx0 || X > bx1 || Z < bz0 || Z > bz1) continue;
+      if (pointInPoly(X, Z, wp.p)) wCore[iz * nx + ix] = 1;
+    }
+  }
+}
+const SPAN_ROAD = Math.ceil(P.ROAD_BLEND / CELL) + 1, SPAN_WAT = Math.ceil(P.VALLEY_END / CELL) + 1, SPAN_BR = Math.ceil(P.BRIDGE_CLEAR / CELL) + 2;
+function terraceAt(x, z) {
+  const dW = Math.min(minDist(watB, x, z, SPAN_WAT, P.VALLEY_END), P.VALLEY_END + 1);
+  if (dW <= P.VALLEY_IN) return 0;
+  const prof = smoothstep(P.VALLEY_IN, P.VALLEY_PEAK, dW) * (1 - smoothstep(P.VALLEY_OUT, P.VALLEY_END, dW));
+  if (prof <= 0) return 0;
+  const zf = smoothstep(-6000, -5600, x);
+  if (zf <= 0) return 0;
+  const dB = minDist(brB, x, z, SPAN_BR, P.BRIDGE_CLEAR);
+  const bf = dB >= P.BRIDGE_CLEAR ? 1 : smoothstep(40, P.BRIDGE_CLEAR, dB);
+  if (bf <= 0) return 0;
+  return P.VALLEY_H * prof * zf * bf;
+}
+
+// ---------- 分类 ----------
+// zone: 0 NAT, 1 water, 10 lm, 11 road, 12 bld, 13 terrace, 20 lm-blend, 21 road-blend, 22 bld-blend
+const ZONE_NAMES = { 0: 'NAT', 1: 'water', 10: 'lm', 11: 'road', 12: 'bld', 13: 'terrace', 20: 'lm-blend', 21: 'road-blend', 22: 'bld-blend' };
+const zone = new Uint8Array(N);
+const zoneCount = {};
+for (const n of Object.values(ZONE_NAMES)) zoneCount[n] = 0;
+let tClass = Date.now();
+for (let iz = 0; iz < nz; iz++) {
+  for (let ix = 0; ix < nx; ix++) {
+    const k = iz * nx + ix, x = x0 + ix * dx, z = z0 + iz * dz;
+    let zn = 0;
+    if (wCell[k] === 1 || wCore[k] === 1) zn = 1;
+    else {
+      let lMargin = 1e9;   // 节点到最近地标边界的余量（负 = 在 r 内）
+      for (const l of LANDMARKS) { const mg = Math.hypot(x - l.x, z - l.z) - l.r; if (mg < lMargin) lMargin = mg; }
+      const dR = minDist(segB, x, z, SPAN_ROAD, P.ROAD_BLEND);
+      let dBld = 1e9;
+      { const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL); for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) { const arr = bldB.get(keyOf(cx + ox, cz + oz)); if (!arr) continue; for (const b of arr) { const d = Math.hypot(x - b.cx, z - b.cz); if (d < dBld) dBld = d; } } }
+      const ter = terraceAt(x, z);
+      if (lMargin <= 0) zn = 10;
+      else if (dR < P.ROAD_FLAT) zn = 11;
+      else if (dBld < P.BLD_FLAT) zn = 12;
+      else if (ter > 0.05) zn = 13;
+      else if (lMargin <= P.LM_BLEND) zn = 20;
+      else if (dR < P.ROAD_BLEND) zn = 21;
+      else if (dBld < P.BLD_BLEND) zn = 22;
+    }
+    zone[k] = zn; zoneCount[ZONE_NAMES[zn]]++;
+  }
+}
+console.log(`分类完成 ${Date.now() - tClass} ms：` + Object.entries(zoneCount).map(([k, v]) => `${k} ${v}`).join(' / '));
+
+// ---------- 闸门 A：NAT 双向高程 ----------
+let aUp = 0, aDn = 0, aUpMax = 0, aDnMax = 0, aUpAt = null, aDnAt = null, aN = 0, aSum = 0;
+for (let k = 0; k < N; k++) {
+  if (zone[k] !== 0) continue;
+  aN++;
+  const d = H[k] - HI[k]; aSum += d;
+  if (d > 1) { aUp++; if (d > aUpMax) { aUpMax = d; aUpAt = [Math.round(x0 + (k % nx) * dx), Math.round(z0 + Math.floor(k / nx) * dz)]; } }
+  if (d < -1) { aDn++; if (d < aDnMax) { aDnMax = d; aDnAt = [Math.round(x0 + (k % nx) * dx), Math.round(z0 + Math.floor(k / nx) * dz)]; } }
+}
+const gateA = {
+  natNodes: aN, upOver1: aUp, downOver1: aDn, upKm2: +(aUp * cellKm2).toFixed(2), downKm2: +(aDn * cellKm2).toFixed(2),
+  maxUpM: +aUpMax.toFixed(2), maxUpAt: aUpAt, maxDownM: +aDnMax.toFixed(2), maxDownAt: aDnAt, meanDeltaM: +(aSum / Math.max(1, aN)).toFixed(2),
+  pass: aUp === 0 && aDn === 0,
+};
+
+// ---------- 闸门 B：设计层 ----------
+// 地标：hRef = r 内（非水域）隔离基线 hIso 中位数
+const lmRows = [];
+for (const l of LANDMARKS) {
+  const vals = [], fim = [], allNat = [], allFin = [];
+  const i0 = Math.max(0, Math.floor((l.x - l.r - x0) / dx)), i1 = Math.min(nx - 1, Math.ceil((l.x + l.r - x0) / dx));
+  const j0 = Math.max(0, Math.floor((l.z - l.r - z0) / dz)), j1 = Math.min(nz - 1, Math.ceil((l.z + l.r - z0) / dz));
+  for (let iz = j0; iz <= j1; iz++) for (let ix = i0; ix <= i1; ix++) {
+    const x = x0 + ix * dx, z = z0 + iz * dz;
+    if (Math.hypot(x - l.x, z - l.z) > l.r) continue;
+    const k = iz * nx + ix, nn = natAt(x, z);
+    allNat.push(nn); allFin.push(H[k]);
+    if (wCell[k] === 1 || wCore[k] === 1) continue;
+    vals.push(nn); fim.push(H[k]);
+  }
+  // r 内全是水（湖心/河心公园）时退回 r 内全部节点作参考
+  const useNat = vals.length ? vals : allNat, useFin = vals.length ? fim : allFin;
+  useNat.sort((a, b) => a - b); useFin.sort((a, b) => a - b);
+  const med = (a) => (a.length ? a[a.length >> 1] : NaN);
+  const hRef = med(useNat), hFin = med(useFin);
+  const ci = Math.max(0, Math.min(nx - 1, Math.round((l.x - x0) / dx))), cj = Math.max(0, Math.min(nz - 1, Math.round((l.z - z0) / dz)));
+  const centerH = H[cj * nx + ci];
+  const pad = (D.landmarkPads || []).find((p) => p.id === l.id) || null;
+  const base = pad ? pad.base : centerH;
+  const dRef = hFin - hRef;
+  const exemptZero = l.id === 'wangyemiao';
+  const failRange = Math.abs(dRef) > 2 || Math.abs(centerH - hRef) > 2 || (pad && Math.abs(pad.base - hRef) > 2);
+  const failZero = !exemptZero && !(base > 0.5);
+  lmRows.push({ id: l.id, r: l.r, nodes: vals.length, hRef: +hRef.toFixed(1), medianFinal: +hFin.toFixed(1), centerH: +centerH.toFixed(1), padBase: pad ? +pad.base.toFixed(1) : null, dRef: +dRef.toFixed(1), failRange, failZero });
+}
+const lmsFailRange = lmRows.filter((r) => r.failRange), lmsFailZero = lmRows.filter((r) => r.failZero);
+
+// 建筑：hRef = footprint（4 角 + 中心）hIso 均值；hFinalEff = b.y ?? hFinal(中心)
+let bN = 0, bFail = 0, bMax = 0, bMaxId = null, bNoBase = 0, bUp2 = 0, bDn2 = 0;
+for (const b of D.buildings || []) {
+  const p = b.p; const n = p.length / 2; let sx = 0, sz = 0;
+  for (let i = 0; i < p.length; i += 2) { sx += p[i]; sz += p[i + 1]; }
+  const cx = sx / n, cz = sz / n;
+  let hs = natAt(cx, cz); let cnt = 1;
+  for (let i = 0; i < p.length && i < 8; i += 2) { hs += natAt(p[i], p[i + 1]); cnt++; }
+  const hRef = hs / cnt;
+  if (b.y === undefined) bNoBase++;
+  const eff = b.y !== undefined ? b.y : bil(H, cx, cz);
+  const d = eff - hRef;
+  bN++;
+  if (Math.abs(d) > 2) { bFail++; if (Math.abs(d) > Math.abs(bMax)) { bMax = d; bMaxId = b.r; } if (d > 0) bUp2++; else bDn2++; }
+}
+const gateBld = { n: bN, failOver2: bFail, upOver2: bUp2, downOver2: bDn2, maxAbsM: +bMax.toFixed(2), maxAtWay: bMaxId, withBaseY: bN - bNoBase, pass: bFail === 0 };
+
+// 路廊：纵坡 ≤ 8%（沿 w≥5 道路每 ≤10 m 采样）；路廊核心节点 vs 相邻 NAT 节点高差 ≤ 2 m
+let rSamp = 0, rSteepSteps = 0, rSteepSegs = 0, rSteepMax = 0, rMaxAt = null;
+for (const r of D.roads || []) {
+  if (r.w < 5) continue;
+  let segBad = false;
+  for (let i = 0; i + 3 < r.p.length; i += 2) {
+    const x1 = r.p[i], z1 = r.p[i + 1], x2 = r.p[i + 2], z2 = r.p[i + 3];
+    const L = Math.hypot(x2 - x1, z2 - z1); if (L < 0.5) continue;
+    const n = Math.max(1, Math.ceil(L / 10));
+    let prev = bil(H, x1, z1);
+    for (let s = 1; s <= n; s++) {
+      const t = s / n, X = x1 + (x2 - x1) * t, Z = z1 + (z2 - z1) * t, cur = bil(H, X, Z);
+      const sl = Math.abs(cur - prev) / (L / n); rSamp++;
+      if (sl > 0.08) { rSteepSteps++; segBad = true; if (sl > rSteepMax) { rSteepMax = sl; rMaxAt = [Math.round(X), Math.round(Z)]; } }
+      prev = cur;
+    }
+  }
+  if (segBad) rSteepSegs++;
+}
+let roadN = 0, roadNbFail = 0, roadNbMax = 0, roadNbAt = null, roadNoNb = 0;
+for (let iz = 1; iz < nz - 1; iz++) for (let ix = 1; ix < nx - 1; ix++) {
+  const k = iz * nx + ix; if (zone[k] !== 11) continue;
+  roadN++;
+  const nbs = [];
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const kk = (iz + a) * nx + (ix + b); if (zone[kk] === 0) nbs.push(H[kk]); }
+  if (!nbs.length) { roadNoNb++; continue; }
+  nbs.sort((a, b) => a - b); const medN = nbs[nbs.length >> 1];
+  const d = Math.abs(H[k] - medN);
+  if (d > 2) { roadNbFail++; if (d > roadNbMax) { roadNbMax = d; roadNbAt = [Math.round(x0 + ix * dx), Math.round(z0 + iz * dz)]; } }
+}
+const gateRoad = {
+  samples: rSamp, steepStepsOver8pct: rSteepSteps, steepSegments: rSteepSegs, steepMaxPct: +(rSteepMax * 100).toFixed(1), steepMaxAt: rMaxAt,
+  coreNodes: roadN, natAdjFailOver2m: roadNbFail, natAdjMaxM: +roadNbMax.toFixed(1), natAdjMaxAt: roadNbAt, noNatNeighbor: roadNoNb,
+  pass: rSteepSteps === 0 && roadNbFail === 0,
+};
+
+// ---------- 闸门 C：0 m 干地 / LAND_FLOOR / 压平率 ----------
+const inRed = (x, z) => x >= ZILIUJING_ZONE.minX && x <= ZILIUJING_ZONE.maxX && z >= ZILIUJING_ZONE.minZ && z <= ZILIUJING_ZONE.maxZ;
+const GJ = LANDMARKS.filter((l) => l.id === 'gongjing' || l.id === 'zhangboqing' || l.id === 'aiye');
+const nearGJ = (x, z) => GJ.some((l) => Math.hypot(x - l.x, z - l.z) <= 600);
+const WYM = LANDMARKS.find((l) => l.id === 'wangyemiao');
+const dry = { total: 0, red: 0, gjAiye: 0, wangyemiao: 0, other: 0 };
+let floorHit = 0, floorHitRight = 0, floorHitLeft = 0, rzLandN = 0, rzLandFlat = 0;
+for (let k = 0; k < N; k++) {
+  if (wCell[k] === 1 || wCore[k] === 1) continue;
+  const x = x0 + (k % nx) * dx, z = z0 + Math.floor(k / nx) * dz, h = H[k];
+  if (h < 0.05) { dry.total++; if (inRed(x, z)) dry.red++; else if (nearGJ(x, z)) dry.gjAiye++; else if (Math.hypot(x - WYM.x, z - WYM.z) <= 300) dry.wangyemiao++; else dry.other++; }
+  if (h >= 0.05 && h <= 0.85) { floorHit++; if (x > -6000) floorHitRight++; else floorHitLeft++; }
+  if (inRed(x, z)) { rzLandN++; if (h < 1.0) rzLandFlat++; }
+}
+let waterKm2 = 0; for (const w of D.water || []) { const p = w.p; let a = 0; for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length; a += p[i] * p[j + 1] - p[j] * p[i + 1]; } waterKm2 += Math.abs(a) / 2 / 1e6; }
+const gateC = {
+  zeroDryNodes: dry.total, zeroDryKm2: +(dry.total * cellKm2).toFixed(2), waterKm2: +waterKm2.toFixed(2),
+  byZone: { red: dry.red, gjAiye: dry.gjAiye, wangyemiao: dry.wangyemiao, other: dry.other },
+  floorPlateauNodes: floorHit, floorPlateauXgt6000: floorHitRight, floorPlateauXlt6000: floorHitLeft,
+  redLandNodes: rzLandN, redFlatTh1Pct: +(rzLandFlat / Math.max(1, rzLandN) * 100).toFixed(1),
+  pass: dry.total * cellKm2 <= 0.05 && dry.gjAiye === 0 && dry.red === 0 && dry.other === 0,
+};
+
+const out = {
+  date: new Date().toISOString(),
+  grid: { nx, nz, dx: +dx.toFixed(2), dz: +dz.toFixed(2), x0, z0, nodes: N, cellKm2: +cellKm2.toFixed(5) },
+  zones: Object.entries(zoneCount).map(([k, v]) => [k, v]),
+  gateA, gateB: { landmark: { pass: lmsFailRange.length === 0 && lmsFailZero.length === 0, failRange: lmsFailRange.map((r) => r.id), failZero: lmsFailZero.map((r) => r.id), rows: lmRows }, building: gateBld, road: gateRoad }, gateC,
+  pass: gateA.pass && lmsFailRange.length === 0 && lmsFailZero.length === 0 && gateBld.pass && gateRoad.pass && gateC.pass,
+};
+fs.writeFileSync(OUT, JSON.stringify(out, null, 2));
+if (AS_JSON) console.log(JSON.stringify(out, null, 2));
+else {
+  console.log(`== NAT/ENG 分类 + 双向高程闸门（只读）==`);
+  console.log(`[闸门A 自然层] NAT 节点 ${aN}（${(aN * cellKm2).toFixed(1)} km²）：抬升 >1 m ${aUp} 节点（${gateA.upKm2} km²，最大 +${aUpMax.toFixed(2)} m @ ${JSON.stringify(aUpAt)}）/ 下降 >1 m ${aDn} 节点（${gateA.downKm2} km²，最大 ${aDnMax.toFixed(2)} m @ ${JSON.stringify(aDnAt)}）；均值 ${gateA.meanDeltaM} m → ${gateA.pass ? 'PASS' : 'FAIL'}`);
+  console.log(`[闸门B 地标] hRef = r 内自然层中位数（平滑 DEM − 河面均值 ${BASE_NAT.toFixed(1)} m）；范围超 2 m：${lmsFailRange.map((r) => r.id).join(',') || '无'}；base ≤0.5 m（王爷庙豁免）：${lmsFailZero.map((r) => r.id).join(',') || '无'} → ${out.gateB.landmark.pass ? 'PASS' : 'FAIL'}`);
+  for (const r of lmRows) console.log(`   ${r.id.padEnd(12)} hRef ${String(r.hRef).padStart(5)} | 末态中位 ${String(r.medianFinal).padStart(5)} 中心 ${String(r.centerH).padStart(5)} 台地base ${r.padBase == null ? '—' : r.padBase} | Δ ${r.dRef} ${r.failRange ? 'FAIL' : ''}${r.failZero ? ' ZERO' : ''}`);
+  console.log(`[闸门B 建筑] ${bN} 栋：|hFinal−hRef|>2 m ${bFail} 栋（上偏 ${bUp2} / 下偏 ${bDn2}，最大 ${gateBld.maxAbsM} m）；有 b.y ${gateBld.withBaseY} 栋 → ${gateBld.pass ? 'PASS' : 'FAIL'}`);
+  console.log(`[闸门B 路廊] 采样 ${rSamp}：纵坡 >8% 步 ${rSteepSteps}（${rSteepSegs} 段，最大 ${gateRoad.steepMaxPct}% @ ${JSON.stringify(rMaxAt)}）；路廊核心节点 ${roadN}：与相邻 NAT 高差 >2 m ${roadNbFail}（最大 ${gateRoad.natAdjMaxM} m @ ${JSON.stringify(roadNbAt)}，无 NAT 邻 ${roadNoNb}）→ ${gateRoad.pass ? 'PASS' : 'FAIL'}`);
+  console.log(`[闸门C 零干地] 干地 h<0.05：${dry.total} 节点 = ${gateC.zeroDryKm2} km²（水域 ${gateC.waterKm2} km²）；分区 红圈 ${dry.red} / 贡井艾叶 ${dry.gjAiye} / 王爷庙300m ${dry.wangyemiao} / 其它 ${dry.other}；0.05–0.85 m 平台节点 ${floorHit}（x>−6000 ${floorHitRight} / x<−6000 ${floorHitLeft}）；红圈压平率(h<1.0) ${gateC.redFlatTh1Pct}% → ${gateC.pass ? 'PASS' : 'FAIL'}`);
+  console.log(`总判定：${out.pass ? 'PASS' : 'FAIL'}；写入 ${path.relative(root, OUT)}`);
+}
+if (argv.includes('--gate')) process.exit(out.pass ? 0 : 1);

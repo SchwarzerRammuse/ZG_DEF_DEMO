@@ -1,0 +1,324 @@
+{
+  "date": "2026-12-24T05:08:07.591Z",
+  "grid": {
+    "nx": 397,
+    "nz": 353,
+    "dx": 55.05,
+    "dz": 56.25,
+    "x0": -13600,
+    "z0": -11400,
+    "nodes": 140141,
+    "cellKm2": 0.0031
+  },
+  "zones": [
+    [
+      "NAT",
+      95473
+    ],
+    [
+      "water",
+      7632
+    ],
+    [
+      "lm",
+      77
+    ],
+    [
+      "road",
+      6739
+    ],
+    [
+      "bld",
+      612
+    ],
+    [
+      "terrace",
+      18515
+    ],
+    [
+      "lm-blend",
+      70
+    ],
+    [
+      "road-blend",
+      9261
+    ],
+    [
+      "bld-blend",
+      1762
+    ]
+  ],
+  "gateA": {
+    "natNodes": 95473,
+    "upOver1": 89094,
+    "downOver1": 0,
+    "upKm2": 275.89,
+    "downKm2": 0,
+    "maxUpM": 7,
+    "maxUpAt": [
+      1814,
+      -11344
+    ],
+    "maxDownM": 0,
+    "maxDownAt": null,
+    "meanDeltaM": 6.43,
+    "pass": false
+  },
+  "gateB": {
+    "landmark": {
+      "pass": false,
+      "failRange": [
+        "caideng",
+        "salt",
+        "shenhai",
+        "dinomuseum",
+        "fangte",
+        "lanternworld",
+        "nanhu",
+        "laoyan",
+        "gongjing",
+        "zhangboqing",
+        "aiye",
+        "cldmuseum",
+        "zilaostreet"
+      ],
+      "failZero": [
+        "nanhu",
+        "laoyan",
+        "ziliujing",
+        "gongjing",
+        "zhangboqing",
+        "aiye"
+      ],
+      "rows": [
+        {
+          "id": "caideng",
+          "r": 110,
+          "nodes": 4,
+          "hRef": 36.6,
+          "medianFinal": 6.4,
+          "centerH": 6.4,
+          "padBase": null,
+          "dRef": -30.2,
+          "failRange": true,
+          "failZero": false
+        },
+        {
+          "id": "salt",
+          "r": 74,
+          "nodes": 6,
+          "hRef": 0,
+          "medianFinal": 11,
+          "centerH": 11,
+          "padBase": null,
+          "dRef": 11,
+          "failRange": true,
+          "failZero": false
+        },
+        {
+          "id": "shenhai",
+          "r": 64,
+          "nodes": 1,
+          "hRef": 57.3,
+          "medianFinal": 10.9,
+          "centerH": 10.9,
+          "padBase": null,
+          "dRef": -46.4,
+          "failRange": true,
+          "failZero": false
+        },
+        {
+          "id": "dinomuseum",
+          "r": 104,
+          "nodes": 10,
+          "hRef": 24.2,
+          "medianFinal": 11,
+          "centerH": 11,
+          "padBase": null,
+          "dRef": -13.2,
+          "failRange": true,
+          "failZero": false
+        },
+        {
+          "id": "fangte",
+          "r": 134,
+          "nodes": 11,
+          "hRef": 13.4,
+          "medianFinal": 0.7,
+          "centerH": 0.7,
+          "padBase": null,
+          "dRef": -12.7,
+          "failRange": true,
+          "failZero": false
+        },
+        {
+          "id": "lanternworld",
+          "r": 150,
+          "nodes": 15,
+          "hRef": 0,
+          "medianFinal": 6.6,
+          "centerH": 6.6,
+          "padBase": null,
+          "dRef": 6.6,
+          "failRange": true,
+          "failZero": false
+        },
+        {
+          "id": "nanhu",
+          "r": 100,
+          "nodes": 0,
+          "hRef": 12.3,
+          "medianFinal": 0.1,
+          "centerH": 0,
+          "padBase": null,
+          "dRef": -12.2,
+          "failRange": true,
+          "failZero": true
+        },
+        {
+          "id": "laoyan",
+          "r": 88,
+          "nodes": 7,
+          "hRef": 40.8,
+          "medianFinal": 0,
+          "centerH": 0,
+          "padBase": null,
+          "dRef": -40.8,
+          "failRange": true,
+          "failZero": true
+        },
+        {
+          "id": "ziliujing",
+          "r": 78,
+          "nodes": 4,
+          "hRef": 0,
+          "medianFinal": 0,
+          "centerH": 0,
+          "padBase": null,
+          "dRef": 0,
+          "failRange": null,
+          "failZero": true
+        },
+        {
+          "id": "gongjing",
+          "r": 96,
+          "nodes": 9,
+          "hRef": 19.8,
+          "medianFinal": 0,
+          "centerH": 0,
+          "padBase": null,
+          "dRef": -19.8,
+          "failRange": true,
+          "failZero": true
+        },
+        {
+          "id": "zhangboqing",
+          "r": 72,
+          "nodes": 2,
+          "hRef": 40.5,
+          "medianFinal": 0,
+          "centerH": 0,
+          "padBase": null,
+          "dRef": -40.5,
+          "failRange": true,
+          "failZero": true
+        },
+        {
+          "id": "aiye",
+          "r": 72,
+          "nodes": 5,
+          "hRef": 10.7,
+          "medianFinal": 0,
+          "centerH": 0,
+          "padBase": null,
+          "dRef": -10.7,
+          "failRange": true,
+          "failZero": true
+        },
+        {
+          "id": "wangyemiao",
+          "r": 58,
+          "nodes": 0,
+          "hRef": 0,
+          "medianFinal": 0,
+          "centerH": 0,
+          "padBase": null,
+          "dRef": 0,
+          "failRange": null,
+          "failZero": false
+        },
+        {
+          "id": "cldmuseum",
+          "r": 56,
+          "nodes": 1,
+          "hRef": 23.3,
+          "medianFinal": 11,
+          "centerH": 11,
+          "padBase": null,
+          "dRef": -12.3,
+          "failRange": true,
+          "failZero": false
+        },
+        {
+          "id": "zilaostreet",
+          "r": 48,
+          "nodes": 2,
+          "hRef": 1.8,
+          "medianFinal": 8.6,
+          "centerH": 8.6,
+          "padBase": null,
+          "dRef": 6.8,
+          "failRange": true,
+          "failZero": false
+        }
+      ]
+    },
+    "building": {
+      "n": 9735,
+      "failOver2": 8050,
+      "upOver2": 1259,
+      "downOver2": 6791,
+      "maxAbsM": -76.22,
+      "maxAtWay": 902574557,
+      "withBaseY": 874,
+      "pass": false
+    },
+    "road": {
+      "samples": 118235,
+      "steepStepsOver8pct": 31826,
+      "steepSegments": 1607,
+      "steepMaxPct": 130.9,
+      "steepMaxAt": [
+        -7480,
+        1099
+      ],
+      "coreNodes": 6739,
+      "natAdjFailOver2m": 3564,
+      "natAdjMaxM": 111.8,
+      "natAdjMaxAt": [
+        -6168,
+        1594
+      ],
+      "noNatNeighbor": 2989,
+      "pass": false
+    }
+  },
+  "gateC": {
+    "zeroDryNodes": 2578,
+    "zeroDryKm2": 7.98,
+    "waterKm2": 6.68,
+    "byZone": {
+      "red": 4,
+      "gjAiye": 179,
+      "wangyemiao": 0,
+      "other": 2395
+    },
+    "floorPlateauNodes": 11482,
+    "floorPlateauXgt6000": 10985,
+    "floorPlateauXlt6000": 497,
+    "redLandNodes": 2792,
+    "redFlatTh1Pct": 33.5,
+    "pass": false
+  },
+  "pass": false
+}
