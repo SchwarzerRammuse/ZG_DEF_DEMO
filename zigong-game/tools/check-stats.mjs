@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { LANDMARKS, ZILIUJING_ZONE } from './landmarks.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const D = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'data', 'game-data.json'), 'utf8'));
+const DATA_PATH = process.env.ZG_DATA || path.resolve(__dirname, '..', 'data', 'game-data.json');
+const D = JSON.parse(fs.readFileSync(DATA_PATH, 'utf8'));
 const STRICT = process.argv.includes('--strict');
 const RID_BASE = 2000000000;
 const BOX = { minX: -4250, maxX: -3250, minZ: 1250, maxZ: 2250 };
@@ -177,7 +178,7 @@ for (const l of LANDMARKS) {
     const h = H(iz * T.nx + ix); if (h < mn) mn = h; if (h > mx) mx = h;
   }
   const rg = mx - mn; lmTable.push(`${l.id} ${mn.toFixed(1)}..${mx.toFixed(1)}`);
-  if (rg > lmWorst.range) lmWorst = { id: l.id, range: rg };
+  if (!lmWorst.id || rg > lmWorst.range) lmWorst = { id: l.id, range: rg };
 }
 let bldDrop = 0, bldDrop2 = 0, bldDropInW = 0, bldDropOut = 0, bldDropBase = 0, bldBaseN = 0;
 for (const b of D.buildings) {
@@ -237,5 +238,9 @@ console.log(`[压平率·新口径] 红圈陆地节点(排除水域) ${rzLandN}:
 console.log('[地标 r40] ' + lmTable.join(' | '));
 console.log(`[硬地] 全图 ${uTotal} 格 ${(uTotal * cellKm2).toFixed(2)} km² | 红圈 ${uRed} 格 ${(uRed * cellKm2).toFixed(2)} km² / ${rzArea.toFixed(2)} km² = ${(uRed * cellKm2 / rzArea * 100).toFixed(1)}%`);
 
-const ok = pressRoad === 0 && pressWater === 0 && pressGreen === 0 && outBox === 0 && (wHi15 / wTot) <= 0.02 && drop1Iso === 0 && zeroRatio <= 1.2 && lmWorst.range <= 1.0 && bldDropBase === 0 && flatNewPct <= 40;
-if (STRICT) { console.log(ok ? 'STRICT OK' : 'STRICT FAIL'); process.exit(ok ? 0 : 1); }
+// V4.0 A3（R5 口径）：旧 iso 基线闸门（drop1Iso / lmWorst r40 / bldDropBase）只对旧「压平=归零」地形成立，
+// 改自然层 ↔ 设计层混合后，设计格的高程变化是有意的 → 这三项只打印作对照，不参与 STRICT 判定；
+// 地形双向闸门改由 tools/nat-eng-gate.mjs（NAT/ENG 分类，闸门 A/B/C）负责。
+const LEGACY_ISO_OK = drop1Iso === 0 && lmWorst.range <= 1.0 && bldDropBase === 0;
+const ok = pressRoad === 0 && pressWater === 0 && pressGreen === 0 && outBox === 0 && (wHi15 / wTot) <= 0.02 && zeroRatio <= 1.2 && flatNewPct <= 40;
+if (STRICT) { console.log(`（旧 iso 对照闸门：${LEGACY_ISO_OK ? 'OK' : 'FAIL'} — 不计入 STRICT；地形闸门见 nat-eng-gate）`); console.log(ok ? 'STRICT OK' : 'STRICT FAIL'); process.exit(ok ? 0 : 1); }

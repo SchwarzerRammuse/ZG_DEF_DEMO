@@ -1,181 +1,10 @@
 {
-  "date": "2026-12-24T04:53:25.534Z",
+  "date": "2026-12-24T05:23:42.692Z",
   "method": "hump 目标来自 tools/bridge-water-qc.json.humpSuspects；OSM way 按 bridge 标签 + 与桥面采样点最小距离 ≤10 m 匹配 raw_osm_features.json ∪ feat_*.json（raw 合并结果与 feat_west_r0 不同步，须取并集）；cross = 桥面沿线 ≤8 m 斜交（夹角≥25°）穿过的其他道路/铁轨（已排除续接与双幅并行）；label 启发式：cross-water（dWater≤1 m）/ likely-overpass（layer≥1 或 有下穿道路/铁轨）/ culvert-or-ditch（≤80 m 近水但不压水）/ likely-mislabel（其余）",
   "summary": {
-    "likely-overpass": 11,
-    "cross-water": 1
+    "likely-overpass": 3
   },
   "rows": [
-    {
-      "n": "(未命名)",
-      "x": 1888,
-      "z": 4738,
-      "c": 1,
-      "w": 7,
-      "L": 234,
-      "needLift": 14.73,
-      "dWaterM": null,
-      "beyondThr": true,
-      "osmId": 876473655,
-      "osmMatchD": 0,
-      "tags": {
-        "bridge": "yes",
-        "highway": "tertiary_link",
-        "oneway": "yes"
-      },
-      "osmLen": 234,
-      "cross": [
-        {
-          "kind": "road",
-          "n": "(未命名)",
-          "c": 3,
-          "w": 2.2,
-          "b": false,
-          "tn": false,
-          "d": 1,
-          "ang": 33,
-          "x": 1953,
-          "z": 4861,
-          "L": 85
-        },
-        {
-          "kind": "road",
-          "n": "(未命名)",
-          "c": 3,
-          "w": 1.8,
-          "b": false,
-          "tn": false,
-          "d": 0.7,
-          "ang": 33,
-          "x": 1959,
-          "z": 4843,
-          "L": 212
-        }
-      ],
-      "layerTag": null,
-      "label": "likely-overpass"
-    },
-    {
-      "n": "(未命名)",
-      "x": -6470,
-      "z": 4525,
-      "c": 1,
-      "w": 9,
-      "L": 185,
-      "needLift": 13.1,
-      "dWaterM": null,
-      "beyondThr": true,
-      "osmId": 1036453628,
-      "osmMatchD": 0,
-      "tags": {
-        "bridge": "yes",
-        "layer": "1",
-        "highway": "tertiary",
-        "oneway": "yes"
-      },
-      "osmLen": 185,
-      "cross": [
-        {
-          "kind": "road",
-          "n": "自宜路",
-          "c": 1,
-          "w": 9,
-          "b": false,
-          "tn": false,
-          "d": 0.2,
-          "ang": 83,
-          "x": -6621,
-          "z": 4459,
-          "L": 447
-        },
-        {
-          "kind": "rail",
-          "n": "rail",
-          "b": false,
-          "d": 7.3,
-          "x": -5858,
-          "z": 2774
-        }
-      ],
-      "layerTag": 1,
-      "label": "likely-overpass"
-    },
-    {
-      "n": "(未命名)",
-      "x": -6659,
-      "z": 4518,
-      "c": 1,
-      "w": 9,
-      "L": 184,
-      "needLift": 12.15,
-      "dWaterM": null,
-      "beyondThr": true,
-      "osmId": 1036453629,
-      "osmMatchD": 0,
-      "tags": {
-        "bridge": "yes",
-        "layer": "1",
-        "highway": "tertiary",
-        "oneway": "yes"
-      },
-      "osmLen": 184,
-      "cross": [
-        {
-          "kind": "road",
-          "n": "自宜路",
-          "c": 1,
-          "w": 9,
-          "b": false,
-          "tn": false,
-          "d": 1.5,
-          "ang": 84,
-          "x": -6621,
-          "z": 4459,
-          "L": 447
-        },
-        {
-          "kind": "rail",
-          "n": "rail",
-          "b": false,
-          "d": 5.2,
-          "x": -5858,
-          "z": 2774
-        }
-      ],
-      "layerTag": 1,
-      "label": "likely-overpass"
-    },
-    {
-      "n": "汇园路",
-      "x": -4882,
-      "z": 2144,
-      "c": 1,
-      "w": 11,
-      "L": 90,
-      "needLift": 10.17,
-      "dWaterM": null,
-      "beyondThr": true,
-      "osmId": 459259422,
-      "osmMatchD": 0,
-      "tags": {
-        "bridge": "yes",
-        "highway": "secondary",
-        "name": "汇园路"
-      },
-      "osmLen": 90,
-      "cross": [
-        {
-          "kind": "rail",
-          "n": "rail",
-          "b": false,
-          "d": 4.6,
-          "x": -3018,
-          "z": 1127
-        }
-      ],
-      "layerTag": null,
-      "label": "likely-overpass"
-    },
     {
       "n": "燊海井路",
       "x": -42,
@@ -183,7 +12,7 @@
       "c": 0,
       "w": 14,
       "L": 172,
-      "needLift": 9.12,
+      "needLift": 9.13,
       "dWaterM": 24.5,
       "beyondThr": false,
       "osmId": 1215715410,
@@ -215,66 +44,16 @@
       "label": "likely-overpass"
     },
     {
-      "n": "(未命名)",
-      "x": -9190,
-      "z": 4054,
-      "c": 1,
-      "w": 9,
-      "L": 194,
-      "needLift": 7.02,
-      "dWaterM": null,
-      "beyondThr": true,
-      "osmId": 986521371,
-      "osmMatchD": 0,
-      "tags": {
-        "bridge": "yes",
-        "layer": "1",
-        "highway": "tertiary",
-        "oneway": "yes"
-      },
-      "osmLen": 194,
-      "cross": [
-        {
-          "kind": "road",
-          "n": "(未命名)",
-          "c": 0,
-          "w": 16,
-          "b": false,
-          "tn": false,
-          "d": 0.7,
-          "ang": 43,
-          "x": -8938,
-          "z": 3958,
-          "L": 1238
-        },
-        {
-          "kind": "road",
-          "n": "(未命名)",
-          "c": 0,
-          "w": 16,
-          "b": false,
-          "tn": false,
-          "d": 0.3,
-          "ang": 36,
-          "x": -10203,
-          "z": 3961,
-          "L": 2062
-        }
-      ],
-      "layerTag": 1,
-      "label": "likely-overpass"
-    },
-    {
       "n": "迎宾大道",
-      "x": -2752,
-      "z": 5528,
+      "x": -2216,
+      "z": 5733,
       "c": 0,
       "w": 14,
-      "L": 572,
-      "needLift": 6.81,
-      "dWaterM": 65.5,
+      "L": 574,
+      "needLift": 9.02,
+      "dWaterM": 53,
       "beyondThr": false,
-      "osmId": 1161614752,
+      "osmId": 1161614753,
       "osmMatchD": 0,
       "tags": {
         "bridge": "yes",
@@ -283,7 +62,7 @@
         "oneway": "yes",
         "name": "迎宾大道"
       },
-      "osmLen": 572,
+      "osmLen": 574,
       "cross": [
         {
           "kind": "road",
@@ -292,8 +71,8 @@
           "w": 9,
           "b": false,
           "tn": false,
-          "d": 1.7,
-          "ang": 89,
+          "d": 1.6,
+          "ang": 88,
           "x": -2454,
           "z": 5616,
           "L": 38
@@ -306,7 +85,7 @@
           "b": false,
           "tn": false,
           "d": 0.3,
-          "ang": 69,
+          "ang": 60,
           "x": -2417,
           "z": 5631,
           "L": 60
@@ -318,8 +97,8 @@
           "w": 8,
           "b": false,
           "tn": false,
-          "d": 1.6,
-          "ang": 60,
+          "d": 0.2,
+          "ang": 68,
           "x": -2508,
           "z": 5636,
           "L": 62
@@ -329,282 +108,38 @@
       "label": "likely-overpass"
     },
     {
-      "n": "(未命名)",
-      "x": 1982,
-      "z": 4864,
-      "c": 1,
-      "w": 7,
-      "L": 259,
-      "needLift": 6.69,
-      "dWaterM": null,
-      "beyondThr": true,
-      "osmId": 877380359,
-      "osmMatchD": 0,
-      "tags": {
-        "bridge": "yes",
-        "layer": "1",
-        "highway": "tertiary_link",
-        "oneway": "yes"
-      },
-      "osmLen": 259,
-      "cross": [
-        {
-          "kind": "road",
-          "n": "(未命名)",
-          "c": 1,
-          "w": 9,
-          "b": false,
-          "tn": false,
-          "d": 6.9,
-          "ang": 83,
-          "x": 2113,
-          "z": 4710,
-          "L": 445
-        },
-        {
-          "kind": "road",
-          "n": "(未命名)",
-          "c": 3,
-          "w": 1.8,
-          "b": false,
-          "tn": false,
-          "d": 0,
-          "ang": 70,
-          "x": 2041,
-          "z": 4791,
-          "L": 248
-        },
-        {
-          "kind": "road",
-          "n": "(未命名)",
-          "c": 3,
-          "w": 1.8,
-          "b": false,
-          "tn": false,
-          "d": 0.6,
-          "ang": 29,
-          "x": 2039,
-          "z": 4763,
-          "L": 183
-        },
-        {
-          "kind": "road",
-          "n": "(未命名)",
-          "c": 3,
-          "w": 1.8,
-          "b": false,
-          "tn": false,
-          "d": 1.6,
-          "ang": 76,
-          "x": 2002,
-          "z": 4803,
-          "L": 372
-        },
-        {
-          "kind": "road",
-          "n": "(未命名)",
-          "c": 3,
-          "w": 1.8,
-          "b": false,
-          "tn": false,
-          "d": 0.1,
-          "ang": 44,
-          "x": 1959,
-          "z": 4843,
-          "L": 212
-        }
-      ],
-      "layerTag": 1,
-      "label": "likely-overpass"
-    },
-    {
-      "n": "(未命名)",
-      "x": -9463,
-      "z": 3883,
-      "c": 1,
-      "w": 9,
-      "L": 194,
-      "needLift": 6.53,
-      "dWaterM": null,
-      "beyondThr": true,
-      "osmId": 986521370,
-      "osmMatchD": 0,
-      "tags": {
-        "bridge": "yes",
-        "layer": "1",
-        "highway": "tertiary",
-        "oneway": "yes"
-      },
-      "osmLen": 194,
-      "cross": [
-        {
-          "kind": "road",
-          "n": "(未命名)",
-          "c": 0,
-          "w": 16,
-          "b": false,
-          "tn": false,
-          "d": 1.1,
-          "ang": 39,
-          "x": -8938,
-          "z": 3958,
-          "L": 1238
-        },
-        {
-          "kind": "road",
-          "n": "(未命名)",
-          "c": 0,
-          "w": 16,
-          "b": false,
-          "tn": false,
-          "d": 0.4,
-          "ang": 34,
-          "x": -10203,
-          "z": 3961,
-          "L": 2062
-        }
-      ],
-      "layerTag": 1,
-      "label": "likely-overpass"
-    },
-    {
-      "n": "(未命名)",
-      "x": -7267,
-      "z": 2811,
+      "n": "燊海井路",
+      "x": -196,
+      "z": -2839,
       "c": 0,
       "w": 14,
-      "L": 86,
-      "needLift": 6.16,
-      "dWaterM": 0,
+      "L": 171,
+      "needLift": 7.83,
+      "dWaterM": 10,
       "beyondThr": false,
-      "osmId": 864965518,
+      "osmId": 1215715411,
       "osmMatchD": 0,
       "tags": {
         "bridge": "yes",
         "layer": "1",
-        "highway": "primary"
+        "highway": "primary",
+        "oneway": "yes",
+        "name": "燊海井路"
       },
-      "osmLen": 86,
-      "cross": [],
-      "layerTag": 1,
-      "label": "cross-water"
-    },
-    {
-      "n": "(未命名)",
-      "x": -6475,
-      "z": 4538,
-      "c": 0,
-      "w": 16,
-      "L": 184,
-      "needLift": 5.47,
-      "dWaterM": null,
-      "beyondThr": true,
-      "osmId": 1036453631,
-      "osmMatchD": 0,
-      "tags": {
-        "bridge": "yes",
-        "layer": "1",
-        "highway": "trunk",
-        "oneway": "yes"
-      },
-      "osmLen": 184,
-      "cross": [
-        {
-          "kind": "road",
-          "n": "自宜路",
-          "c": 1,
-          "w": 9,
-          "b": false,
-          "tn": false,
-          "d": 1.8,
-          "ang": 84,
-          "x": -6621,
-          "z": 4459,
-          "L": 447
-        },
-        {
-          "kind": "rail",
-          "n": "rail",
-          "b": false,
-          "d": 5.2,
-          "x": -5858,
-          "z": 2774
-        }
-      ],
-      "layerTag": 1,
-      "label": "likely-overpass"
-    },
-    {
-      "n": "(未命名)",
-      "x": 2222,
-      "z": 4655,
-      "c": 1,
-      "w": 7,
-      "L": 289,
-      "needLift": 5.01,
-      "dWaterM": null,
-      "beyondThr": true,
-      "osmId": 877380361,
-      "osmMatchD": 0,
-      "tags": {
-        "bridge": "yes",
-        "layer": "1",
-        "highway": "tertiary_link",
-        "oneway": "yes"
-      },
-      "osmLen": 289,
+      "osmLen": 171,
       "cross": [
         {
           "kind": "road",
           "n": "(未命名)",
-          "c": 3,
-          "w": 1.8,
-          "b": false,
-          "tn": false,
-          "d": 0.4,
-          "ang": 76,
-          "x": 2289,
-          "z": 4792,
-          "L": 87
-        },
-        {
-          "kind": "road",
-          "n": "(未命名)",
-          "c": 3,
-          "w": 1.8,
+          "c": 2,
+          "w": 4,
           "b": false,
           "tn": false,
           "d": 0.9,
-          "ang": 81,
-          "x": 2266,
-          "z": 4685,
-          "L": 113
-        },
-        {
-          "kind": "road",
-          "n": "(未命名)",
-          "c": 3,
-          "w": 1.8,
-          "b": false,
-          "tn": false,
-          "d": 0.2,
-          "ang": 49,
-          "x": 2364,
-          "z": 4782,
-          "L": 211
-        },
-        {
-          "kind": "road",
-          "n": "(未命名)",
-          "c": 3,
-          "w": 1.8,
-          "b": false,
-          "tn": false,
-          "d": 1.7,
-          "ang": 90,
-          "x": 2180,
-          "z": 4889,
-          "L": 152
+          "ang": 55,
+          "x": -749,
+          "z": -2819,
+          "L": 1166
         }
       ],
       "layerTag": 1,
