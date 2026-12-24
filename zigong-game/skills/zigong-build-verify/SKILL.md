@@ -55,7 +55,9 @@ npm run perf               # V3.8.1 新增：4 机位真实 rAF 基准（Iris Xe
 
 - `node tools/shots.mjs [--prefix preview_vXXX] [--only a,b] [--time 1] [--q high] [--wait 2500]`：按内置机位表（overview / river / oldstreet / caideng / gongjing / trench / far）批量出图到 `zigong-game/<prefix>_<name>.png`，URL 自带 `&nolock=1`。
 - `node tools/check-flicker.mjs [--frames 4] [--th 16] [--sth 20] [--passes on,off,layers,clip] [--only a,b] [--out tools/flicker-xxx.json]`：贴地贴图闪烁量化探针 v2。做法：`freeze=1` 冻结动态内容 + 相机亚像素微抖动（1~1.5 cm）+ 只统计「平坦区」（上一帧 3×3 亮度极差 ≤ `--sth`）内的相邻帧变化像素；`--passes` 可拆分归因（`on`=分层+near1/far12000，`off`=全关，`layers`=仅分层，`clip`=仅裁剪面）。单次 7 机位约 5 分钟，超过 300 s 前台等待会被移到后台，用 `TaskOutput` 取结果。
-- 闪烁基线：`tools/flicker-before.json`（v1 口径，已废弃：固定机位下相邻帧差分被车流/水面动画污染）、`tools/flicker-s1.json`（v2 口径，S1 改后 on/off 对比）、`tools/flicker-s1-attr.json`（分层 vs 裁剪面归因）。
+- 闪烁基线：`tools/flicker-before.json`（v1 口径，已废弃：固定机位下相邻帧差分被车流/水面动画污染）、`tools/flicker-s1.json`（v2 口径，S1 改后 on/off 对比）、`tools/flicker-s1-attr.json`（分层 vs 裁剪面归因）、`tools/flicker-s2.json`（S2 共形后复测）、`tools/flicker-s2-pad0.json`（`--extra pad=0` 归因：证明台地与水面抬升不是近景闪烁回升的原因）。
+- 探针支持 `--extra <query>`（**V3.8.2 S2 新增**）追加任意调试参数做归因，例如 `--extra pad=0`、`--extra conform=0`；配合 `--only a,b --passes on` 可把单次耗时压到 3–5 分钟。
+- **S2 后的闪烁结论（别再重复踩）**：层间几何穿插已降到 0%，但近景平坦区闪烁没有随之下降（oldstreet 0.081% → 0.1784%、wangyemiao 0.040% → 0.069%），只有远景 far_city 保持 S1 的 −89%。剩余嫌疑是共形网格的 T-junction 缝隙与近景掠射角下的 `polygonOffset`，下一步 S2b 处理。
 - `node tools/check-ground.mjs [--out tools/ground-result.json] [--gate]`：**V3.8.2 S2 新增**，地表层共形度 + 模型落地体检。① 逐三角形 7 点采样比较「层平面高度 − 地形高度」，统计各贴地层的穿插面积与起伏幅度（绿地层用 `drapeCut` 作参照；gap < −3 m 的三角形单列为「非贴地要素」）；② 地标组在 0.6r 处与地形的高差；③ 行道树/路灯实例底面与 `groundH`（地形或桥面取大）的高差，并单列「站在桥面上」的数量；④ 水域被埋面积占比（**水域多边形与河道 ribbon 分开统计**，河道固定水位属设计）。`--gate` 在「铺装穿插 >0.5% / 地标高差 >1.5 m / 实例高差 >1.5 m / 水域多边形被埋 >1%」时退出 1。单次约 5–10 分钟（遍历约 90 万三角形），**必须后台跑 + `TaskOutput` 取结果**。
 
 ## 无头截图（临时脚本，用完删除）

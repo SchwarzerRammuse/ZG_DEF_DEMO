@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-24T01:34:22.098Z",
+  "version": "v2",
+  "threshold": 16,
+  "smoothThreshold": 20,
+  "frames": 4,
+  "method": "freeze=1 + 相机亚像素微抖动 + 仅统计平坦区(上一帧3x3亮度极差<=sth)内的相邻帧变化像素；on=S1生效(layers+near1/far12000) off=S1关闭",
+  "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A6) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "perf": {
+    "calls": 427,
+    "tris": 2745708,
+    "meshes": 1929,
+    "quality": "mid"
+  },
+  "results": [
+    {
+      "name": "trench_redzone",
+      "q": "cam=-3700,45,2500,-3300,0,2500",
+      "frames": 4,
+      "ms": 17853,
+      "on": {
+        "flatMean": 0.1249,
+        "flatMax": 0.1495,
+        "flatGroundMean": 0.2042,
+        "flatGroundMax": 0.2413,
+        "rawMean": 0.7059,
+        "flatAreaPct": 84
+      }
+    },
+    {
+      "name": "oldstreet",
+      "q": "cam=-3560,30,1080,-3500,3,1235",
+      "frames": 4,
+      "ms": 17425,
+      "on": {
+        "flatMean": 0.1078,
+        "flatMax": 0.1361,
+        "flatGroundMean": 0.174,
+        "flatGroundMax": 0.2175,
+        "rawMean": 0.4949,
+        "flatAreaPct": 88.3
+      }
+    },
+    {
+      "name": "wangyemiao",
+      "q": "orbit=wangyemiao,70,32,90,8",
+      "frames": 4,
+      "ms": 17846,
+      "on": {
+        "flatMean": 0.0447,
+        "flatMax": 0.0575,
+        "flatGroundMean": 0.0652,
+        "flatGroundMax": 0.0826,
+        "rawMean": 0.3695,
+        "flatAreaPct": 88.4
+      }
+    }
+  ]
+}

@@ -33,6 +33,7 @@ const AB = !has('--noab');
 const PASS_DEF = { on: { layers: true, near: 1.0, far: 12000 }, off: { layers: false, near: 0.25, far: 26000 }, layers: { layers: true, near: 0.25, far: 26000 }, clip: { layers: false, near: 1.0, far: 12000 } };
 const PASSES = arg('--passes', AB ? 'on,off' : 'on').split(',').filter((p) => PASS_DEF[p]);
 const BASE = 'autostart=1&clean=1&time=1&nolock=1&freeze=1';
+const EXTRA = arg('--extra', '');   // 追加的调试参数，用于归因（如 --extra pad=0 / --extra conform=0）
 
 // 相机微抖动序列（米）。亚像素级：30 m 处约 0.3~0.5 px 视差。
 const JIT = [[0, 0, 0], [0.015, 0.008, 0.010], [-0.015, 0.008, -0.010], [0.010, -0.008, 0.015], [-0.010, -0.008, -0.015]];
@@ -92,7 +93,7 @@ const diffInPage = async (a, b) => page.evaluate(async (A, B, th, sth) => {
 const results = [];
 for (const sh of SHOTS) {
   const t0 = Date.now();
-  await page.goto(`${url}?${BASE}${QUAL ? '&q=' + QUAL : ''}&${sh.q}`, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(`${url}?${BASE}${QUAL ? '&q=' + QUAL : ''}${EXTRA ? '&' + EXTRA : ''}&${sh.q}`, { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction('window.__zgBooted === true', { timeout: 90000 });
   await sleep(1500);
   const passes = PASSES;
