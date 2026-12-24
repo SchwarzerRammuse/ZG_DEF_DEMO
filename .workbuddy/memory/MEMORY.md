@@ -19,6 +19,12 @@
 - 先比对在线 `contentVersion` 与本地文件时间，**条目双向核对**（防单边缺失），以较新者为基底整篇覆盖上传
 - **不要整篇回写覆盖本地**：从在线取回的内容会带入 `****` 转义残留与列表项多余空行。正确做法是以 `git show main:workbuddy/进度主文件.md` 为基底、只追加本轮段落
 
+### 双 session 交替工作（2026-12-24 21:22 用户告知）
+- 有另一个 workbuddy 同为评审角色，两个 session 会交替；共享 `.workbuddy/memory/` 与 git 是唯一交接面。
+- **每次接入先做四件事**：`git status -sb` + `git log --oneline -10`（确认 main、干净、与 origin 同点）→ 读当日日志最后一条与 `进度主文件.md` 末尾 → 读 `下一步开发计划.md` 最新「进度更新」→ `git log` 看是否有未评审的新提交。
+- **动手前先确认没有另一 session 正在写同一份产物**（评审轮次号连续递增：下一个是 R10；写 `reviews/评审意见_..._R10.md` 前先 `git pull --rebase` 看是否已被占用）。
+- 每次收尾必须写日志（含产物、提交 hash、待办），另一 session 只能靠这些文件接续。
+
 ## 取证注意事项（踩过的坑）
 
 - **`git ls-files | grep 中文` 会漏匹配**：`core.quotepath=true` 把中文路径转八进制。必须用 `git -c core.quotepath=false ls-files` 或 node 读
