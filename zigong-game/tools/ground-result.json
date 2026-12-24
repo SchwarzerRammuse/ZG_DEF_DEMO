@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T08:31:01.861Z",
+  "date": "2026-12-24T08:40:06.943Z",
   "layers": [
     {
       "layer": 1,
@@ -135,14 +135,14 @@
       "layer": 6,
       "tris": 7312,
       "areaKm2": 6.633,
-      "penTris": 44,
-      "penAreaPct": 0.223,
+      "penTris": 34,
+      "penAreaPct": 0.218,
       "deepTris": 64,
       "deepAreaPct": 0.526,
-      "rangeMean": 0.1395,
-      "rangeMax": 26.033,
+      "rangeMean": 0.0587,
+      "rangeMax": 4.48,
       "gapMin": -2.964,
-      "gapMax": 26.628
+      "gapMax": 5.93
     },
     {
       "layer": 6,
@@ -161,11 +161,11 @@
       "layer": 6,
       "tris": 24766,
       "areaKm2": 1.972,
-      "penTris": 8233,
-      "penAreaPct": 36.91,
-      "deepTris": 16287,
-      "deepAreaPct": 62.55,
-      "rangeMean": 0.4195,
+      "penTris": 8220,
+      "penAreaPct": 36.851,
+      "deepTris": 16300,
+      "deepAreaPct": 62.609,
+      "rangeMean": 0.4182,
       "rangeMax": 2.854,
       "gapMin": -2.999,
       "gapMax": 0.148
@@ -176,22 +176,22 @@
       "count": 15,
       "worstGapM": 0.06,
       "worstId": "wangyemiao",
-      "worstGapAllM": 12.43,
-      "worstAllId": "caideng",
+      "worstGapAllM": 7.02,
+      "worstAllId": "cldmuseum",
       "list": [
         {
           "id": "caideng",
-          "baseY": 33.95,
-          "terrMin": 5.1,
+          "baseY": 34.03,
+          "terrMin": 29.15,
           "terrMax": 37.72,
-          "worstGapM": 12.43,
+          "worstGapM": 2.13,
           "plinth": {
-            "top": 33.95,
-            "bottom": 26.53,
+            "top": 34.03,
+            "bottom": 31.1,
             "w": 110,
             "d": 110,
-            "terrMin": 27.33,
-            "terrMax": 33.9
+            "terrMin": 31.9,
+            "terrMax": 33.98
           },
           "manual": false,
           "bboxOutlier": false,
@@ -271,17 +271,17 @@
         },
         {
           "id": "lanternworld",
-          "baseY": 10.83,
-          "terrMin": 2.58,
+          "baseY": 10.81,
+          "terrMin": 3.83,
           "terrMax": 11,
-          "worstGapM": 3.46,
+          "worstGapM": 4.81,
           "plinth": {
-            "top": 10.83,
-            "bottom": 6.41,
+            "top": 10.81,
+            "bottom": 5.95,
             "w": 134.1,
             "d": 78.3,
-            "terrMin": 7.21,
-            "terrMax": 10.78
+            "terrMin": 6.75,
+            "terrMax": 10.76
           },
           "manual": false,
           "bboxOutlier": false,
@@ -355,15 +355,15 @@
         {
           "id": "zhangboqing",
           "baseY": 36.98,
-          "terrMin": 16.42,
+          "terrMin": 34.6,
           "terrMax": 37.43,
-          "worstGapM": 1.08,
+          "worstGapM": 1.48,
           "plinth": {
             "top": 36.98,
-            "bottom": 28.74,
+            "bottom": 34.7,
             "w": 118,
             "d": 90,
-            "terrMin": 29.54,
+            "terrMin": 35.5,
             "terrMax": 36.93
           },
           "manual": false,
@@ -401,12 +401,19 @@
         },
         {
           "id": "cldmuseum",
-          "baseY": 23.3,
-          "terrMin": 2.19,
-          "terrMax": 28.89,
-          "worstGapM": 6.92,
-          "plinth": null,
-          "manual": true,
+          "baseY": 28.01,
+          "terrMin": 18.28,
+          "terrMax": 31.33,
+          "worstGapM": 7.02,
+          "plinth": {
+            "top": 28.01,
+            "bottom": 20.76,
+            "w": 72,
+            "d": 52,
+            "terrMin": 21.56,
+            "terrMax": 27.96
+          },
+          "manual": false,
           "bboxOutlier": false,
           "fullRange": null
         },
@@ -428,10 +435,10 @@
           "bboxOutlier": true,
           "fullRange": {
             "terrMin": 0,
-            "terrMax": 31.48,
+            "terrMax": 31.94,
             "placeY": 11.05,
             "floatMaxM": 11.05,
-            "buryMaxM": 20.43,
+            "buryMaxM": 20.89,
             "outsideCapPct": 98.6
           }
         }
@@ -475,7 +482,7 @@
       },
       "lanternworld": {
         "areaM2": 3410,
-        "buriedPct": 20
+        "buriedPct": 10.4
       },
       "nanhu": {
         "areaM2": 35099,

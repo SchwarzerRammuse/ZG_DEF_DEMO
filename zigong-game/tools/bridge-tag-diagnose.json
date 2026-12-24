@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T08:32:41.202Z",
+  "date": "2026-12-24T08:40:41.445Z",
   "method": "hump 目标来自 tools/bridge-water-qc.json.humpSuspects；OSM way 按 bridge 标签 + 与桥面采样点最小距离 ≤10 m 匹配 raw_osm_features.json ∪ feat_*.json（raw 合并结果与 feat_west_r0 不同步，须取并集）；cross = 桥面沿线 ≤8 m 斜交（夹角≥25°）穿过的其他道路/铁轨（已排除续接与双幅并行）；label 启发式：cross-water（dWater≤1 m）/ likely-overpass（layer≥1 或 有下穿道路/铁轨）/ culvert-or-ditch（≤80 m 近水但不压水）/ likely-mislabel（其余）",
   "summary": {},
   "rows": []

@@ -119,3 +119,5 @@ await page.screenshot({ path: name });
 - 截图是白天 `time=1` 时阴影/颜色最稳定，对比实景照片统一用 `time=1`。
 
 - **进度 47（2026-12-24）**：高处小塘 noMask 后 `bridge-whitelist.json` v5 清空（`allow: []`，hump 3→0 全部销账）；`check-ground --gate` 主跨被埋 0、>30% 纵坡 0（非 hump 最大 28%），仅 3 条主跨净空 <0.5 m WARN（最小 0.05）；水域多边形被埋 0.4%（dinomuseum 0%），perf PASSED 38/42.7/45.1/51.8 fps。
+
+- **进度 48（2026-12-24）**：台地湖床岸角统一——lakeBed 同时写 waterMask 岸角节点（跳过其他地标 r 内）；路廊陡坡 8,345 / 圈内 49、cldmuseum 台基恢复（hgt 7.25，不再 manual）、lanternworld 湖被埋 20%→10.4%；manual 只剩 gongjing/aiye + zilaostreet 线性 WARN。

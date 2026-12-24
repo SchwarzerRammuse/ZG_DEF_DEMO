@@ -57,3 +57,5 @@ const polyArea = p => { let a = 0; for (let i=0,j=p.length-2;i<p.length;j=i,i+=2
 4. 新加/修改的脚本写完先 `node --check`，能重跑两次验证幂等再入库。
 
 - **进度 47 地形/水面口径（2026-12-24）**：`process-terrain.mjs` 对 <80,000 m² 且自然高程极差 ≤2 m、最低点 >2 m 的高处小塘（34 片）跳过 `waterMask`（不再被 cell 模式削成 ~150 m 的 0.1 m 假坑）；`game.js waterYFor` ② 极差阈值同步 2.0 m，`buildNature` 贴地条件为 `mx-mn>4 || mn>WATER_Y+1.5`。结果：路廊陡坡 8,920→8,417、圈内陡坡 298→141、hump 3→0、主跨被埋 0、水域被埋 0.4%。
+
+- **进度 48（2026-12-24）**：台地湖床岸角统一——lakeBed 同时写 waterMask 岸角节点（跳过其他地标 r 内）；路廊陡坡 8,345 / 圈内 49、cldmuseum 台基恢复（hgt 7.25，不再 manual）、lanternworld 湖被埋 20%→10.4%；manual 只剩 gongjing/aiye + zilaostreet 线性 WARN。

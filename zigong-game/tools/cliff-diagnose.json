@@ -1,33 +1,33 @@
 {
-  "date": "2026-12-24T08:32:31.014Z",
+  "date": "2026-12-24T08:40:32.030Z",
   "params": {
     "cliffMinM": 15,
     "cellDx": 55.05,
     "cellDz": 56.25
   },
   "summary": {
-    "cliffEdges": 1635,
+    "cliffEdges": 1598,
     "cliffEdgesByDrop": {
-      "ge10": 1635,
-      "ge20": 1170,
-      "ge30": 712,
+      "ge10": 1598,
+      "ge20": 1133,
+      "ge30": 695,
       "ge50": 272
     },
-    "cliffClusters": 852,
-    "steepSamples": 8417,
+    "cliffClusters": 845,
+    "steepSamples": 8345,
     "steepRoads": 744,
-    "steepNoCliff": 5985,
+    "steepNoCliff": 6016,
     "steepMax": {
       "pct": 140.4,
       "x": -5244,
       "z": 5930,
       "road": "卧龙大道",
-      "cid": "C68",
+      "cid": "C67",
       "cliffDistM": 12
     },
     "humps": 0,
     "bridgeGradeOver30": 0,
-    "manualLandmarks": 3
+    "manualLandmarks": 2
   },
   "clusters": [
     {
@@ -711,25 +711,8 @@
       "steepSamples": 0
     },
     {
-      "id": "C236",
-      "site": "S36",
-      "n": 3,
-      "lenKm": 0.17,
-      "maxDrop": 31.8,
-      "p90Drop": 31.8,
-      "bbox": [
-        -3746,
-        -3691,
-        581,
-        694
-      ],
-      "cx": -3700,
-      "cz": 638,
-      "steepSamples": 17
-    },
-    {
-      "id": "C727",
-      "site": "S154",
+      "id": "C720",
+      "site": "S153",
       "n": 1,
       "lenKm": 0.06,
       "maxDrop": 18,
@@ -747,7 +730,7 @@
   ],
   "sites": [
     {
-      "id": "S69",
+      "id": "S67",
       "cx": 850,
       "cz": 4660,
       "clusters": 12,
@@ -758,20 +741,7 @@
       "manual": []
     },
     {
-      "id": "S36",
-      "cx": -3654,
-      "cz": 580,
-      "clusters": 5,
-      "edges": 20,
-      "maxDrop": 32.6,
-      "steepSamples": 136,
-      "humps": [],
-      "manual": [
-        "cldmuseum 6.92m"
-      ]
-    },
-    {
-      "id": "S51",
+      "id": "S49",
       "cx": -294,
       "cz": 4700,
       "clusters": 7,
@@ -782,7 +752,7 @@
       "manual": []
     },
     {
-      "id": "S89",
+      "id": "S87",
       "cx": -12495,
       "cz": 1870,
       "clusters": 3,
@@ -793,7 +763,7 @@
       "manual": []
     },
     {
-      "id": "S108",
+      "id": "S106",
       "cx": -11777,
       "cz": 2473,
       "clusters": 7,
@@ -804,7 +774,7 @@
       "manual": []
     },
     {
-      "id": "S34",
+      "id": "S33",
       "cx": -8290,
       "cz": 2766,
       "clusters": 10,
@@ -815,7 +785,7 @@
       "manual": []
     },
     {
-      "id": "S70",
+      "id": "S68",
       "cx": -1747,
       "cz": 5762,
       "clusters": 10,
@@ -848,7 +818,7 @@
       "manual": []
     },
     {
-      "id": "S56",
+      "id": "S54",
       "cx": -8392,
       "cz": 3028,
       "clusters": 6,
@@ -859,7 +829,7 @@
       "manual": []
     },
     {
-      "id": "S37",
+      "id": "S35",
       "cx": -5875,
       "cz": 3730,
       "clusters": 11,
@@ -870,7 +840,7 @@
       "manual": []
     },
     {
-      "id": "S27",
+      "id": "S26",
       "cx": -2667,
       "cz": 5980,
       "clusters": 7,
@@ -881,7 +851,7 @@
       "manual": []
     },
     {
-      "id": "S136",
+      "id": "S134",
       "cx": -3269,
       "cz": 4060,
       "clusters": 3,
@@ -892,7 +862,7 @@
       "manual": []
     },
     {
-      "id": "S152",
+      "id": "S151",
       "cx": -9630,
       "cz": -48,
       "clusters": 5,
@@ -903,7 +873,7 @@
       "manual": []
     },
     {
-      "id": "S116",
+      "id": "S114",
       "cx": -11990,
       "cz": 2255,
       "clusters": 2,
@@ -925,7 +895,7 @@
       "manual": []
     },
     {
-      "id": "S97",
+      "id": "S95",
       "cx": -621,
       "cz": 4961,
       "clusters": 7,
@@ -936,7 +906,7 @@
       "manual": []
     },
     {
-      "id": "S117",
+      "id": "S115",
       "cx": 2413,
       "cz": -4263,
       "clusters": 2,
@@ -947,7 +917,7 @@
       "manual": []
     },
     {
-      "id": "S38",
+      "id": "S36",
       "cx": -1494,
       "cz": -6117,
       "clusters": 12,
@@ -958,7 +928,7 @@
       "manual": []
     },
     {
-      "id": "S165",
+      "id": "S164",
       "cx": -5783,
       "cz": 1481,
       "clusters": 2,
@@ -969,7 +939,18 @@
       "manual": []
     },
     {
-      "id": "S31",
+      "id": "S147",
+      "cx": -3636,
+      "cz": 666,
+      "clusters": 3,
+      "edges": 3,
+      "maxDrop": 20.5,
+      "steepSamples": 45,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S30",
       "cx": -6878,
       "cz": 1997,
       "clusters": 11,
@@ -980,7 +961,7 @@
       "manual": []
     },
     {
-      "id": "S32",
+      "id": "S31",
       "cx": -3319,
       "cz": 5466,
       "clusters": 12,
@@ -991,7 +972,7 @@
       "manual": []
     },
     {
-      "id": "S96",
+      "id": "S94",
       "cx": -338,
       "cz": 4361,
       "clusters": 5,
@@ -1002,7 +983,7 @@
       "manual": []
     },
     {
-      "id": "S78",
+      "id": "S76",
       "cx": 714,
       "cz": -4621,
       "clusters": 10,
@@ -1013,7 +994,7 @@
       "manual": []
     },
     {
-      "id": "S80",
+      "id": "S78",
       "cx": -12685,
       "cz": 1957,
       "clusters": 5,
@@ -1024,7 +1005,7 @@
       "manual": []
     },
     {
-      "id": "S98",
+      "id": "S96",
       "cx": -9378,
       "cz": 1893,
       "clusters": 4,
@@ -1046,7 +1027,7 @@
       "manual": []
     },
     {
-      "id": "S155",
+      "id": "S154",
       "cx": -2104,
       "cz": -346,
       "clusters": 6,
@@ -1057,7 +1038,7 @@
       "manual": []
     },
     {
-      "id": "S66",
+      "id": "S64",
       "cx": -11920,
       "cz": 317,
       "clusters": 9,
@@ -1068,7 +1049,7 @@
       "manual": []
     },
     {
-      "id": "S111",
+      "id": "S109",
       "cx": -1829,
       "cz": 4022,
       "clusters": 7,
@@ -1079,7 +1060,7 @@
       "manual": []
     },
     {
-      "id": "S77",
+      "id": "S75",
       "cx": -12102,
       "cz": 2002,
       "clusters": 6,
@@ -1090,7 +1071,7 @@
       "manual": []
     },
     {
-      "id": "S55",
+      "id": "S53",
       "cx": -5838,
       "cz": 2578,
       "clusters": 10,
@@ -1101,7 +1082,7 @@
       "manual": []
     },
     {
-      "id": "S42",
+      "id": "S40",
       "cx": -10922,
       "cz": 1158,
       "clusters": 10,
@@ -1112,7 +1093,7 @@
       "manual": []
     },
     {
-      "id": "S82",
+      "id": "S80",
       "cx": 927,
       "cz": -4304,
       "clusters": 6,
@@ -1134,7 +1115,7 @@
       "manual": []
     },
     {
-      "id": "S170",
+      "id": "S169",
       "cx": -6058,
       "cz": 834,
       "clusters": 1,
@@ -1145,7 +1126,7 @@
       "manual": []
     },
     {
-      "id": "S46",
+      "id": "S44",
       "cx": -6594,
       "cz": 3335,
       "clusters": 12,
@@ -1156,7 +1137,7 @@
       "manual": []
     },
     {
-      "id": "S65",
+      "id": "S63",
       "cx": -9360,
       "cz": 4210,
       "clusters": 10,
@@ -1167,7 +1148,7 @@
       "manual": []
     },
     {
-      "id": "S91",
+      "id": "S89",
       "cx": -632,
       "cz": 4621,
       "clusters": 5,
@@ -1178,7 +1159,7 @@
       "manual": []
     },
     {
-      "id": "S72",
+      "id": "S70",
       "cx": -11687,
       "cz": 680,
       "clusters": 2,
@@ -1189,7 +1170,7 @@
       "manual": []
     },
     {
-      "id": "S154",
+      "id": "S153",
       "cx": -9224,
       "cz": 1031,
       "clusters": 3,
@@ -1455,12 +1436,12 @@
       "r": 110,
       "manual": false,
       "plinth": true,
-      "worstGapM": 12.43,
-      "terrMin": 5.1,
+      "worstGapM": 2.13,
+      "terrMin": 29.15,
       "terrMax": 37.72,
-      "baseY": 33.95,
-      "cliffDistM": 80,
-      "cliffCid": "C81"
+      "baseY": 34.03,
+      "cliffDistM": null,
+      "cliffCid": null
     },
     {
       "id": "salt",
@@ -1490,7 +1471,7 @@
       "terrMax": 57.14,
       "baseY": 55.83,
       "cliffDistM": 73,
-      "cliffCid": "C709"
+      "cliffCid": "C701"
     },
     {
       "id": "dinomuseum",
@@ -1530,10 +1511,10 @@
       "r": 150,
       "manual": false,
       "plinth": true,
-      "worstGapM": 3.46,
-      "terrMin": 2.58,
+      "worstGapM": 4.81,
+      "terrMin": 3.83,
       "terrMax": 11,
-      "baseY": 10.83,
+      "baseY": 10.81,
       "cliffDistM": null,
       "cliffCid": null
     },
@@ -1550,7 +1531,7 @@
       "terrMax": 17.65,
       "baseY": 15.36,
       "cliffDistM": 118,
-      "cliffCid": "C829"
+      "cliffCid": "C822"
     },
     {
       "id": "laoyan",
@@ -1595,7 +1576,7 @@
       "terrMax": 23.95,
       "baseY": 19.8,
       "cliffDistM": 120,
-      "cliffCid": "C727"
+      "cliffCid": "C720"
     },
     {
       "id": "zhangboqing",
@@ -1605,12 +1586,12 @@
       "r": 72,
       "manual": false,
       "plinth": true,
-      "worstGapM": 1.08,
-      "terrMin": 16.42,
+      "worstGapM": 1.48,
+      "terrMin": 34.6,
       "terrMax": 37.43,
       "baseY": 36.98,
-      "cliffDistM": 47,
-      "cliffCid": "C158"
+      "cliffDistM": null,
+      "cliffCid": null
     },
     {
       "id": "aiye",
@@ -1648,14 +1629,14 @@
       "x": -3759,
       "z": 623,
       "r": 56,
-      "manual": true,
-      "plinth": false,
-      "worstGapM": 6.92,
-      "terrMin": 2.19,
-      "terrMax": 28.89,
-      "baseY": 23.3,
-      "cliffDistM": 19,
-      "cliffCid": "C236"
+      "manual": false,
+      "plinth": true,
+      "worstGapM": 7.02,
+      "terrMin": 18.28,
+      "terrMax": 31.33,
+      "baseY": 28.01,
+      "cliffDistM": 70,
+      "cliffCid": "C790"
     },
     {
       "id": "zilaostreet",
@@ -1669,8 +1650,8 @@
       "terrMin": 6.16,
       "terrMax": 10.66,
       "baseY": 11.05,
-      "cliffDistM": 164,
-      "cliffCid": "C768"
+      "cliffDistM": 108,
+      "cliffCid": "C670"
     }
   ]
 }

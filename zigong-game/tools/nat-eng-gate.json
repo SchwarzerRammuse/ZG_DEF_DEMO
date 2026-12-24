@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T08:27:49.197Z",
+  "date": "2026-12-24T08:38:59.572Z",
   "grid": {
     "nx": 397,
     "nz": 353,
@@ -74,11 +74,11 @@
           "r": 110,
           "nodes": 12,
           "hRef": 33.1,
-          "medianFinal": 32.9,
-          "centerH": 31.7,
+          "medianFinal": 31.9,
+          "centerH": 31.9,
           "centerIsWater": true,
           "padBase": 33.1,
-          "dRef": -0.2,
+          "dRef": -1.2,
           "failRange": false,
           "failZero": false
         },
@@ -139,11 +139,11 @@
           "r": 150,
           "nodes": 23,
           "hRef": 7.2,
-          "medianFinal": 8.7,
+          "medianFinal": 7.8,
           "centerH": 10.4,
           "centerIsWater": false,
           "padBase": 7.2,
-          "dRef": 1.5,
+          "dRef": 0.6,
           "failRange": false,
           "failZero": false
         },
@@ -204,11 +204,11 @@
           "r": 72,
           "nodes": 5,
           "hRef": 36.7,
-          "medianFinal": 36.7,
-          "centerH": 36.7,
+          "medianFinal": 35.5,
+          "centerH": 35.5,
           "centerIsWater": true,
           "padBase": 36.7,
-          "dRef": 0,
+          "dRef": -1.2,
           "failRange": false,
           "failZero": false
         },
@@ -271,7 +271,7 @@
       "failOver2": 9,
       "upOver2": 3,
       "downOver2": 6,
-      "maxAbsM": 2.9,
+      "maxAbsM": 5.53,
       "maxAtWay": 1096170380,
       "withBaseY": 827,
       "buckets": {
@@ -287,16 +287,16 @@
           "fail": 9,
           "up": 3,
           "down": 6,
-          "maxAbsM": 2.9
+          "maxAbsM": 5.53
         }
       },
       "topFail": [
         {
           "cx": 4223,
           "cz": -1275,
-          "eff": 3.4,
+          "eff": 6,
           "hRef": 0.5,
-          "d": 2.9,
+          "d": 5.5,
           "hasBY": false
         },
         {
@@ -368,7 +368,7 @@
     },
     "road": {
       "samples": 118235,
-      "steepStepsOver8pct": 8417,
+      "steepStepsOver8pct": 8345,
       "steepSegments": 744,
       "steepMaxPct": 140.4,
       "steepMaxAt": [
@@ -387,20 +387,20 @@
         "cliffMinM": 15,
         "distThresholdM": 120,
         "steepSteps": {
-          "nearCliff": 2432,
-          "farFromCliff": 5985,
-          "nearCliffInLandmarkRange": 141,
-          "nearCliffOutsideLandmarkRange": 2291
+          "nearCliff": 2329,
+          "farFromCliff": 6016,
+          "nearCliffInLandmarkRange": 49,
+          "nearCliffOutsideLandmarkRange": 2280
         },
         "steepWays": {
-          "nearCliff": 197,
-          "farFromCliff": 547,
+          "nearCliff": 193,
+          "farFromCliff": 551,
           "nearCliffBridgeTag": 3,
           "nearCliffTunnel": 4
         },
         "coreFailNodes": {
-          "nearCliff": 62,
-          "farFromCliff": 1103
+          "nearCliff": 60,
+          "farFromCliff": 1105
         },
         "landmarkRangeNote": "地标影响圈 = 距地标中心 ≤ r+150 m；近陡坎陡坡大部分在圈外（普通山路），需 C5 道路工程（高架/隧道/挡墙/路堑）承接",
         "handoffNote": "≤120 m 陡坎同源留 A3 处理；>120 m 天然坡/中线切换显式移交 C5（移交非销账）；圈外普通山路同属 C5 道路工程，待 WB 复核口径"

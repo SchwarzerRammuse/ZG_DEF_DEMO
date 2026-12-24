@@ -296,7 +296,10 @@ if (!LEGACY && process.env.ZG_T_PAD !== '0') {
     const j0 = Math.max(0, Math.floor((bz0 - z0) / dz)), j1 = Math.min(nz - 1, Math.ceil((bz1 - z0) / dz));
     for (let iz = j0; iz <= j1; iz++) for (let ix = i0; ix <= i1; ix++) {
       const idx = iz * nx + ix, X = x0 + ix * dx, Z = z0 + iz * dz;
-      if (waterCore[idx] === 1 && pointInPoly(X, Z, wp.p)) lakeBed[idx] = bed;   // 整片水面统一本地湖床（水位按规则①整体抬高）
+      // 进度 48：台地湖床统一到整片水面 + 岸角水掩膜节点（cell 模式外扩 1 圈的角点），否则 r 边界外的岸角仍是 0.1 m 深坑，与 33 m 台面形成断崖；
+      // 但岸角落进其他地标 r 内时不动（否则会盖掉紧邻的 cldmuseum 台面 23.3→31.9）
+      const otherLm = waterCore[idx] !== 1 && lmInfo.some((l) => l.id !== best.id && !l.keepLow && Math.hypot(X - l.x, Z - l.z) <= l.r);
+      if (waterCore[idx] === 1 || (waterMask[idx] === 1 && !otherLm)) lakeBed[idx] = bed;
     }
   }
 }
@@ -376,7 +379,7 @@ for (let iz = 0; iz < nz; iz++) {
     let hh = hp;
     if (!LEGACY) {
       if (waterCore[idx] === 1) hh = lakeBed[idx] > 0 ? lakeBed[idx] : ((lmW === 0 && !lmKeepLow) ? hp : 0);   // 地标台地内整片水面 → 本地湖床（base−1.2）；未抬升水面与台地重叠（仅 nanhu 2 节点）→ 台面填平，避免台地内 0.1 m 深洞；其余严格在内 → 0（最优先）
-      else if (waterMask[idx] === 1) hh = (lmW === 0 && !lmKeepLow) ? hp : P.WAT_EDGE;   // 岸角节点：地标平区保留台面，其余 0.1
+      else if (waterMask[idx] === 1) hh = lakeBed[idx] > 0 ? lakeBed[idx] : ((lmW === 0 && !lmKeepLow) ? hp : P.WAT_EDGE);   // 岸角节点：台地湖床 > 地标平区保留台面 > 0.1
     }
     h[idx] = hh;
     if (hh < 0.05) flatNodes++; else raisedNodes++;
