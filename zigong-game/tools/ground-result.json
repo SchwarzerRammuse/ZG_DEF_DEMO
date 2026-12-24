@@ -1,0 +1,332 @@
+{
+  "date": "2026-12-24T01:27:37.059Z",
+  "layers": [
+    {
+      "layer": 1,
+      "tris": 289240,
+      "areaKm2": 49.758,
+      "penTris": 0,
+      "penAreaPct": 0,
+      "deepTris": 0,
+      "deepAreaPct": 0,
+      "rangeMean": 0,
+      "rangeMax": 0.001,
+      "gapMin": 0.039,
+      "gapMax": 0.041
+    },
+    {
+      "layer": 2,
+      "tris": 50705,
+      "areaKm2": 10.759,
+      "penTris": 124,
+      "penAreaPct": 0.308,
+      "deepTris": 0,
+      "deepAreaPct": 0,
+      "rangeMean": 0.006,
+      "rangeMax": 3.75,
+      "gapMin": -1.607,
+      "gapMax": 2.56
+    },
+    {
+      "layer": 2,
+      "tris": 103085,
+      "areaKm2": 4.903,
+      "penTris": 264,
+      "penAreaPct": 0.771,
+      "deepTris": 0,
+      "deepAreaPct": 0,
+      "rangeMean": 0.0073,
+      "rangeMax": 3.75,
+      "gapMin": -2.45,
+      "gapMax": 2.55
+    },
+    {
+      "layer": 2,
+      "tris": 26722,
+      "areaKm2": 4.93,
+      "penTris": 0,
+      "penAreaPct": 0,
+      "deepTris": 0,
+      "deepAreaPct": 0,
+      "rangeMean": 0.0002,
+      "rangeMax": 2.5,
+      "gapMin": 0.055,
+      "gapMax": 2.555
+    },
+    {
+      "layer": 3,
+      "tris": 149412,
+      "areaKm2": 13.31,
+      "penTris": 0,
+      "penAreaPct": 0,
+      "deepTris": 0,
+      "deepAreaPct": 0,
+      "rangeMean": 0,
+      "rangeMax": 0.001,
+      "gapMin": 0.051,
+      "gapMax": 0.053
+    },
+    {
+      "layer": 4,
+      "tris": 42300,
+      "areaKm2": 5.094,
+      "penTris": 0,
+      "penAreaPct": 0,
+      "deepTris": 0,
+      "deepAreaPct": 0,
+      "rangeMean": 0,
+      "rangeMax": 0.001,
+      "gapMin": 0.089,
+      "gapMax": 0.091
+    },
+    {
+      "layer": 4,
+      "tris": 50285,
+      "areaKm2": 3.907,
+      "penTris": 0,
+      "penAreaPct": 0,
+      "deepTris": 0,
+      "deepAreaPct": 0,
+      "rangeMean": 0,
+      "rangeMax": 0.001,
+      "gapMin": 0.083,
+      "gapMax": 0.085
+    },
+    {
+      "layer": 4,
+      "tris": 158074,
+      "areaKm2": 4.124,
+      "penTris": 0,
+      "penAreaPct": 0,
+      "deepTris": 0,
+      "deepAreaPct": 0,
+      "rangeMean": 0,
+      "rangeMax": 0.001,
+      "gapMin": 0.077,
+      "gapMax": 0.079
+    },
+    {
+      "layer": 4,
+      "tris": 43006,
+      "areaKm2": 0.47,
+      "penTris": 0,
+      "penAreaPct": 0,
+      "deepTris": 0,
+      "deepAreaPct": 0,
+      "rangeMean": 0,
+      "rangeMax": 0.001,
+      "gapMin": 0.072,
+      "gapMax": 0.072
+    },
+    {
+      "layer": 5,
+      "tris": 6934,
+      "areaKm2": 0.203,
+      "penTris": 0,
+      "penAreaPct": 0,
+      "deepTris": 0,
+      "deepAreaPct": 0,
+      "rangeMean": 0,
+      "rangeMax": 0,
+      "gapMin": 0.1,
+      "gapMax": 0.1
+    },
+    {
+      "layer": 6,
+      "tris": 7678,
+      "areaKm2": 6.683,
+      "penTris": 13,
+      "penAreaPct": 0.063,
+      "deepTris": 79,
+      "deepAreaPct": 0.682,
+      "rangeMean": 0.0431,
+      "rangeMax": 1.964,
+      "gapMin": -2.999,
+      "gapMax": 2.271
+    },
+    {
+      "layer": 6,
+      "tris": 3936,
+      "areaKm2": 3.608,
+      "penTris": 581,
+      "penAreaPct": 9.867,
+      "deepTris": 2078,
+      "deepAreaPct": 41.719,
+      "rangeMean": 0.3814,
+      "rangeMax": 3.117,
+      "gapMin": -2.995,
+      "gapMax": 0.15
+    }
+  ],
+  "models": {
+    "landmarks": {
+      "count": 15,
+      "worstGapM": 0,
+      "worstId": "nanhu",
+      "list": [
+        {
+          "id": "caideng",
+          "baseY": 7.3,
+          "terrMin": 7.3,
+          "terrMax": 7.3,
+          "worstGapM": 0
+        },
+        {
+          "id": "salt",
+          "baseY": 9.81,
+          "terrMin": 9.81,
+          "terrMax": 9.81,
+          "worstGapM": 0
+        },
+        {
+          "id": "shenhai",
+          "baseY": 8.47,
+          "terrMin": 8.47,
+          "terrMax": 8.48,
+          "worstGapM": 0
+        },
+        {
+          "id": "dinomuseum",
+          "baseY": 11,
+          "terrMin": 10.45,
+          "terrMax": 11.17,
+          "worstGapM": 0
+        },
+        {
+          "id": "fangte",
+          "baseY": 0.66,
+          "terrMin": 0.66,
+          "terrMax": 1.26,
+          "worstGapM": 0
+        },
+        {
+          "id": "lanternworld",
+          "baseY": 6.6,
+          "terrMin": 5.79,
+          "terrMax": 7.38,
+          "worstGapM": 0
+        },
+        {
+          "id": "nanhu",
+          "baseY": 0,
+          "terrMin": 0,
+          "terrMax": 0.88,
+          "worstGapM": 0
+        },
+        {
+          "id": "laoyan",
+          "baseY": 0,
+          "terrMin": 0,
+          "terrMax": 1.33,
+          "worstGapM": 0
+        },
+        {
+          "id": "ziliujing",
+          "baseY": 0,
+          "terrMin": 0,
+          "terrMax": 0,
+          "worstGapM": 0
+        },
+        {
+          "id": "gongjing",
+          "baseY": 0,
+          "terrMin": 0,
+          "terrMax": 0.15,
+          "worstGapM": 0
+        },
+        {
+          "id": "zhangboqing",
+          "baseY": 0.02,
+          "terrMin": 0.02,
+          "terrMax": 0.02,
+          "worstGapM": 0
+        },
+        {
+          "id": "aiye",
+          "baseY": 0,
+          "terrMin": 0,
+          "terrMax": 0.07,
+          "worstGapM": 0
+        },
+        {
+          "id": "wangyemiao",
+          "baseY": 0.02,
+          "terrMin": 0.02,
+          "terrMax": 0.67,
+          "worstGapM": 0
+        },
+        {
+          "id": "cldmuseum",
+          "baseY": 7.3,
+          "terrMin": 7.3,
+          "terrMax": 7.3,
+          "worstGapM": 0
+        },
+        {
+          "id": "zilaostreet",
+          "baseY": 9.81,
+          "terrMin": 9.81,
+          "terrMax": 9.81,
+          "worstGapM": 0
+        }
+      ]
+    },
+    "props": {
+      "instancedMeshes": 2,
+      "instances": 7800,
+      "meanGapM": 0.1,
+      "worstGapM": 0.15,
+      "over0_5m": 0,
+      "worstGapVsTerrainM": 3.08,
+      "onBridgeDeck": 32
+    }
+  },
+  "water": {
+    "total": {
+      "areaM2": 6683450,
+      "buriedPct": 0.1
+    },
+    "river": {
+      "areaM2": 3607952,
+      "buriedPct": 47.6
+    },
+    "perLandmark": {
+      "caideng": {
+        "areaM2": 9930,
+        "buriedPct": 0
+      },
+      "shenhai": {
+        "areaM2": 2549,
+        "buriedPct": 0
+      },
+      "dinomuseum": {
+        "areaM2": 925,
+        "buriedPct": 0
+      },
+      "fangte": {
+        "areaM2": 2580,
+        "buriedPct": 0
+      },
+      "lanternworld": {
+        "areaM2": 3410,
+        "buriedPct": 55.8
+      },
+      "nanhu": {
+        "areaM2": 34724,
+        "buriedPct": 0
+      },
+      "zhangboqing": {
+        "areaM2": 4168,
+        "buriedPct": 0
+      },
+      "wangyemiao": {
+        "areaM2": 21069,
+        "buriedPct": 11.8
+      },
+      "cldmuseum": {
+        "areaM2": 6576,
+        "buriedPct": 0
+      }
+    }
+  }
+}

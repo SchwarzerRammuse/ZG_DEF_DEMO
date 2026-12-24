@@ -45,14 +45,18 @@ npm run perf               # V3.8.1 新增：4 机位真实 rAF 基准（Iris Xe
 | `probe` | 开启 `window.__probe` 无头探针模式 |
 | `nolock=1` | **V3.8.2 C① 新增**：不调用 `requestPointerLock()`、直接走自由视角。无头/自动化环境必须带（见下方「鼠标被锁」坑）。`navigator.webdriver === true` 或 UA 含 `HeadlessChrome` 时也会自动豁免 |
 | `freeze=1` | **V3.8.2 S1 新增**：冻结全部动态内容（车流/行人/水面/云/时间/环境光），仅用于闪烁探针 `tools/check-flicker.mjs` |
+| `conform=0` | **V3.8.2 S2 新增**：关闭贴地 ribbon（道路/人行道/铁轨）的裁剪式共形，用于 A/B 对比三角面与穿插 |
+| `pad=0` | **V3.8.2 S2 新增**：关闭运行时「地标局部台地」（`applyLandmarkPads`），用于对比地标落地高差 |
+| `carve=1` | **V3.8.2 S2 新增（实验，默认关）**：把小水面（湖/塘）湖床压到水面以下。55 m 格距下会连带压低地标台地，仅做 A/B 用 |
 
-运行时控制句柄：`window.__zgCtl`（`state, keys, player, yaw, pitch, dist, t, gh(x,z), mapView, clickablePOIs, zoomMapAt, resetMapView, setQuality(q), gpu(), perf()`，**V3.8.2 S1 新增** `jitter(x,y,z)` 相机微抖动（传 `null` 关闭）、`layers(on)` 地表分层 polygonOffset/renderOrder 开关、`clip(near,far)` 相机裁剪面切换——后三个是闪烁探针的 A/B 开关）；`perf()` 返回 `{fps,calls,shadow,directMeshes,childGroups,inst,caster,carMeshes,grpMeshes,tris,meshes,geo,tex,pr,post,quality,mergeRemoved}`，用于 `tools/perf.mjs` 与人工核查；`window.__zgGPU` / `window.__zgBooted` / `window.__zgMergeStat` 可查。，`t` 是游戏内已运行秒数，截图脚本用它判断已加载；`window.__zgOldStreet` 是自流井老街运行时摆放的穿斗铺面数量。
+运行时控制句柄：`window.__zgCtl`（`state, keys, player, yaw, pitch, dist, t, gh(x,z), mapView, clickablePOIs, zoomMapAt, resetMapView, setQuality(q), gpu(), perf()`，**V3.8.2 S1 新增** `jitter(x,y,z)` 相机微抖动（传 `null` 关闭）、`layers(on)` 地表分层 polygonOffset/renderOrder 开关、`clip(near,far)` 相机裁剪面切换——后三个是闪烁探针的 A/B 开关；**V3.8.2 S2 新增** `terr(x,z)` 纯地形采样、`drape(x,z,base)` 绿地贴地参照（含桥下让位））；`perf()` 返回 `{fps,calls,shadow,directMeshes,childGroups,inst,caster,carMeshes,grpMeshes,tris,meshes,geo,tex,pr,post,quality,mergeRemoved}`，用于 `tools/perf.mjs` 与人工核查；`window.__zgGPU` / `window.__zgBooted` / `window.__zgMergeStat` 可查。`t` 是游戏内已运行秒数，截图脚本用它判断已加载；`window.__zgOldStreet` 是自流井老街运行时摆放的穿斗铺面数量。**S2 另暴露**：`window.__zgSceneRef`（scene 对象，探针遍历网格用）、`window.__zgPads`（台地改动节点数）、`window.__zgPadClusters`（地标台地簇 `{x,z,r,base,ids}`）；网格 `userData` 标记 `zgLayer`（1 铺装/2 绿地/3 人行道/4 道路/5 铁轨/6 水域）、`zgGround`（贴地实例）、`zgLandmark`（地标组 `{id,name,x,z,r}`）、`zgWater`（`poly` 水域多边形 / `river` 河道 ribbon）。
 
 ## 常驻工具脚本（V3.8.2 起，勿再写临时截图脚本）
 
 - `node tools/shots.mjs [--prefix preview_vXXX] [--only a,b] [--time 1] [--q high] [--wait 2500]`：按内置机位表（overview / river / oldstreet / caideng / gongjing / trench / far）批量出图到 `zigong-game/<prefix>_<name>.png`，URL 自带 `&nolock=1`。
 - `node tools/check-flicker.mjs [--frames 4] [--th 16] [--sth 20] [--passes on,off,layers,clip] [--only a,b] [--out tools/flicker-xxx.json]`：贴地贴图闪烁量化探针 v2。做法：`freeze=1` 冻结动态内容 + 相机亚像素微抖动（1~1.5 cm）+ 只统计「平坦区」（上一帧 3×3 亮度极差 ≤ `--sth`）内的相邻帧变化像素；`--passes` 可拆分归因（`on`=分层+near1/far12000，`off`=全关，`layers`=仅分层，`clip`=仅裁剪面）。单次 7 机位约 5 分钟，超过 300 s 前台等待会被移到后台，用 `TaskOutput` 取结果。
 - 闪烁基线：`tools/flicker-before.json`（v1 口径，已废弃：固定机位下相邻帧差分被车流/水面动画污染）、`tools/flicker-s1.json`（v2 口径，S1 改后 on/off 对比）、`tools/flicker-s1-attr.json`（分层 vs 裁剪面归因）。
+- `node tools/check-ground.mjs [--out tools/ground-result.json] [--gate]`：**V3.8.2 S2 新增**，地表层共形度 + 模型落地体检。① 逐三角形 7 点采样比较「层平面高度 − 地形高度」，统计各贴地层的穿插面积与起伏幅度（绿地层用 `drapeCut` 作参照；gap < −3 m 的三角形单列为「非贴地要素」）；② 地标组在 0.6r 处与地形的高差；③ 行道树/路灯实例底面与 `groundH`（地形或桥面取大）的高差，并单列「站在桥面上」的数量；④ 水域被埋面积占比（**水域多边形与河道 ribbon 分开统计**，河道固定水位属设计）。`--gate` 在「铺装穿插 >0.5% / 地标高差 >1.5 m / 实例高差 >1.5 m / 水域多边形被埋 >1%」时退出 1。单次约 5–10 分钟（遍历约 90 万三角形），**必须后台跑 + `TaskOutput` 取结果**。
 
 ## 无头截图（临时脚本，用完删除）
 
@@ -85,4 +89,7 @@ await page.screenshot({ path: name });
 - **鼠标被锁 / 鼠标瞬移 + 长方形边框（V3.8.2 已定位并修复）**：`autostart=1` 会走 `startGame() → requestLock() → canvas.requestPointerLock()`，在**无头 Chrome 里也会真实生效**，Chrome 调 Windows `ClipCursor` 把系统鼠标裁进无头窗口矩形并移到中心——表现就是用户鼠标瞬移、被一个长方形边框限制操作。修复：`NO_LOCK = navigator.webdriver || /HeadlessChrome/ || ?nolock` 时 `requestLock()` 直接 return，`startGame()` 走 `enableFreeLook(true)` 且不启 900 ms 看门狗。**所有无头 URL 必须带 `&nolock=1`**（perf/smoke/shots/check-flicker 已加）。另外按用户长期偏好：任何任务都不得使用桌面接管类工具（omni_device_use / computer_use / pipControl），网页测试一律 headless。
 - 改 `src/game.js` 若出现 `xxx is not defined`，优先怀疑 LM 下标错位（`LM[12]/LM[13]/LM[14]` 与数组顺序强绑定）或改名后漏改调度行（约 6410 行附近）。
 - 无头 Chrome 偶尔因上次超时残留进程导致新脚本卡死：先杀 chrome 再重试。
+- **整块替换代码时会把夹在中间的函数一起删掉（S2 踩过）**：用 `s.indexOf(起点) → s.indexOf(终点)` 做区间替换时，起点与终点之间如果还有别的函数，会被一并删掉——本轮把 `waterYFor` 一直替换到 `const LM = [`，结果把 `applyLandmarkPads` 删了，`node --check` 仍然通过（语法合法），但启动时 `applyLandmarkPads is not defined`，表现为**探针一直等不到 `__zgBooted`、看起来像卡死**。替换前先 `Select-String` 确认区间内只有一个目标函数；替换后立刻 `Select-String -Pattern "function 目标名"` 复核。
+- **探针「卡住」先怀疑启动异常，而不是等超时**：`waitForFunction('window.__zgBooted === true')` 在启动抛异常时不会立刻失败，页面 CPU 接近 0 就是征兆；此时应先在页面里抓 console error（或直接看 `node --check` 之外的运行时错误），别盲目重跑。
+- **本机内存紧张时探针极慢**：free 内存 ~1 GB 时，一次 `check-ground` 要 5–10 分钟，perf 数字不可信；**不要并行跑两个浏览器探针**，会互相拖死。
 - 截图是白天 `time=1` 时阴影/颜色最稳定，对比实景照片统一用 `time=1`。

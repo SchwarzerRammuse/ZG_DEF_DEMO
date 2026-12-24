@@ -1,0 +1,199 @@
+// V3.8.2 S2：地表层与地形 / 模型与地面的高程一致性体检
+//
+// 背景：用户反馈问题 2「贴图和实际建模在有坡度的地方不在一个高度」。S1（深度分层）只解决深度冲突，
+//       真正的穿插来自「各层各自采样地形、网格与地形三角网不一致」。本工具把这件事量化：
+//
+// A. 地表层共形度：对每个贴地层（userData.zgLayer 1..6）逐三角形取 7 个采样点（3 顶点 + 3 边中点 + 重心），
+//    比较「三角形平面高度」与「terrSample 地形高度」的差值 gap：
+//      - 穿插面积：三角形内出现 gap < 0（层被地形吞掉）的三角形面积占比；
+//      - 起伏幅度：单个三角形内 gap 的极差（max-min）——共形层应≈0（只差一个常数抬升）。
+// B. 模型落地：地标组（landmarkGroups）底面与地形的高差；行道树 / 路灯实例底面与地形的高差。
+//
+// 用法：node tools/check-ground.mjs [--out tools/ground-result.json] [--gate]
+//   --gate  穿插面积（铺装层）> 0.5% 或 地标/树最大高差 > 1.5 m 时退出 1
+import puppeteer from 'puppeteer-core';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(__dirname, '..');
+const argv = process.argv.slice(2);
+const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
+const OUT = path.resolve(root, arg('--out', 'tools/ground-result.json'));
+const GATE = argv.includes('--gate');
+const LAYER_NAME = { 1: 'pave 铺装', 2: 'green 绿地/林地/公园', 3: 'walk 人行道', 4: 'road 道路', 5: 'rail 铁轨', 6: 'water 水域' };
+
+const browser = await puppeteer.launch({
+  executablePath: process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  headless: 'new',
+  args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader',
+    '--window-size=1280,720', '--allow-file-access-from-files'],
+});
+const page = await browser.newPage();
+await page.setViewport({ width: 1280, height: 720 });
+const url = pathToFileURL(path.join(root, 'dist/index.html')).href;
+await page.goto(`${url}?autostart=1&clean=1&time=1&nolock=1&freeze=1`, { waitUntil: 'load', timeout: 60000 });
+await page.waitForFunction('window.__zgBooted === true', { timeout: 120000 });
+await new Promise((r) => setTimeout(r, 1500));
+
+const res = await page.evaluate(() => {
+  const terr = window.__zgCtl.terr, drape = window.__zgCtl.drape;
+  const out = { layers: [], models: {} };
+  // ---------- A. 地表层共形度 ----------
+  const meshes = [];
+  const scene = window.__zgSceneRef;
+  if (!scene) return { error: 'no scene handle' };
+  scene.traverse((o) => { if (o.isMesh && o.userData && o.userData.zgLayer) meshes.push(o); });
+  for (const m of meshes) {
+    const g = m.geometry, pa = g.attributes.position.array, idx = g.index ? g.index.array : null;
+    const nTri = idx ? idx.length / 3 : pa.length / 9;
+    // 绿地层用 drapeCut（桥下让位 2.5 m 属设计），其余层用纯地形
+    const ref = m.userData.zgLayer === 2 ? (x, z) => drape(x, z, 0) : (x, z) => terr(x, z);
+    let area = 0, penArea = 0, penTris = 0, deepArea = 0, deepTris = 0, rangeSum = 0, rangeMax = 0, gapMin = 1e9, gapMax = -1e9, sampled = 0;
+    for (let t = 0; t < nTri; t++) {
+      const i0 = idx ? idx[t * 3] : t * 3, i1 = idx ? idx[t * 3 + 1] : t * 3 + 1, i2 = idx ? idx[t * 3 + 2] : t * 3 + 2;
+      const ax = pa[i0 * 3], ay = pa[i0 * 3 + 1], az = pa[i0 * 3 + 2];
+      const bx = pa[i1 * 3], by = pa[i1 * 3 + 1], bz = pa[i1 * 3 + 2];
+      const cx = pa[i2 * 3], cy = pa[i2 * 3 + 1], cz = pa[i2 * 3 + 2];
+      const ar = Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) / 2;
+      if (!(ar > 0)) continue;
+      // 平面方程：y = ay + gx*(x-ax) + gz*(z-az)
+      const det = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+      if (Math.abs(det) < 1e-9) continue;
+      const gx = ((by - ay) * (cz - az) - (bz - az) * (cy - ay)) / det;
+      const gz = ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / det;
+      let mn = 1e9, mx = -1e9;
+      const S = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [1 / 3, 1 / 3, 1 / 3]];
+      for (const [wa, wb, wc] of S) {
+        const x = ax * wa + bx * wb + cx * wc, z = az * wa + bz * wb + cz * wc;
+        const py = ay + gx * (x - ax) + gz * (z - az);
+        const gap = py - ref(x, z);
+        if (gap < mn) mn = gap; if (gap > mx) mx = gap;
+      }
+      sampled++;
+      area += ar;
+      if (mn < -3) { deepTris++; deepArea += ar; continue; }   // 隧道 / 水面 / 桥下让位等非贴地要素，单列不计入穿插
+      if (mn < 0) { penTris++; penArea += ar; }
+      const rg = mx - mn;
+      rangeSum += rg; if (rg > rangeMax) rangeMax = rg;
+      if (mn < gapMin) gapMin = mn; if (mx > gapMax) gapMax = mx;
+    }
+    out.layers.push({
+      layer: m.userData.zgLayer, tris: sampled, areaKm2: +(area / 1e6).toFixed(3),
+      penTris, penAreaPct: area > 0 ? +(penArea / area * 100).toFixed(3) : 0,
+      deepTris, deepAreaPct: area > 0 ? +(deepArea / area * 100).toFixed(3) : 0,
+      rangeMean: sampled ? +(rangeSum / Math.max(1, sampled - deepTris)).toFixed(4) : 0, rangeMax: +rangeMax.toFixed(3),
+      gapMin: +gapMin.toFixed(3), gapMax: +gapMax.toFixed(3),
+    });
+  }
+  // ---------- B. 模型落地 ----------
+  const lm = [];
+  scene.traverse((o) => { if (o.isGroup && o.userData && o.userData.zgLandmark) lm.push(o); });
+  // ---------- A2. 水域被埋（V3.8.2 S2：地标台地会把湖面埋掉，需量化） ----------
+  // 水域分两类：水域多边形（湖/塘，userData.zgWater='poly'）与河道 ribbon（固定水位、非贴地要素，='river'）。
+  // 只有多边形计入「湖面被埋」；河道按设计保持固定水位，单列仅供参考。
+  {
+    const W = { poly: { area: 0, buried: 0 }, river: { area: 0, buried: 0 } };
+    const per = {};
+    for (const g of lm) per[g.userData.zgLandmark.id] = { area: 0, buried: 0, r: g.userData.zgLandmark.r || 60, x: g.position.x, z: g.position.z };
+    scene.traverse((o) => {
+      if (!(o.isMesh && o.userData && o.userData.zgLayer === 6)) return;
+      const kind = o.userData.zgWater === 'river' ? 'river' : 'poly';
+      const pa = o.geometry.attributes.position.array, idx = o.geometry.index ? o.geometry.index.array : null;
+      const n = idx ? idx.length / 3 : pa.length / 9;
+      for (let t = 0; t < n; t++) {
+        const i0 = idx ? idx[t * 3] : t * 3, i1 = idx ? idx[t * 3 + 1] : t * 3 + 1, i2 = idx ? idx[t * 3 + 2] : t * 3 + 2;
+        const ax = pa[i0 * 3], ay = pa[i0 * 3 + 1], az = pa[i0 * 3 + 2];
+        const bx = pa[i1 * 3], by = pa[i1 * 3 + 1], bz = pa[i1 * 3 + 2];
+        const cx = pa[i2 * 3], cy = pa[i2 * 3 + 1], cz = pa[i2 * 3 + 2];
+        const ar = Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) / 2;
+        if (!(ar > 0)) continue;
+        const x = (ax + bx + cx) / 3, z = (az + bz + cz) / 3, y = (ay + by + cy) / 3;
+        const buried = terr(x, z) - y > 0.3;
+        W[kind].area += ar; if (buried) W[kind].buried += ar;
+        if (kind !== 'poly') continue;
+        for (const id of Object.keys(per)) {
+          const p = per[id];
+          if (Math.hypot(x - p.x, z - p.z) <= p.r + 60) { p.area += ar; if (buried) p.buried += ar; }
+        }
+      }
+    });
+    const f = (o) => ({ areaM2: Math.round(o.area), buriedPct: o.area ? +(o.buried / o.area * 100).toFixed(1) : 0 });
+    out.water = {
+      total: f(W.poly), river: f(W.river),
+      perLandmark: Object.fromEntries(Object.entries(per).filter(([, v]) => v.area > 0).map(([k, v]) => [k, f(v)])),
+    };
+  }
+  let lmWorst = 0, lmWorstId = '';
+  const lmRows = [];
+  for (const g of lm) {
+    const p = g.position, r = g.userData.zgLandmark.r || 60;
+    let worst = 0, mn = 1e9, mx = -1e9;
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      for (const rr of [0.4, 0.7, 1.0]) {
+        const x = p.x + Math.cos(a) * r * rr, z = p.z + Math.sin(a) * r * rr, t = terr(x, z);
+        if (t < mn) mn = t; if (t > mx) mx = t;
+      }
+      const d = Math.abs(p.y - terr(p.x + Math.cos(a) * r * 0.6, p.z + Math.sin(a) * r * 0.6));
+      if (d > worst) worst = d;
+    }
+    if (worst > lmWorst) { lmWorst = worst; lmWorstId = g.userData.zgLandmark.id; }
+    lmRows.push({ id: g.userData.zgLandmark.id, baseY: +p.y.toFixed(2), terrMin: +mn.toFixed(2), terrMax: +mx.toFixed(2), worstGapM: +worst.toFixed(2) });
+  }
+  out.models.landmarks = { count: lm.length, worstGapM: +lmWorst.toFixed(2), worstId: lmWorstId, list: lmRows };
+  // 行道树 / 路灯：实例矩阵底面与「地面」高差。地面取 groundH = max(地形, 桥面)：
+  // 桥上的路灯/树本来就站在桥面上，用纯地形比较会把它们误判成悬空（实测 3.08 m 的最大高差即此类）。
+  const gh = window.__zgCtl.gh || terr;
+  const inst = [];
+  scene.traverse((o) => { if (o.isInstancedMesh && o.userData && o.userData.zgGround) inst.push(o); });
+  let tWorst = 0, tSum = 0, tN = 0, tOver = 0, tTerrWorst = 0, tOnBridge = 0;
+  for (const im of inst) {
+    const e = im.instanceMatrix.array;
+    for (let i = 0; i < im.count; i++) {
+      const x = e[i * 16 + 12], y = e[i * 16 + 13], z = e[i * 16 + 14];
+      const d = Math.abs(y - gh(x, z)), dT = Math.abs(y - terr(x, z));
+      tSum += d; tN++; if (d > tWorst) tWorst = d; if (d > 0.5) tOver++;
+      if (dT > tTerrWorst) tTerrWorst = dT;
+      if (dT > 0.5 && d <= 0.5) tOnBridge++;
+    }
+  }
+  out.models.props = {
+    instancedMeshes: inst.length, instances: tN, meanGapM: tN ? +(tSum / tN).toFixed(3) : 0,
+    worstGapM: +tWorst.toFixed(2), over0_5m: tOver,
+    worstGapVsTerrainM: +tTerrWorst.toFixed(2), onBridgeDeck: tOnBridge,
+  };
+  return out;
+});
+
+await browser.close();
+if (res.error) { console.error('check-ground 失败：' + res.error); process.exit(2); }
+
+console.log('== 地表层共形度（gap = 层平面高度 − 地形高度；穿插 = 三角形内出现 gap<0）==');
+for (const L of res.layers.sort((a, b) => a.layer - b.layer)) {
+  console.log(`${(LAYER_NAME[L.layer] || L.layer).padEnd(22)} 三角 ${String(L.tris).padStart(8)}  面积 ${String(L.areaKm2).padStart(7)} km²  穿插面积 ${String(L.penAreaPct).padStart(6)}%（${L.penTris}）  非贴地 ${String(L.deepAreaPct).padStart(6)}%（${L.deepTris}）  起伏均值 ${L.rangeMean} m / 最大 ${L.rangeMax} m  gap ${L.gapMin}..${L.gapMax}`);
+}
+console.log('== 模型落地 ==');
+console.log(`地标 ${res.models.landmarks.count} 组：最大高差 ${res.models.landmarks.worstGapM} m（${res.models.landmarks.worstId || '-'}）`);
+for (const r of (res.models.landmarks.list || [])) console.log(`  ${r.id.padEnd(13)} 基底 ${String(r.baseY).padStart(7)}  地形 ${String(r.terrMin).padStart(7)}..${String(r.terrMax).padStart(7)}  0.6r 处最大高差 ${r.worstGapM} m`);
+console.log(`行道树/路灯等实例 ${res.models.props.instances} 个（${res.models.props.instancedMeshes} 个 InstancedMesh）：平均 ${res.models.props.meanGapM} m，最大 ${res.models.props.worstGapM} m（对 groundH=地形/桥面取大），>0.5 m 的 ${res.models.props.over0_5m} 个；其中站在桥面上、对纯地形高差 >0.5 m 的 ${res.models.props.onBridgeDeck} 个（对纯地形最大 ${res.models.props.worstGapVsTerrainM} m）`);
+if (res.water) {
+  console.log('== 水域被埋（地形高于水面 0.3 m 的面积占比）==');
+  console.log(`水域多边形（湖/塘）${res.water.total.areaM2} m²：被埋 ${res.water.total.buriedPct}%`);
+  console.log(`河道 ribbon（固定水位，非贴地要素，仅参考）${res.water.river.areaM2} m²：被埋 ${res.water.river.buriedPct}%`);
+  for (const [id, v] of Object.entries(res.water.perLandmark)) console.log(`  ${id.padEnd(13)} 湖面 ${String(v.areaM2).padStart(7)} m²  被埋 ${v.buriedPct}%`);
+}
+fs.writeFileSync(OUT, JSON.stringify({ date: new Date().toISOString(), ...res }, null, 2));
+console.log(`写入 ${path.relative(root, OUT)}`);
+
+if (GATE) {
+  const pave = res.layers.find((l) => l.layer === 1);
+  const fail = [];
+  if (pave && pave.penAreaPct > 0.5) fail.push(`铺装层穿插面积 ${pave.penAreaPct}% > 0.5%`);
+  if (res.models.landmarks.worstGapM > 1.5) fail.push(`地标最大高差 ${res.models.landmarks.worstGapM} m > 1.5 m`);
+  if (res.models.props.worstGapM > 1.5) fail.push(`实例最大高差 ${res.models.props.worstGapM} m > 1.5 m`);
+  if (res.water && res.water.total.buriedPct > 1) fail.push(`水域多边形被埋 ${res.water.total.buriedPct}% > 1%`);
+  if (fail.length) { console.log('GATE FAIL: ' + fail.join('；')); process.exit(1); }
+  console.log('GATE OK');
+}

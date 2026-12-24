@@ -4,7 +4,7 @@
 > 玩法致敬 [《守护软件园》Wreck Chengdu](https://shrjy.pangruitao.com/)（开源仓库 [Raytto/shrjy](https://github.com/Raytto/shrjy)，MIT），只借鉴思路与体验标准，不拷贝代码与素材。
 
 **在线试玩**：<https://schwarzerrammuse.github.io/ZG_DEF_DEMO/>（GitHub Pages，CI 自动构建部署）
-**当前版本**：V3.8 城市底子版（前置修复完成） · **构建产物**：单文件 HTML 约 4.6 MB（three.js 已内联，零运行时依赖）
+**当前版本**：V3.8.2 返工包（C① 无头指针锁豁免 + S1 贴图闪烁治理 + S2 坡地高程一致性） · **构建产物**：单文件 HTML 约 4.6 MB（three.js 已内联，零运行时依赖）
 
 ![红圈片区河谷台地](zigong-game/preview_v37_terrain_overview.png)
 ![街坊级填充样板区街景](zigong-game/preview_v37_block_street.png)
@@ -43,6 +43,7 @@
 | **V3.7** | **红圈片区城市底子 I**：地形参数化压平（红圈压平率 96%→36.9%）+ 河谷台地剖面 + 建成区地表铺装 + 1 km² 街坊级填充原型（覆盖率 26.37%）+ `tools/landmarks.mjs` 地标单一数据源 + [`红圈片区城市设计导则.md`](红圈片区城市设计导则.md) |
 | **V3.8 前置** | **采纳 Reviewer 第 2 轮评审的 P0 修复**：填充四不压（压路/压水/压绿/越界 = 0）+ 水面掩膜（水域 h>0.15 占比 49.5%→0.0%）+ 铺装排除 `DATA.water` + `__zgUrban` 红圈分区 + `check-stats.mjs` 复算脚本 + `check-landmarks.mjs` 单一数据源收尾；V3.8 主体（铺开红圈 / 整片铺装 / 街道化）进行中 |
 | **V3.8.1** | **采纳 R3 评审：地形三修 + 性能修复包**：删河道 40 m 清水走廊、水掩膜改为水域单元 + 岸角 0.1 m、基准面抬升 7 m、建筑基底 `b.y` 堡坎 874 栋；陆地降幅 >1 m = 0、零高度干地 1.19×、压平率新口径 33.5%；静态地标按材质合批 + 车/街景合批与阴影白名单 + 画质三档 + 真实 HUD fps（Mesh 20,382→1,853，draw calls 峰值 13,117→775，spawn 4.6→38–39 fps@Iris Xe 空闲；`npm run perf` 基准脚本） |
+| **V3.8.2** | **返工包（进行中）**：C① 无头自动化不再锁用户鼠标（`requestPointerLock` 豁免）；S1 贴地层深度分层 + 相机裁剪面 + 闪烁探针 v2（远景地面闪烁 0.836% → 0.080%）；**S2 坡地高程一致性**：铺装 / 绿地 / 道路 / 人行道 / 铁轨与地形严格共形（层间穿插 16.7%–59.5% → 0%）、地标局部台地（15 处地标 0.6r 高差 7.06 m → 0 m）、路灯行道树落地（最大高差 39.25 m → 0.15 m）、湖面随地形（地标旁湖面被埋 100% → 0%）、新增 `tools/check-ground.mjs` 门禁 |
 | V3.8 → V4.2 | 街道化（街墙 / 树 / 家具）→ 地标补全精修 → 贡井台地 → 玩法与系统 → 工程拆分（详见 `下一步开发计划.md`） |
 
 ### 已对照实景照片精修的地标
@@ -87,7 +88,7 @@ GTAZG_DEMO/
 ├─ zigong-game/
 │  ├─ src/                    game.js（单 IIFE，Three.js 场景/物理/玩法/地标）、index.html、style.css
 │  ├─ data/game-data.json     OSM 处理后的地理数据（约 3.3 MB，入库）；raw_* 原始抓取不入库
-│  ├─ tools/                  fetch-*（OSM / 地形）、build-data、infill-ziliujing、process-terrain、build、smoke、perf、shots（常驻截图）、check-flicker（闪烁探针 v2）等
+│  ├─ tools/                  fetch-*（OSM / 地形）、build-data、infill-ziliujing、process-terrain、build、smoke、perf、shots（常驻截图）、check-flicker（闪烁探针 v2）、check-ground（坡地高程一致性体检 + 门禁）等
 │  ├─ dist/                   静态站点构建产物（不入库，由 CI 生成）
 │  ├─ preview_*.png           各版本预览截图
 │  └─ skills/                 开发侧技能库（自有 4 个 + external/ 8 个开源 gamedev 技能，见 skills/SKILLS.md）

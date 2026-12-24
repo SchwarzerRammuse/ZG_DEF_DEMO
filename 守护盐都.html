@@ -2680,6 +2680,177 @@ function drapeCut(x, z, base) {
   }
   return ty;
 }
+// V3.8.2 S2：地标地形压平保护半径（镜像 tools/landmarks.mjs 的 r 字段；check-landmarks.mjs 会校验二者一致）
+const LM_R = { caideng: 110, salt: 74, shenhai: 64, dinomuseum: 104, fangte: 134, lanternworld: 150, nanhu: 100, laoyan: 88, ziliujing: 78, gongjing: 96, zhangboqing: 72, aiye: 72, wangyemiao: 58, cldmuseum: 56, zilaostreet: 48 };
+const PAD_BASE = {};   // V3.8.2 S2：各地标台地高程（挖盆后地标仍按此高程落位，避免掉进湖盆）
+const PAD_ON = new URLSearchParams(location.search).get('pad') !== '0';
+const CARVE_ON = new URLSearchParams(location.search).get('carve') === '1';   // 实验：地形挖湖盆（默认关；55 m 格距下会连带压低地标台地，实测 shenhai 6.2 m / cldmuseum 3.56 m）
+const WATER_Y = 0.14;   // 水域多边形默认水面高程（河道水位）
+// V3.8.2 S2：水域多边形水面高程。地形被地标台地抬平后（实测 caideng 湖 28.4% → 100% 被埋、
+// lanternworld 84.9% → 100%），若整片水域的最低地面已明显高于河道水位，就把水面抬到「最低地面 − 0.1 m」，
+// 让湖面与公园同层；地形高低起伏的水域保持原水位不变。
+function waterYFor(poly) {
+  const p = poly.p; let a = 1e9, b = -1e9, c = 1e9, d = -1e9, ar = 0;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 1]); d = Math.max(d, p[i + 1]);
+    ar += p[j] * p[i + 1] - p[i] * p[j + 1];
+  }
+  const n = p.length / 2;
+  if (!n) return WATER_Y;
+  const area = Math.abs(ar) / 2, small = area < 80000;   // 小水面（湖泊/池塘），大河不动
+  const inPoly = (x, z) => {
+    let ins = false;
+    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+      const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1];
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) ins = !ins;
+    }
+    return ins;
+  };
+  // 采样：边界点 + 多边形内部网格点（步长 ≥20 m），避免只看边界漏掉内部高地
+  const pts = [];
+  for (let i = 0; i < p.length; i += 2) pts.push(p[i], p[i + 1]);
+  const step = Math.max(20, Math.sqrt(area) / 8);
+  for (let x = a + step / 2; x < b; x += step) for (let z = c + step / 2; z < d; z += step) if (inPoly(x, z)) pts.push(x, z);
+  const ts = [];
+  for (let i = 0; i < pts.length; i += 2) ts.push(terrSample(pts[i], pts[i + 1]));
+  const m = ts.length;
+  if (!m) return WATER_Y;
+  const sorted = [...ts].sort((x, y) => x - y);
+  const tMin = sorted[0], tMax = sorted[m - 1], med = sorted[m >> 1];
+  // ① 落在地标台地内（≥50% 采样点在某个簇的平区内）：水面与台地齐平（+0.15 m）。
+  //    台地把湖床一起压平后，水面若停在河道水位会被整片埋掉（实测 caideng 100% / cldmuseum 100%）。
+  let best = null;
+  for (const cl of PAD_CLUSTERS) {
+    let inside = 0;
+    for (let i = 0; i < pts.length; i += 2) if (Math.hypot(pts[i] - cl.x, pts[i + 1] - cl.z) <= cl.r) inside++;
+    const frac = inside / (pts.length / 2);
+    if (frac > 0 && (!best || frac > best.frac)) best = { c: cl, frac };
+  }
+  if (best && best.frac >= 0.5) return best.c.base + 0.15;
+  // ①-b 只有一部分落在台地内的小水面：同样抬到台地高程，但要求「悬空」可控
+  //      （水面高于地面 0.5 m 以上的采样点 ≤25%），否则宁可不抬，避免出现悬空水片。
+  if (best && small) {
+    const y = best.c.base + 0.15;
+    if (ts.filter((t) => t < y - 0.5).length / m <= 0.25) return y;
+  }
+  // ② 整片基本同高（极差 ≤1.5 m）且明显高于河道水位：水面贴到最高地面之上 0.12 m，
+  //    既不被埋也不会悬空（实测 lanternworld 湖 55.8% 被埋属此类）。
+  if (tMax - tMin <= 1.5 && tMax > WATER_Y + 0.3) return tMax + 0.12;
+  // ③ 其余水域：只有 ≥85% 采样点与中位数相差 ≤1 m 才抬到中位数 + 0.12 m；
+  //    否则保持河道水位，避免把跨河岸的水面抬成悬空水片。
+  if (med <= WATER_Y + 0.3) return WATER_Y;
+  const near = ts.filter((t) => Math.abs(t - med) <= 1.0).length / m;
+  return near >= 0.85 ? med + 0.12 : WATER_Y;
+}
+// V3.8.2 S2：地标局部台地（运行时改 TERR.h，不改数据）。数据侧 lmFlat 把部分地标压成 0 m 圆盘（R4 判不达标），
+// 这里按「中心自然高程」把台地范围内的节点压平、外圈 45 m 平滑过渡，使地标组与地面严格同高。
+// 关键口径：
+//   · 台地高程取「原始地形快照」在地标中心的自然高程（不能读已改过的地形，否则后一个地标会被前一个带偏）；
+//   · 相邻地标（中心距 < 260 m，如 彩灯公园+彩灯博物馆、盐业博物馆+自流井老街）并成一个台地簇，
+//     共用一个高程与一个平区半径 —— 否则两个台地互相压平，0.6r 处仍会差 2.9 m；
+//   · 平区半径 = max(成员到簇中心距离 + 0.6r + 80 m)：地形格距 ~55 m，0.6r 处采样点最多受 78 m 外节点影响；
+//   · 任何节点只要落在某个簇的平区内就取该簇高程且不再被别的簇改写（先平区、后过渡带）。
+// 实测未做前：shenhai 7.06 m / cldmuseum 6.98 m / caideng 4.42 m 的基底—地形高差。?pad=0 可关闭做 A/B。
+const PAD_CLUSTERS = [];   // { x, z, r(平区半径), base(台地高程), members: [lm] }
+function applyLandmarkPads() {
+  if (!TERR || !PAD_ON) return 0;
+  const h = TERR.h, nx = TERR.nx, nz = TERR.nz, blend = 45;
+  const h0 = Float32Array.from(h);   // 原始地形快照
+  // ① 各地标中心的自然高程（临时换快照采样）
+  const keep = TERR.h; TERR.h = h0;
+  const baseOf = LM.map((lm) => terrSample(lm.x, lm.z));
+  TERR.h = keep;
+  // ② 相邻地标并簇
+  PAD_CLUSTERS.length = 0;
+  LM.forEach((lm, i) => {
+    let c = PAD_CLUSTERS.find((k) => Math.hypot(k.x - lm.x, k.z - lm.z) < 260);
+    if (!c) { c = { x: lm.x, z: lm.z, members: [], bases: [], r: 0, base: 0 }; PAD_CLUSTERS.push(c); }
+    c.members.push(lm); c.bases.push(baseOf[i]);
+  });
+  for (const c of PAD_CLUSTERS) {
+    c.base = c.bases.reduce((a, b) => a + b, 0) / c.bases.length;
+    c.r = Math.max.apply(null, c.members.map((lm) => Math.hypot(lm.x - c.x, lm.z - c.z) + (LM_R[lm.id] || 60) * 0.6 + 80));
+    for (const lm of c.members) PAD_BASE[lm.id] = c.base;
+  }
+  // ③ 先压平区（平区内的节点不再被任何簇改写）
+  const flat = new Uint8Array(nx * nz);
+  let changed = 0;
+  for (const c of PAD_CLUSTERS) {
+    const R = c.r;
+    const i0 = Math.max(0, Math.floor((c.x - R - TERR.x0) / TERR.dx)), i1 = Math.min(nx - 1, Math.ceil((c.x + R - TERR.x0) / TERR.dx));
+    const j0 = Math.max(0, Math.floor((c.z - R - TERR.z0) / TERR.dz)), j1 = Math.min(nz - 1, Math.ceil((c.z + R - TERR.z0) / TERR.dz));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = TERR.x0 + i * TERR.dx, z = TERR.z0 + j * TERR.dz;
+      if (Math.hypot(x - c.x, z - c.z) > R) continue;
+      const k = j * nx + i;
+      if (flat[k]) continue;
+      flat[k] = 1;
+      if (Math.abs(h[k] - c.base) > 0.01) { h[k] = c.base; changed++; }
+    }
+  }
+  // ④ 再做过渡带（只改不在任何平区内的节点；重叠时后处理的簇为准，均以原始地形为起点）
+  for (const c of PAD_CLUSTERS) {
+    const R = c.r;
+    const i0 = Math.max(0, Math.floor((c.x - R - blend - TERR.x0) / TERR.dx)), i1 = Math.min(nx - 1, Math.ceil((c.x + R + blend - TERR.x0) / TERR.dx));
+    const j0 = Math.max(0, Math.floor((c.z - R - blend - TERR.z0) / TERR.dz)), j1 = Math.min(nz - 1, Math.ceil((c.z + R + blend - TERR.z0) / TERR.dz));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = TERR.x0 + i * TERR.dx, z = TERR.z0 + j * TERR.dz;
+      const d = Math.hypot(x - c.x, z - c.z);
+      if (d <= R || d > R + blend) continue;
+      const k = j * nx + i;
+      if (flat[k]) continue;
+      const t = (d - R) / blend, sm = t * t * (3 - 2 * t);
+      const nh = c.base + (h0[k] - c.base) * sm;
+      if (Math.abs(nh - h[k]) > 0.01) { h[k] = nh; changed++; }
+    }
+  }
+  // ⑤ 小水面（湖泊）挖盆（实验，默认关）
+  // 台地把湖面埋掉（实测 caideng 湖 28.4% → 100%、lanternworld 84.9% → 100%），本段把湖底压到水面以下：
+  // 多边形内 + 外扩 45 m 的节点压到 WATER_Y − 0.6 m。只处理小水面（面积 < 8 万 m²），大河不动。
+  // 默认关闭：55 m 格距下挖盆会连带压低地标台地（实测 shenhai 6.2 m / cldmuseum 3.56 m）。?carve=1 开启。
+  if (CARVE_ON) {
+    const BED = WATER_Y - 0.6, DIL = 45;
+    const wp = (DATA.water || []).map((w) => {
+      const p = w.p; let a = 1e9, b = -1e9, c = 1e9, d = -1e9, ar = 0;
+      for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+        a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 1]); d = Math.max(d, p[i + 1]);
+        ar += p[j] * p[i + 1] - p[i] * p[j + 1];
+      }
+      return { p, a, b, c, d, small: Math.abs(ar) / 2 < 80000 };
+    });
+    const inPoly = (p, x, z) => {
+      let ins = false;
+      for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+        const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1];
+        if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) ins = !ins;
+      }
+      return ins;
+    };
+    const distToPoly = (p, x, z) => {
+      let m = 1e18;
+      for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+        const ax = p[j], az = p[j + 1], bx = p[i], bz = p[i + 1];
+        const vx = bx - ax, vz = bz - az, L = vx * vx + vz * vz;
+        let t = L > 0 ? ((x - ax) * vx + (z - az) * vz) / L : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const dx = x - (ax + vx * t), dz = z - (az + vz * t), d2 = dx * dx + dz * dz;
+        if (d2 < m) m = d2;
+      }
+      return Math.sqrt(m);
+    };
+    for (const w of wp) {
+      if (!w.small) continue;
+      const i0 = Math.max(0, Math.floor((w.a - DIL - TERR.x0) / TERR.dx)), i1 = Math.min(nx - 1, Math.ceil((w.b + DIL - TERR.x0) / TERR.dx));
+      const j0 = Math.max(0, Math.floor((w.c - DIL - TERR.z0) / TERR.dz)), j1 = Math.min(nz - 1, Math.ceil((w.d + DIL - TERR.z0) / TERR.dz));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const x = TERR.x0 + i * TERR.dx, z = TERR.z0 + j * TERR.dz, k = j * nx + i;
+        if (flat[k] || h[k] <= BED) continue;   // 台地平区不挖（地标按 PAD_BASE 落位）
+        if (inPoly(w.p, x, z) || distToPoly(w.p, x, z) < DIL) { h[k] = BED; changed++; }
+      }
+    }
+  }
+  return changed;
+}
+
 const LM = [
   { id: 'caideng', name: '彩灯公园', x: -3772, z: 451, desc: '摩天轮 · 自贡灯会' },
   { id: 'salt', name: '盐业历史博物馆', x: -3559, z: 911, desc: '西秦会馆 · 盐史' },
@@ -3197,73 +3368,37 @@ function layerize(mesh, level) {
     m.needsUpdate = true;
   }
   mesh.renderOrder = level;
+  mesh.userData.zgLayer = level;   // V3.8.2 S2：供 tools/check-ground.mjs 识别地表层
   LAYERED.push({ mesh, level });
   return mesh;
 }
 
 // V3.8.2 S1：贴地 ribbon 边线在地形格线与格内对角线（b–c）处切开，使每个子四边形落在单个地形三角形内，
 // 避免"只在折线顶点采样"造成的坡地穿插（道路一段浮空、一段埋入）。
-function conformParams(x1, z1, x2, z2, withDiag) {
-  const ts = [0, 1];
-  if (!TERR) return ts;
-  const dx = x2 - x1, dz = z2 - z1;
-  if (dx !== 0) {
-    const k0 = Math.ceil((Math.min(x1, x2) - TERR.x0) / TERR.dx), k1 = Math.floor((Math.max(x1, x2) - TERR.x0) / TERR.dx);
-    for (let k = k0; k <= k1; k++) { const t = (TERR.x0 + k * TERR.dx - x1) / dx; if (t > 1e-6 && t < 1 - 1e-6) ts.push(t); }
-  }
-  if (dz !== 0) {
-    const k0 = Math.ceil((Math.min(z1, z2) - TERR.z0) / TERR.dz), k1 = Math.floor((Math.max(z1, z2) - TERR.z0) / TERR.dz);
-    for (let k = k0; k <= k1; k++) { const t = (TERR.z0 + k * TERR.dz - z1) / dz; if (t > 1e-6 && t < 1 - 1e-6) ts.push(t); }
-  }
-  ts.sort((a, b) => a - b);
-  if (!withDiag) return ts;
-  const out = [ts[0]];
-  for (let i = 1; i < ts.length; i++) {
-    const t0 = ts[i - 1], t1 = ts[i];
-    const mx = x1 + dx * (t0 + t1) / 2, mz = z1 + dz * (t0 + t1) / 2;
-    const ci = Math.floor((mx - TERR.x0) / TERR.dx), cj = Math.floor((mz - TERR.z0) / TERR.dz);
-    const bx = TERR.x0 + ci * TERR.dx, bz = TERR.z0 + (cj + 1) * TERR.dz;      // 格点 b
-    const ex = TERR.x0 + (ci + 1) * TERR.dx, ez = TERR.z0 + cj * TERR.dz;      // 格点 c
-    const den = dx * (ez - bz) - dz * (ex - bx);
-    if (Math.abs(den) > 1e-9) {
-      const tt = ((bx - x1) * (ez - bz) - (bz - z1) * (ex - bx)) / den;
-      const ss = ((bx - x1) * dz - (bz - z1) * dx) / den;
-      if (tt > t0 + 1e-6 && tt < t1 - 1e-6 && ss >= 0 && ss <= 1) out.push(tt);
-    }
-    out.push(t1);
+// V3.8.2 S2：凸多边形裁剪工具（Sutherland–Hodgman）。ribbon 与绿地/林地/公园共用，
+// 用来把几何按「地形格矩形 + 格内对角线（b–c）」切开，使每块都落在单个地形三角形内 → 与地形严格共形。
+function clipAxis(poly, axis, val, keepGreater) {
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const A = poly[i], B = poly[(i + 1) % poly.length];
+    const fa = (A[axis] - val) * (keepGreater ? 1 : -1), fb = (B[axis] - val) * (keepGreater ? 1 : -1);
+    if (fa >= 0) out.push(A);
+    if ((fa < 0 && fb > 0) || (fa > 0 && fb < 0)) { const t = fa / (fa - fb); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); }
   }
   return out;
 }
-// V3.8.2 S1：曲率门控。整段高差 ≤ 8 cm（5 点采样）视为平地，不做共形切分；
-// 实测全量切分会让三角面 +20%~36%（2.9M → 3.5M），而城区大部分道路/绿地本来就在平地上。
-// 返回 0=不切分 / 1=仅按地形格线切分 / 2=格线+格内对角线全共形。
-// 阈值取 0.30 m / 0.60 m：实测把阈值放在 0.08 m 时全图三角面比 V3.8.1 多 10%~25%（道路大多在缓坡上），
-// 而缓坡段的穿插量级远小于用户可感知范围，真正的坡地高程一致性留给 S2 统一处理。
-// ribbon 共形切分开关：默认仅 high 画质启用；?conform=1 强制开、?conform=0 强制关（调试/归因用）。
-// 归因实测（mid）：全量共形 spawn/street 各多 44~54 万三角面（+5%~+16%），而闪烁探针未测到近景收益
-// （近景残差来自层间几何穿插，属 S2 范畴）。因此 mid/low 先关，待 S2 统一高度源后再默认开启。
-const CONFORM_PARAM = new URLSearchParams(location.search).get('conform');
-function ribbonConformLevel(x1, z1, x2, z2) {
-  if (CONFORM_PARAM === '0') return 0;
-  if (CONFORM_PARAM !== '1' && QUALITY !== 'high') return 0;
-  let mn = 1e9, mx = -1e9;
-  for (let i = 0; i <= 4; i++) {
-    const t = i / 4, h = terrSample(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t);
-    if (h < mn) mn = h; if (h > mx) mx = h;
+function clipDiag(poly, sign) {   // 归一化格坐标下保留 sign*(u+v-1) <= 0 的一侧（-1 = 对角线左下，+1 = 右上）
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const A = poly[i], B = poly[(i + 1) % poly.length];
+    const fa = (A[0] + A[1] - 1) * sign, fb = (B[0] + B[1] - 1) * sign;
+    if (fa <= 0) out.push(A);
+    if ((fa < 0 && fb > 0) || (fa > 0 && fb < 0)) { const t = fa / (fa - fb); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); }
   }
-  const dev = mx - mn;
-  // 画质分档：high 走 0.30/0.60 m；mid/low 只对真正陡的路段（1.0/2.0 m）做共形。
-  // 归因实测：全量共形在 spawn/street 各多 54 万三角面（约 +20%），mid/low 收窄后回到 V3.8.1 水平。
-  const t1 = QUALITY === 'high' ? 0.30 : 1.0, t2 = QUALITY === 'high' ? 0.60 : 2.0;
-  return dev > t2 ? 2 : (dev > t1 ? 1 : 0);
-}
-function mergeParams(...lists) {
-  const all = [].concat(...lists).sort((a, b) => a - b);
-  const out = [all[0]];
-  for (let i = 1; i < all.length; i++) if (all[i] - out[out.length - 1] > 1e-4) out.push(all[i]);
-  out[out.length - 1] = 1;
   return out;
 }
+// 贴地 ribbon 共形开关：默认开；?conform=0 关闭（调试 / 三角面归因用）
+const CONFORM_ON = new URLSearchParams(location.search).get('conform') !== '0';
 
 function buildRibbonGeometry(items, yBase, useUv, drape) {
   // items: [{p:[x,z,...], w, col:[r,g,b], y?}]；drape=true 时逐顶点贴合地形高度
@@ -3282,27 +3417,53 @@ function buildRibbonGeometry(items, yBase, useUv, drape) {
       const nx = -dz, nz = dx; // right normal
       const Ax = x1 + nx * hw, Az = z1 + nz * hw, Bx = x1 - nx * hw, Bz = z1 - nz * hw;
       const Cx = x2 - nx * hw, Cz = z2 - nz * hw, Ex = x2 + nx * hw, Ez = z2 + nz * hw;
-      // V3.8.2 S1：贴地时在中线与两条边线上按地形格线/对角线切分，保证子四边形与地形三角面共形
-      const lvl = drape && TERR ? ribbonConformLevel(x1, z1, x2, z2) : 0;
-      const ts = lvl
-        ? mergeParams(conformParams(x1, z1, x2, z2, lvl > 1), conformParams(Ax, Az, Ex, Ez, lvl > 1), conformParams(Bx, Bz, Cx, Cz, lvl > 1))
-        : [0, 1];
-      for (let k = 0; k < ts.length - 1; k++) {
-        const t0 = ts[k], t1 = ts[k + 1];
-        const ax = Ax + (Ex - Ax) * t0, az = Az + (Ez - Az) * t0, ex = Ax + (Ex - Ax) * t1, ez = Az + (Ez - Az) * t1;
-        const bx = Bx + (Cx - Bx) * t0, bz = Bz + (Cz - Bz) * t0, cx = Bx + (Cx - Bx) * t1, cz = Bz + (Cz - Bz) * t1;
-        const ay = drape ? terrSample(ax, az) + y : y, by = drape ? terrSample(bx, bz) + y : y;
-        const cy = drape ? terrSample(cx, cz) + y : y, ey = drape ? terrSample(ex, ez) + y : y;
-        const u0 = (acc + len * t0) / 8, u1 = (acc + len * t1) / 8;
+      // V3.8.2 S2：贴地 ribbon 按地形格矩形 + 格内对角线裁剪，逐块取地形三角面精确高程（严格共形）
+      if (drape && TERR && CONFORM_ON) {
+        const quad = [[Ax, Az], [Bx, Bz], [Cx, Cz], [Ex, Ez]];
+        const minX = Math.min(Ax, Bx, Cx, Ex), maxX = Math.max(Ax, Bx, Cx, Ex), minZ = Math.min(Az, Bz, Cz, Ez), maxZ = Math.max(Az, Bz, Cz, Ez);
+        const ci0 = Math.max(0, Math.floor((minX - TERR.x0) / TERR.dx)), ci1 = Math.min(TERR.nx - 2, Math.floor((maxX - TERR.x0) / TERR.dx));
+        const cj0 = Math.max(0, Math.floor((minZ - TERR.z0) / TERR.dz)), cj1 = Math.min(TERR.nz - 2, Math.floor((maxZ - TERR.z0) / TERR.dz));
+        const cr = c[0] / 255, cg = c[1] / 255, cb = c[2] / 255;
+        for (let cj = cj0; cj <= cj1; cj++) for (let ci = ci0; ci <= ci1; ci++) {
+          const X0 = TERR.x0 + ci * TERR.dx, Z0 = TERR.z0 + cj * TERR.dz;
+          let piece = clipAxis(quad, 0, X0, true); if (piece.length < 3) continue;
+          piece = clipAxis(piece, 0, X0 + TERR.dx, false); if (piece.length < 3) continue;
+          piece = clipAxis(piece, 1, Z0, true); if (piece.length < 3) continue;
+          piece = clipAxis(piece, 1, Z0 + TERR.dz, false); if (piece.length < 3) continue;
+          const norm = piece.map(([x, z]) => [(x - X0) / TERR.dx, (z - Z0) / TERR.dz]);
+          for (const side of [-1, 1]) {
+            const pts = clipDiag(norm, side);
+            if (pts.length < 3) continue;
+            let area = 0;
+            for (let q = 1; q + 1 < pts.length; q++) area += Math.abs((pts[q][0] - pts[0][0]) * (pts[q + 1][1] - pts[0][1]) - (pts[q][1] - pts[0][1]) * (pts[q + 1][0] - pts[0][0])) / 2;
+            if (area < 1e-7) continue;
+            const b0 = pos.length / 3;
+            for (const [u, v] of pts) {
+              const x = X0 + u * TERR.dx, z = Z0 + v * TERR.dz;
+              const t = ((x - x1) * dx + (z - z1) * dz) / len;                       // 沿路方向 0..1
+              const wv = ((x - x1) * nx + (z - z1) * nz) / hw;                       // 横向 -1..1（+n 侧为 +1）
+              pos.push(x, terrSample(x, z) + y, z); nor.push(0, 1, 0); col.push(cr, cg, cb);
+              if (useUv) uv.push((acc + len * t) / 8, 0.5 - wv * 0.5);
+            }
+            for (let q = 1; q + 1 < pts.length; q++) {
+              const a = b0, b2 = b0 + q, c2 = b0 + q + 1;
+              const ny = (pos[b2 * 3 + 2] - pos[a * 3 + 2]) * (pos[c2 * 3] - pos[a * 3]) - (pos[b2 * 3] - pos[a * 3]) * (pos[c2 * 3 + 2] - pos[a * 3 + 2]);
+              if (ny >= 0) idx.push(a, b2, c2); else idx.push(a, c2, b2);
+            }
+          }
+        }
+      } else {
+        const ay = drape ? terrSample(Ax, Az) + y : y, by = drape ? terrSample(Bx, Bz) + y : y;
+        const cy = drape ? terrSample(Cx, Cz) + y : y, ey = drape ? terrSample(Ex, Ez) + y : y;
         if (useUv) {
           const base = pos.length / 3;
-          pos.push(ax, ay, az, bx, by, bz, cx, cy, cz, ex, ey, ez);
+          pos.push(Ax, ay, Az, Bx, by, Bz, Cx, cy, Cz, Ex, ey, Ez);
           nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
           col.push(c[0] / 255, c[1] / 255, c[2] / 255, c[0] / 255, c[1] / 255, c[2] / 255, c[0] / 255, c[1] / 255, c[2] / 255, c[0] / 255, c[1] / 255, c[2] / 255);
-          uv.push(u0, 0, u0, 1, u1, 1, u1, 0);
+          uv.push(acc / 8, 0, acc / 8, 1, (acc + len) / 8, 1, (acc + len) / 8, 0);
           idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
         } else {
-          pushQuad(pos, nor, col, uv, idx, ax, ay, az, bx, by, bz, cx, cy, cz, ex, ey, ez, 0, 1, 0, c[0] / 255, c[1] / 255, c[2] / 255, u0, 0, u1, 1);
+          pushQuad(pos, nor, col, uv, idx, Ax, ay, Az, Bx, by, Bz, Cx, cy, Cz, Ex, ey, Ez, 0, 1, 0, c[0] / 255, c[1] / 255, c[2] / 255, acc / 8, 0, (acc + len) / 8, 1);
         }
       }
       acc += len;
@@ -3346,6 +3507,85 @@ function polygonGeometry(flat, y, r, g, b, opacity) {
   return mesh;
 }
 
+// V3.8.2 S2：多边形按地形格裁剪 → 与地形三角网严格共形贴地（绿地/林地/公园）。
+// 原实现是「递归细分 + 顶点采样」，三角形仍会横跨地形格与格内对角线 → 坡地互相吞没（实测穿插面积 56%~59%）。
+// 新实现：先把多边形三角化，再把每个三角形按地形格矩形裁剪、再按格内对角线（b–c）裁成两块，
+// 每块都落在单个地形三角形内，顶点取该三角面上的精确高程 → 与地形严格平行，且三角面数反而更少。
+function buildConformalPolygons(list, y, colorFn, material) {
+  const pos = [], nor = [], col = [], idx = [];
+  const clipAxis = (poly, axis, val, keepGreater) => {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const A = poly[i], B = poly[(i + 1) % poly.length];
+      const fa = (A[axis] - val) * (keepGreater ? 1 : -1), fb = (B[axis] - val) * (keepGreater ? 1 : -1);
+      if (fa >= 0) out.push(A);
+      if ((fa < 0 && fb > 0) || (fa > 0 && fb < 0)) { const t = fa / (fa - fb); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); }
+    }
+    return out;
+  };
+  const clipDiag = (poly, sign) => {   // 保留 sign*(u+v-1) <= 0
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const A = poly[i], B = poly[(i + 1) % poly.length];
+      const fa = (A[0] + A[1] - 1) * sign, fb = (B[0] + B[1] - 1) * sign;
+      if (fa <= 0) out.push(A);
+      if ((fa < 0 && fb > 0) || (fa > 0 && fb < 0)) { const t = fa / (fa - fb); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); }
+    }
+    return out;
+  };
+  const tri = (a, b, c) => {
+    const ny = (pos[b * 3 + 2] - pos[a * 3 + 2]) * (pos[c * 3] - pos[a * 3]) - (pos[b * 3] - pos[a * 3]) * (pos[c * 3 + 2] - pos[a * 3 + 2]);
+    if (ny >= 0) idx.push(a, b, c); else idx.push(a, c, b);
+  };
+  const emit = (pts, X0, Z0, cr, cg, cb) => {
+    if (pts.length < 3) return;
+    let area = 0;
+    for (let i = 1; i + 1 < pts.length; i++) area += Math.abs((pts[i][0] - pts[0][0]) * (pts[i + 1][1] - pts[0][1]) - (pts[i][1] - pts[0][1]) * (pts[i + 1][0] - pts[0][0])) / 2;
+    if (area < 1e-4) return;
+    const b0 = pos.length / 3;
+    for (const [u, v] of pts) {
+      const x = X0 + u * TERR.dx, z = Z0 + v * TERR.dz;
+      pos.push(x, drapeCut(x, z, y), z); nor.push(0, 1, 0); col.push(cr, cg, cb);
+    }
+    for (let q = 1; q + 1 < pts.length; q++) tri(b0, b0 + q, b0 + q + 1);
+  };
+  for (const poly of list) {
+    const flat = poly.p;
+    if (!flat || flat.length < 6) continue;
+    const contour = [];
+    for (let i = 0; i < flat.length; i += 2) contour.push(new THREE.Vector2(flat[i], flat[i + 1]));
+    let faces = null;
+    try { faces = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { faces = null; }
+    if (!faces || !faces.length) continue;
+    const c = colorFn(poly), cr = c[0] / 255, cg = c[1] / 255, cb = c[2] / 255;
+    for (const f of faces) {
+      const A = [flat[f[0] * 2], flat[f[0] * 2 + 1]], B = [flat[f[1] * 2], flat[f[1] * 2 + 1]], C = [flat[f[2] * 2], flat[f[2] * 2 + 1]];
+      const minX = Math.min(A[0], B[0], C[0]), maxX = Math.max(A[0], B[0], C[0]), minZ = Math.min(A[1], B[1], C[1]), maxZ = Math.max(A[1], B[1], C[1]);
+      const i0 = Math.max(0, Math.floor((minX - TERR.x0) / TERR.dx)), i1 = Math.min(TERR.nx - 2, Math.floor((maxX - TERR.x0) / TERR.dx));
+      const j0 = Math.max(0, Math.floor((minZ - TERR.z0) / TERR.dz)), j1 = Math.min(TERR.nz - 2, Math.floor((maxZ - TERR.z0) / TERR.dz));
+      for (let cj = j0; cj <= j1; cj++) for (let ci = i0; ci <= i1; ci++) {
+        const X0 = TERR.x0 + ci * TERR.dx, Z0 = TERR.z0 + cj * TERR.dz, X1 = X0 + TERR.dx, Z1 = Z0 + TERR.dz;
+        let piece = clipAxis([A, B, C], 0, X0, true); if (piece.length < 3) continue;
+        piece = clipAxis(piece, 0, X1, false); if (piece.length < 3) continue;
+        piece = clipAxis(piece, 1, Z0, true); if (piece.length < 3) continue;
+        piece = clipAxis(piece, 1, Z1, false); if (piece.length < 3) continue;
+        const norm = piece.map(([x, z]) => [(x - X0) / TERR.dx, (z - Z0) / TERR.dz]);
+        emit(clipDiag(norm, -1), X0, Z0, cr, cg, cb);
+        emit(clipDiag(norm, 1), X0, Z0, cr, cg, cb);
+      }
+    }
+  }
+  if (!pos.length) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  const mesh = new THREE.Mesh(geo, material || new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
 function buildPolygons(list, y, colorFn, opacity, material, drape) {
   // V3.8.2 S1：细分改由「高差」驱动（DRAPE_TOL），边长阈值恢复按画质分档。
   // V3.8.1 曾把 mid/low 放宽到 85/120 且无高差判定 → 坡地穿插；现保留分档但加高差门控，坡地照样细分。
@@ -3361,8 +3601,9 @@ function buildPolygons(list, y, colorFn, opacity, material, drape) {
     let faces;
     try { faces = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { faces = null; }
     const c = colorFn(poly);
+    const yy = typeof y === 'function' ? y(poly) : y;   // V3.8.2 S2：允许逐多边形高程（水域随台地抬升）
     const base = pos.length / 3;
-    for (let i = 0; i < flat.length; i += 2) { if (!drape) { pos.push(flat[i], y, flat[i + 1]); nor.push(0, 1, 0); col.push(c[0] / 255, c[1] / 255, c[2] / 255); } }
+    for (let i = 0; i < flat.length; i += 2) { if (!drape) { pos.push(flat[i], yy, flat[i + 1]); nor.push(0, 1, 0); col.push(c[0] / 255, c[1] / 255, c[2] / 255); } }
     if (faces && faces.length) {
       if (drape) {
         // 贴地细分：对边长 > 55 m 的三角形递归细分（最多 5 层），让大片林地在山坡上贴合地形而不被山体“吞掉”
@@ -3594,26 +3835,64 @@ function buildUrbanGround() {
     }
     return false;
   };
+  // ---- V3.8.2 S2：贴地铺装改为与地形三角网严格共形 ----
+  // 原实现：18 m 栅格四角各自采样地形并沿栅格对角线切分，但栅格与 55 m 地形格不对齐，
+  //         栅格边会横跨地形格 → 铺装与地形互相穿插（用户反馈问题 2「贴图和建模不在一个高度」）。
+  // 新实现：把每个地形格 3×3 细分成子格（≈18.4 m），子格顶点取地形三角面上的精确高程；
+  //         跨地形格对角线（b–c）的子格再沿该对角线裁成两块，各自落在单个地形三角形内 → 与地形严格平行。
+  const SUB = 3, PAVE_Y = 0.04;
   const pos = [], col = [], uv = [], idx = [];
   const RZ = { minX: -4750, maxX: -2700, minZ: 100, maxZ: 4700 }; // 红圈片区（与 tools/landmarks.mjs ZILIUJING_ZONE 一致）
   const rzAreaKm2 = (RZ.maxX - RZ.minX) * (RZ.maxZ - RZ.minZ) / 1e6;
-  let redTiles = 0;
-  for (const [k, kind] of cells) {
-    const i = Math.round(k / 100003), j = k - i * 100003;
-    const xa = i * CS, za = j * CS, xb = xa + CS, zb = za + CS;
-    const cx = xa + CS / 2, cz = za + CS / 2;
-    if (insideAny(DATA.water || [], cx, cz) || insideAny(DATA.parks, cx, cz)) continue;
-    if (cx >= RZ.minX && cx <= RZ.maxX && cz >= RZ.minZ && cz <= RZ.maxZ) redTiles++;
-    const ya = terrSample(xa, za) + 0.04, yb = terrSample(xb, za) + 0.04, yc = terrSample(xa, zb) + 0.04, yd = terrSample(xb, zb) + 0.04;
-    const n = hash01(xa * 0.031 + za * 0.017);
-    // kind 1 沥青（暗冷灰）/ 2 混凝土院坝（浅暖灰）——整体压暗，避免过曝发白
-    const base = kind === 2 ? 0.60 : 0.46;
-    const tone = base * (0.86 + n * 0.24);
-    pos.push(xa, ya, za, xb, yb, za, xa, yc, zb, xb, yd, zb);
-    for (let q = 0; q < 4; q++) col.push(tone * 1.0, tone * 0.985, tone * 0.955);
-    uv.push(xa / 30, za / 30, xb / 30, za / 30, xa / 30, zb / 30, xb / 30, zb / 30);
-    const b0 = pos.length / 3 - 4;
-    idx.push(b0, b0 + 2, b0 + 1, b0 + 1, b0 + 2, b0 + 3);
+  let redTiles = 0, okTiles = 0;
+  const tri = (a, b, c) => {   // 保证法线朝上（+Y）
+    const ny = (pos[b * 3 + 2] - pos[a * 3 + 2]) * (pos[c * 3] - pos[a * 3]) - (pos[b * 3] - pos[a * 3]) * (pos[c * 3 + 2] - pos[a * 3 + 2]);
+    if (ny >= 0) idx.push(a, b, c); else idx.push(a, c, b);
+  };
+  const emitPoly = (pts, X0, Z0, tone) => {   // pts 为地形格归一化坐标 [u,v]
+    const b0 = pos.length / 3;
+    for (const [u, v] of pts) {
+      const x = X0 + u * TERR.dx, z = Z0 + v * TERR.dz;
+      pos.push(x, terrSample(x, z) + PAVE_Y, z);
+      col.push(tone, tone * 0.985, tone * 0.955);
+      uv.push(x / 30, z / 30);
+    }
+    for (let q = 1; q + 1 < pts.length; q++) tri(b0, b0 + q, b0 + q + 1);
+  };
+  // Sutherland–Hodgman：保留 sign*(u+v-1) <= 0 的一侧（sign=-1 → 对角线左下；+1 → 右上）
+  const clipHalf = (poly, sign) => {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const A = poly[i], B = poly[(i + 1) % poly.length];
+      const fa = (A[0] + A[1] - 1) * sign, fb = (B[0] + B[1] - 1) * sign;
+      if (fa <= 0) out.push(A);
+      if ((fa < 0 && fb > 0) || (fa > 0 && fb < 0)) { const t = fa / (fa - fb); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); }
+    }
+    return out;
+  };
+  const subArea = (TERR.dx / SUB) * (TERR.dz / SUB);
+  for (let cj = 0; cj < TERR.nz - 1; cj++) {
+    for (let ci = 0; ci < TERR.nx - 1; ci++) {
+      const X0 = TERR.x0 + ci * TERR.dx, Z0 = TERR.z0 + cj * TERR.dz;
+      for (let sv = 0; sv < SUB; sv++) for (let su = 0; su < SUB; su++) {
+        const u0 = su / SUB, u1 = (su + 1) / SUB, v0 = sv / SUB, v1 = (sv + 1) / SUB;
+        const cx = X0 + (u0 + u1) / 2 * TERR.dx, cz = Z0 + (v0 + v1) / 2 * TERR.dz;
+        const ti = Math.floor(cx / CS), tj = Math.floor(cz / CS), key = ti * 100003 + tj;
+        const kind = cells.get(key);
+        if (!kind) continue;
+        if (insideAny(DATA.water || [], cx, cz) || insideAny(DATA.parks, cx, cz)) continue;
+        if (cx >= RZ.minX && cx <= RZ.maxX && cz >= RZ.minZ && cz <= RZ.maxZ) redTiles++;
+        okTiles++;
+        const n = hash01(ti * CS * 0.031 + tj * CS * 0.017);
+        // kind 1 沥青（暗冷灰）/ 2 混凝土院坝（浅暖灰）——整体压暗，避免过曝发白
+        const tone = (kind === 2 ? 0.60 : 0.46) * (0.86 + n * 0.24);
+        const rect = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+        const dmin = u0 + v0, dmax = u1 + v1;   // 与对角线 u+v=1 的关系
+        if (dmax <= 1 + 1e-9) emitPoly(rect, X0, Z0, tone);
+        else if (dmin >= 1 - 1e-9) emitPoly(rect, X0, Z0, tone);
+        else { emitPoly(clipHalf(rect, -1), X0, Z0, tone); emitPoly(clipHalf(rect, 1), X0, Z0, tone); }
+      }
+    }
   }
   if (!pos.length) return;
   const geo = new THREE.BufferGeometry();
@@ -3625,9 +3904,10 @@ function buildUrbanGround() {
   const mesh = layerize(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: makeUrbanTexture(), vertexColors: true })), LAYER.pave);
   mesh.frustumCulled = false; mesh.receiveShadow = true;
   scene.add(mesh);
-  const okTiles = pos.length / 12;
-  window.__zgUrban = { tiles: okTiles, km2: +(okTiles * CS * CS / 1e6).toFixed(2), cs: CS, redZoneTiles: redTiles, redZoneKm2: +(redTiles * CS * CS / 1e6).toFixed(2), redZoneAreaKm2: +rzAreaKm2.toFixed(2), zoneShare: +(redTiles * CS * CS / 1e6 / rzAreaKm2 * 100).toFixed(1) };
-}function buildRoads() {
+  window.__zgUrban = { tiles: okTiles, km2: +(okTiles * subArea / 1e6).toFixed(2), cs: +(TERR.dx / SUB).toFixed(2), sub: SUB, conformal: true, redZoneTiles: redTiles, redZoneKm2: +(redTiles * subArea / 1e6).toFixed(2), redZoneAreaKm2: +rzAreaKm2.toFixed(2), zoneShare: +(redTiles * subArea / 1e6 / rzAreaKm2 * 100).toFixed(1) };
+}
+
+function buildRoads() {
   const ROAD_COL = [
     [64, 70, 78],   // major
     [70, 76, 84],   // secondary
@@ -3961,18 +4241,22 @@ function makeWaterMaterial() {
 function buildNature() {
   waterMat = makeWaterMaterial();
   if (DATA.water.length) {
-    const water = layerize(buildPolygons(DATA.water, 0.14, () => [46, 122, 164], 0.93, waterMat), LAYER.water);
+    const water = layerize(buildPolygons(DATA.water, waterYFor, () => [46, 122, 164], 0.93, waterMat), LAYER.water);
+    water.userData.zgWater = 'poly';   // V3.8.2 S2：水域多边形（湖/塘），供 check-ground 区分统计
     scene.add(water);
   }
   if (DATA.waters.length) {
     const rivers = DATA.waters.map((w) => ({ p: w.p, w: w.w, col: [46, 122, 164], y: 0.15 }));
     const g = buildRibbonGeometry(rivers, 0.15, false);
     const m = layerize(new THREE.Mesh(g, waterMat), LAYER.water);
+    m.userData.zgWater = 'river';   // V3.8.2 S2：河道 ribbon（固定水位，非贴地要素）
     m.frustumCulled = false; scene.add(m);
   }
-  if (DATA.parks.length) scene.add(layerize(buildPolygons(DATA.parks, 0.06, () => [100, 180, 108], undefined, undefined, true), LAYER.green));
-  if (DATA.greens.length) scene.add(layerize(buildPolygons(DATA.greens, 0.05, (p) => (p.n ? [114, 180, 102] : [106, 176, 106]), undefined, undefined, true), LAYER.green));
-  if (DATA.forests.length) scene.add(layerize(buildPolygons(DATA.forests, 0.055, () => [84, 152, 96], undefined, undefined, true), LAYER.green));
+  // V3.8.2 S2：绿地/林地/公园改为「按地形格裁剪的严格共形贴地」（原递归细分实测穿插面积 56%~59%）
+  const addGreen = (list, y, colorFn) => { const m = buildConformalPolygons(list, y, colorFn); if (m) { m.receiveShadow = true; scene.add(layerize(m, LAYER.green)); } };
+  if (DATA.parks.length) addGreen(DATA.parks, 0.06, () => [100, 180, 108]);
+  if (DATA.greens.length) addGreen(DATA.greens, 0.05, (p) => (p.n ? [114, 180, 102] : [106, 176, 106]));
+  if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [84, 152, 96]);
 }
 
 // =====================================================================
@@ -4040,6 +4324,7 @@ function buildScenery() {
       const cp = crownPal[Math.floor(t.hue * 131) % crownPal.length]; col.setRGB(cp[0] / 255, cp[1] / 255, cp[2] / 255); crownMesh.setColorAt(i, col);
     }
     trunkMesh.castShadow = false; crownMesh.castShadow = true;
+    trunkMesh.userData.zgGround = 'tree';   // V3.8.2 S2：供 check-ground 复算落地高差（树干底面即实例原点）
     trunkMesh.frustumCulled = false; crownMesh.frustumCulled = false;
     trunkMesh.instanceMatrix.needsUpdate = true; crownMesh.instanceMatrix.needsUpdate = true;
     if (trunkMesh.instanceColor) trunkMesh.instanceColor.needsUpdate = true;
@@ -4080,14 +4365,17 @@ function buildScenery() {
     const headGeo = new THREE.BoxGeometry(0.64, 0.16, 0.3); headGeo.translate(1.72, 7.26, 0);
     const poleMat = new THREE.MeshLambertMaterial({ color: 0x2c3136 });
     const poleMesh = new THREE.InstancedMesh(poleGeo, poleMat, NL);
+    poleMesh.userData.zgGround = 'lamp';   // V3.8.2 S2：供 check-ground 复算落地高差（灯杆底面即实例原点）
     const armMesh = new THREE.InstancedMesh(armGeo, poleMat, NL);
     const headMesh = new THREE.InstancedMesh(headGeo, new THREE.MeshBasicMaterial({ color: 0xffe2a8 }), NL);
     const haloPos = new Float32Array(NL * 3);
     for (let i = 0; i < NL; i++) {
       const L = lamps[i];
-      dummy.position.set(L.x, 0, L.z); dummy.rotation.set(0, L.a, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+      const ly = groundH(L.x, L.z);   // V3.8.2 S2：灯杆落地（此前写死 y=0，与地形高差最大 39 m，灯杆被埋/悬空）
+      dummy.position.set(L.x, ly, L.z); dummy.rotation.set(0, L.a, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+      L.y = ly;
       poleMesh.setMatrixAt(i, dummy.matrix); armMesh.setMatrixAt(i, dummy.matrix); headMesh.setMatrixAt(i, dummy.matrix);
-      haloPos[i * 3] = L.hx; haloPos[i * 3 + 1] = 7.2; haloPos[i * 3 + 2] = L.hz;
+      haloPos[i * 3] = L.hx; haloPos[i * 3 + 1] = ly + 7.2; haloPos[i * 3 + 2] = L.hz;
     }
     poleMesh.frustumCulled = false; armMesh.frustumCulled = false; headMesh.frustumCulled = false;
     poleMesh.instanceMatrix.needsUpdate = true; armMesh.instanceMatrix.needsUpdate = true; headMesh.instanceMatrix.needsUpdate = true;
@@ -4546,11 +4834,12 @@ function mergeStaticGroup(root) {
 function addLandmarkBase(lm, group) {
   const ms = mergeStaticGroup(group);
   if (ms.removed) window.__zgMergeStat = (window.__zgMergeStat || 0) + ms.removed;
-  group.position.set(lm.x, terrSample(lm.x, lm.z), lm.z);
+  group.position.set(lm.x, PAD_BASE[lm.id] ?? terrSample(lm.x, lm.z), lm.z);   // V3.8.2 S2：优先取台地高程
   group.traverse((o) => {
     if (o.isMesh && !o.userData.merged) { o.castShadow = false; o.receiveShadow = true; }
   });
   scene.add(group);
+  group.userData.zgLandmark = { id: lm.id, name: lm.name, x: lm.x, z: lm.z, r: LM_R[lm.id] || 60 };   // V3.8.2 S2：供 check-ground 复算地标落地高差
   landmarkGroups.push({ lm, group });
 }
 
@@ -9292,6 +9581,7 @@ async function boot() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.info.autoReset = false;   // 累计整帧（含后处理 pass）draw calls，perf() 读取前每帧 reset
   scene = new THREE.Scene();
+  window.__zgSceneRef = scene;   // V3.8.2 S2：供 tools/check-ground.mjs 遍历场景
   scene.fog = new THREE.Fog(0xd08a6c, 240, 2500);
   camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 1.0, 12000);   // V3.8.2 S1：near 0.25→1.0 / far 26000→12000，深度精度提升约 8 倍（雾远 ≤3600 m，不影响可见范围）
   camera.position.set(0, 30, 60);
@@ -9323,6 +9613,9 @@ async function boot() {
   roofMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   setLoad(10, '正在组装天空与地面');
   await tick();
+  window.__zgPads = applyLandmarkPads();
+  window.__zgPadClusters = PAD_CLUSTERS.map((c) => ({ x: c.x, z: c.z, r: c.r, base: c.base, ids: c.members.map((m) => m.id) }));
+  window.__zgPadClusters = PAD_CLUSTERS.map((c) => ({ x: c.x, z: c.z, r: c.r, base: c.base, ids: c.members.map((m) => m.id) }));   // V3.8.2 S2：地标局部台地（须在 buildGround 之前）
   buildSky();
   buildGround();
   buildUrbanGround(); // V3.7 建成区地表铺装罩面（建筑 / 道路覆盖格）
@@ -9428,6 +9721,8 @@ async function boot() {
     get yaw() { return camYaw; }, get pitch() { return camPitch; }, get dist() { return camDist; },
     get t() { return clock.elapsed; },
     gh: (x, z) => groundH(x, z),
+    terr: (x, z) => terrSample(x, z),
+    drape: (x, z, b) => drapeCut(x, z, b || 0),   // V3.8.2 S2：纯地形采样（不含桥面等），供 check-ground 复算高程一致性
     mapView, clickablePOIs, zoomMapAt, resetMapView,
   };
   window.__zgBooted = true;

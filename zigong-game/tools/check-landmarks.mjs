@@ -44,6 +44,24 @@ else {
   if (n === LANDMARKS.length) ok(`src/game.js LM：${n} 处地标 id / 名称 / 坐标一致`);
 }
 
+// ①-b game.js LM_R 半径表（V3.8.2 S2 地标局部台地用）必须与 landmarks.mjs 的 r 一致
+{
+  const mr = gameSrc.match(/const LM_R = \{([\s\S]*?)\};/);
+  if (!mr) err('src/game.js 未找到 LM_R 半径表（V3.8.2 S2 地标台地需要）');
+  else {
+    const R = {};
+    for (const p of mr[1].split(',')) { const t = p.match(/(\w+)\s*:\s*([\d.]+)/); if (t) R[t[1]] = +t[2]; }
+    let n = 0;
+    for (const l of LANDMARKS) {
+      if (!(l.id in R)) { err(`game.js LM_R 缺 ${l.id}`); continue; }
+      if (R[l.id] !== l.r) err(`game.js LM_R.${l.id}=${R[l.id]} ≠ landmarks.mjs r=${l.r}`);
+      n++;
+    }
+    for (const id of Object.keys(R)) if (!LANDMARKS.some((l) => l.id === id)) err(`game.js LM_R 多出未登记地标 ${id}`);
+    if (n === LANDMARKS.length) ok(`src/game.js LM_R：${n} 处地标半径与 landmarks.mjs 一致`);
+  }
+}
+
 // ② 各工具脚本必须 import landmarks.mjs（单一数据源），不得硬编码地标坐标数组
 const scripts = ['tools/build-data.mjs', 'tools/infill-ziliujing.mjs', 'tools/infill-blocks.mjs', 'tools/process-terrain.mjs'];
 for (const f of scripts) {
