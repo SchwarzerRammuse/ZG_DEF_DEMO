@@ -1,0 +1,698 @@
+// V4.0 A1 模块拆分 · world/terrain-build：地形/建成区铺装/道路/桥梁/隧道/水面/绿地生成
+// 原 game.js 的 LAYER / LAYERED / TN_SEGS / CONFORM_ON / layerize / buildGround / buildUrbanGround / buildRoads /
+// buildBridges / inTunnel / buildTunnels / buildWaterRibbon / buildNature 逐字迁出；scene / QUALITY 以 getter 注入。
+export function createTerrainBuild({ THREE, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeGroundTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
+  let waterMat = null;
+  // V3.8.2 S1：地表分层深度策略（polygonOffset + renderOrder），消除多层贴地贴图的 z-fighting。
+  // 层级自下而上：地形 0 < 建成区铺装 1 < 绿地/林地/公园 2 < 人行道 3 < 道路 4 < 铁轨 5 < 水域 6
+  const LAYER = { pave: 1, green: 2, walk: 3, road: 4, rail: 5, water: 6 };
+  const LAYERED = [];   // V3.8.2 S1：已分层的地表网格登记表（供 __zgCtl.layers 运行时开关做 A/B 探针）
+  // V3.8.2 S1 修订：factor 收敛到 0.6~1.4（v2 探针实测：factor 1.6~4.6 在近景掠射角下偏移量被放大，
+  // 老街/王爷庙近景闪烁反而上升；远景收益主要来自 near/far 精度与 units，故取小 factor + 递增 units）
+  function layerOffset(level) { return { factor: -(0.5 + level * 0.15), units: -(1 + level * 2) }; }
+  function layerize(mesh, level) {
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const off = layerOffset(level);
+    for (const m of mats) {
+      if (!m) continue;
+      m.polygonOffset = true;
+      m.polygonOffsetFactor = off.factor;
+      m.polygonOffsetUnits = off.units;
+      m.needsUpdate = true;
+    }
+    mesh.renderOrder = level;
+    mesh.userData.zgLayer = level;   // V3.8.2 S2：供 tools/check-ground.mjs 识别地表层
+    LAYERED.push({ mesh, level });
+    return mesh;
+  }
+
+  // 贴地 ribbon 共形开关：默认开；?conform=0 关闭（调试 / 三角面归因用）
+  const CONFORM_ON = new URLSearchParams(location.search).get('conform') !== '0';
+
+  function buildRibbonGeometry(items, yBase, useUv, drape) {
+    return _buildRibbonGeometry(items, yBase, useUv, drape, { THREE, TERR, CONFORM_ON, terrSample });
+  }
+
+  // （polygonGeometry 已废弃删除：无调用点；平面多边形水面由 buildPolygons 生成）
+
+  // V3.8.2 S2：多边形按地形格裁剪 → 与地形三角网严格共形贴地（绿地/林地/公园）。
+  // 原实现是「递归细分 + 顶点采样」，三角形仍会横跨地形格与格内对角线 → 坡地互相吞没（实测穿插面积 56%~59%）。
+  // 新实现：先把多边形三角化，再把每个三角形按地形格矩形裁剪、再按格内对角线（b–c）裁成两块，
+  // 每块都落在单个地形三角形内，顶点取该三角面上的精确高程 → 与地形严格平行，且三角面数反而更少。
+  function buildConformalPolygons(list, y, colorFn, material) {
+    return _buildConformalPolygons(list, y, colorFn, material, { THREE, TERR, drapeCut });
+  }
+
+  function buildPolygons(list, y, colorFn, opacity, material, drape) {
+    return _buildPolygons(list, y, colorFn, opacity, material, drape, { THREE, QUALITY: getQuality(), drapeCut });
+  }
+
+  // 道路贴图：x 沿路长（8 米一循环），y 横跨路面（0..1）
+  // =====================================================================
+  //  WORLD BUILD
+  // =====================================================================
+  function buildGround() {
+    const tex = makeGroundTexture();
+    if (!TERR) {
+      const geo = new THREE.PlaneGeometry(40000, 40000);
+      geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshLambertMaterial({ map: tex });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.y = 0;
+      mesh.frustumCulled = false;
+      mesh.receiveShadow = true;
+      getScene().add(mesh);
+      return;
+    }
+    // 非均匀网格：数据网格外再各加两圈延伸顶点（高度按边缘钳制），避免地图边缘露出空洞
+    const xs = [TERR.x0 - 14000, TERR.x0 - 4200], zs = [TERR.z0 - 14000, TERR.z0 - 4200];
+    for (let i = 0; i < TERR.nx; i++) xs.push(TERR.x0 + i * TERR.dx);
+    for (let j = 0; j < TERR.nz; j++) zs.push(TERR.z0 + j * TERR.dz);
+    xs.push(TERR.x0 + (TERR.nx - 1) * TERR.dx + 4200, TERR.x0 + (TERR.nx - 1) * TERR.dx + 14000);
+    zs.push(TERR.z0 + (TERR.nz - 1) * TERR.dz + 4200, TERR.z0 + (TERR.nz - 1) * TERR.dz + 14000);
+    const W = xs.length, H = zs.length;
+    const pos = new Float32Array(W * H * 3), col = new Float32Array(W * H * 3), uv = new Float32Array(W * H * 2);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const x = xs[i], z = zs[j], y = terrSample(x, z), k = j * W + i;
+      pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
+      // 山坡提亮偏黄绿（城市台地保持原色），叠加低频斑驳
+      const hN = clamp(y / 75, 0, 1);
+      const n = hash01(x * 0.013 + z * 0.037) * 0.1 + 0.95;
+      const a = (1.0 + hN * 0.42) * n;
+      col[k * 3] = a * (0.94 + hN * 0.04); col[k * 3 + 1] = a * 1.02; col[k * 3 + 2] = a * 0.86;
+      uv[k * 2] = x / 76.9; uv[k * 2 + 1] = z / 76.9;
+    }
+    const idx = [];
+    for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
+      const a = j * W + i, b = (j + 1) * W + i, c = a + 1, d = b + 1;
+      idx.push(a, b, c, b, d, c);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
+    getScene().add(mesh);
+  }
+
+  function buildUrbanGround() {
+    if (!TERR || !TERR.h || !DATA.buildings) return;
+    const CS = 18; // 铺装单元边长（米）
+    const cells = new Map(); // key(i,j) -> 1 道路沥青 / 2 建筑混凝土
+    const put = (cx, cz, kind) => {
+      const i = Math.floor(cx / CS), j = Math.floor(cz / CS), k = i * 100003 + j;
+      const old = cells.get(k);
+      if (!old || kind > old) cells.set(k, kind);
+    };
+    const stamp = (x, z, r, kind) => {
+      if (r < CS * 0.5) r = CS * 0.5;
+      const i0 = Math.floor((x - r) / CS), i1 = Math.floor((x + r) / CS), j0 = Math.floor((z - r) / CS), j1 = Math.floor((z + r) / CS);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const cx = (i + 0.5) * CS, cz = (j + 0.5) * CS;
+        if (Math.hypot(cx - x, cz - z) <= r + CS * 0.35) put(cx, cz, kind);
+      }
+    };
+    // 1) 道路：沿折线每 6 m 落圆，半径 = 半幅 + 3.5 m（宽路再加 2 m）
+    for (const r of DATA.roads) {
+      if (r.w < 4) continue;
+      if (r.tn) continue;                       // 隧道段不铺地面
+      const p = r.p, rad = r.w / 2 + 3.5 + (r.c <= 1 ? 2 : 0);
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const x1 = p[i], z1 = p[i + 1], x2 = p[i + 2], z2 = p[i + 3];
+        const L = Math.hypot(x2 - x1, z2 - z1), n = Math.max(1, Math.ceil(L / 6));
+        for (let k = 0; k <= n; k++) stamp(x1 + ((x2 - x1) * k) / n, z1 + ((z2 - z1) * k) / n, rad, 1);
+      }
+    }
+    // 2) 建筑：轮廓包围盒外扩 5 m 的单元铺混凝土
+    for (const b of DATA.buildings) {
+      const p = b.p; let a = 1e9, bb = -1e9, c = 1e9, d = -1e9;
+      for (let i = 0; i < p.length; i += 2) { a = Math.min(a, p[i]); bb = Math.max(bb, p[i]); c = Math.min(c, p[i + 1]); d = Math.max(d, p[i + 1]); }
+      if (bb - a > 180 || d - c > 180) continue;
+      const i0 = Math.floor((a - 5) / CS), i1 = Math.floor((bb + 5) / CS), j0 = Math.floor((c - 5) / CS), j1 = Math.floor((d + 5) / CS);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) put((i + 0.5) * CS, (j + 0.5) * CS, 2);
+    }
+    // 公园 / 水域：命中的单元不铺
+    const prep = (polys) => {
+      for (const w of polys || []) {
+        const p = w.p; let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
+        for (let i = 0; i < p.length; i += 2) { a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 1]); d = Math.max(d, p[i + 1]); }
+        w._a = a; w._b = b; w._c = c; w._d = d;
+      }
+    };
+    prep(DATA.parks); prep(DATA.water || []); // V3.8: 水域多边形是 DATA.water（DATA.waters 是河道中线）
+    const insideAny = (polys, x, z) => {
+      for (const w of polys || []) {
+        if (x < w._a || x > w._b || z < w._c || z > w._d) continue;
+        const p = w.p; let ins = false;
+        for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+          const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1];
+          if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) ins = !ins;
+        }
+        if (ins) return true;
+      }
+      return false;
+    };
+    // ---- V3.8.2 S2：贴地铺装改为与地形三角网严格共形 ----
+    // 原实现：18 m 栅格四角各自采样地形并沿栅格对角线切分，但栅格与 55 m 地形格不对齐，
+    //         栅格边会横跨地形格 → 铺装与地形互相穿插（用户反馈问题 2「贴图和建模不在一个高度」）。
+    // 新实现：把每个地形格 3×3 细分成子格（≈18.4 m），子格顶点取地形三角面上的精确高程；
+    //         跨地形格对角线（b–c）的子格再沿该对角线裁成两块，各自落在单个地形三角形内 → 与地形严格平行。
+    const SUB = 3, PAVE_Y = 0.04;
+    const pos = [], col = [], uv = [], idx = [];
+    const RZ = { minX: -4750, maxX: -2700, minZ: 100, maxZ: 4700 }; // 红圈片区（与 tools/landmarks.mjs ZILIUJING_ZONE 一致）
+    const rzAreaKm2 = (RZ.maxX - RZ.minX) * (RZ.maxZ - RZ.minZ) / 1e6;
+    let redTiles = 0, okTiles = 0;
+    const tri = (a, b, c) => {   // 保证法线朝上（+Y）
+      const ny = (pos[b * 3 + 2] - pos[a * 3 + 2]) * (pos[c * 3] - pos[a * 3]) - (pos[b * 3] - pos[a * 3]) * (pos[c * 3 + 2] - pos[a * 3 + 2]);
+      if (ny >= 0) idx.push(a, b, c); else idx.push(a, c, b);
+    };
+    const emitPoly = (pts, X0, Z0, tone) => {   // pts 为地形格归一化坐标 [u,v]
+      const b0 = pos.length / 3;
+      for (const [u, v] of pts) {
+        const x = X0 + u * TERR.dx, z = Z0 + v * TERR.dz;
+        pos.push(x, terrSample(x, z) + PAVE_Y, z);
+        col.push(tone, tone * 0.985, tone * 0.955);
+        uv.push(x / 30, z / 30);
+      }
+      for (let q = 1; q + 1 < pts.length; q++) tri(b0, b0 + q, b0 + q + 1);
+    };
+    // Sutherland–Hodgman：保留 sign*(u+v-1) <= 0 的一侧（sign=-1 → 对角线左下；+1 → 右上）
+    const clipHalf = (poly, sign) => {
+      const out = [];
+      for (let i = 0; i < poly.length; i++) {
+        const A = poly[i], B = poly[(i + 1) % poly.length];
+        const fa = (A[0] + A[1] - 1) * sign, fb = (B[0] + B[1] - 1) * sign;
+        if (fa <= 0) out.push(A);
+        if ((fa < 0 && fb > 0) || (fa > 0 && fb < 0)) { const t = fa / (fa - fb); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); }
+      }
+      return out;
+    };
+    const subArea = (TERR.dx / SUB) * (TERR.dz / SUB);
+    for (let cj = 0; cj < TERR.nz - 1; cj++) {
+      for (let ci = 0; ci < TERR.nx - 1; ci++) {
+        const X0 = TERR.x0 + ci * TERR.dx, Z0 = TERR.z0 + cj * TERR.dz;
+        for (let sv = 0; sv < SUB; sv++) for (let su = 0; su < SUB; su++) {
+          const u0 = su / SUB, u1 = (su + 1) / SUB, v0 = sv / SUB, v1 = (sv + 1) / SUB;
+          const cx = X0 + (u0 + u1) / 2 * TERR.dx, cz = Z0 + (v0 + v1) / 2 * TERR.dz;
+          const ti = Math.floor(cx / CS), tj = Math.floor(cz / CS), key = ti * 100003 + tj;
+          const kind = cells.get(key);
+          if (!kind) continue;
+          if (insideAny(DATA.water || [], cx, cz) || insideAny(DATA.parks, cx, cz)) continue;
+          if (cx >= RZ.minX && cx <= RZ.maxX && cz >= RZ.minZ && cz <= RZ.maxZ) redTiles++;
+          okTiles++;
+          const n = hash01(ti * CS * 0.031 + tj * CS * 0.017);
+          // kind 1 沥青（暗冷灰）/ 2 混凝土院坝（浅暖灰）——整体压暗，避免过曝发白
+          const tone = (kind === 2 ? 0.60 : 0.46) * (0.86 + n * 0.24);
+          const rect = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+          const dmin = u0 + v0, dmax = u1 + v1;   // 与对角线 u+v=1 的关系
+          if (dmax <= 1 + 1e-9) emitPoly(rect, X0, Z0, tone);
+          else if (dmin >= 1 - 1e-9) emitPoly(rect, X0, Z0, tone);
+          else { emitPoly(clipHalf(rect, -1), X0, Z0, tone); emitPoly(clipHalf(rect, 1), X0, Z0, tone); }
+        }
+      }
+    }
+    if (!pos.length) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const mesh = layerize(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: makeUrbanTexture(), vertexColors: true })), LAYER.pave);
+    mesh.frustumCulled = false; mesh.receiveShadow = true;
+    getScene().add(mesh);
+    window.__zgUrban = { tiles: okTiles, km2: +(okTiles * subArea / 1e6).toFixed(2), cs: +(TERR.dx / SUB).toFixed(2), sub: SUB, conformal: true, redZoneTiles: redTiles, redZoneKm2: +(redTiles * subArea / 1e6).toFixed(2), redZoneAreaKm2: +rzAreaKm2.toFixed(2), zoneShare: +(redTiles * subArea / 1e6 / rzAreaKm2 * 100).toFixed(1) };
+  }
+
+  function buildRoads() {
+    const ROAD_COL = [
+      [64, 70, 78],   // major
+      [70, 76, 84],   // secondary
+      [78, 84, 92],   // local
+      [156, 162, 170], // path / pedestrian
+    ];
+    const groups = [[], [], [], []];
+    const walks = [];
+    for (const r of DATA.roads) {
+      // 可通行桥梁由 buildBridges 单独绘制（桥面、护墙、桥墩），这里跳过
+      if (r.b && r.c <= 2 && r.w >= 6) continue;
+      // 隧道段只保留路面（隧道罩自带宽高截面，不再另铺人行道）
+      const inTun = r.tn && r.c <= 2 && r.w >= 6;
+      groups[r.c].push({ p: r.p, w: r.w, col: ROAD_COL[r.c], y: 0.09 - r.c * 0.006 });
+      if (inTun) continue;
+      if (r.c <= 1 && r.w >= 6) walks.push({ p: r.p, w: r.w + (r.c === 0 ? 3.4 : 2.6), col: [70, 70, 67], y: 0.052 });
+      else if (r.c === 2 && r.w >= 4.5) walks.push({ p: r.p, w: r.w + 1.8, col: [64, 64, 61], y: 0.052 });
+    }
+    for (let c = 0; c < 4; c++) {
+      if (!groups[c].length) continue;
+      const g = buildRibbonGeometry(groups[c], 0.09, true, true);
+      const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: makeRoadTexture(c) })), LAYER.road);
+      m.frustumCulled = false; m.receiveShadow = true; getScene().add(m);
+    }
+    if (walks.length) {
+      const g = buildRibbonGeometry(walks, 0.052, false, true);
+      const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })), LAYER.walk);
+      m.frustumCulled = false; m.receiveShadow = true; getScene().add(m);
+    }
+    // rails
+    if (DATA.rails.length) {
+      const rails = DATA.rails.map((r) => ({ p: r.p, w: 3.2, col: [46, 50, 56], y: 0.1 }));
+      const g = buildRibbonGeometry(rails, 0.1, false, true);
+      const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })), LAYER.rail); m.frustumCulled = false; getScene().add(m);
+    }
+  }
+
+  // =====================================================================
+  //  BRIDGES：把 OSM bridge=* 的车行道建成真正的桥
+  //  平面按 4 m 加密采样 → 桥面沿程做「缓坡引道 + 抬高主跨」纵断面、逐段贴图桥面、
+  //  两侧连续护墙（外/内/顶三面）、主跨下方薄壁桥墩；桥面登记进桥面索引（core/bridge.js）供角色贴地。
+  // =====================================================================
+  function buildBridges() {
+    BR.reset();
+    if (!DATA.roads) { window.__zgBridges = { ways: 0, segs: 0, stat: null }; return; }
+    const decks = { 0: null, 1: null, 2: null };
+    for (const c of [0, 1, 2]) decks[c] = { pos: [], nor: [], uv: [], idx: [], acc: 0 };
+    const con = { pos: [], nor: [], col: [], idx: [] };
+    // 定向盒（作用于 con，写顶点色法线）
+    const obox = (cx, cy, cz, ux, uz, hu, hy, hv, r, g, b) => {
+      const vx = -uz, vz = ux;
+      const P = (a, bb, c) => [cx + ux * a + vx * bb, cy + c, cz + uz * a + vz * bb];
+      const faces = [
+        { n: [ux, 0, uz], q: [P(hu, -hv, -hy), P(hu, hv, -hy), P(hu, hv, hy), P(hu, -hv, hy)] },
+        { n: [-ux, 0, -uz], q: [P(-hu, hv, -hy), P(-hu, -hv, -hy), P(-hu, -hv, hy), P(-hu, hv, hy)] },
+        { n: [vx, 0, vz], q: [P(-hu, hv, -hy), P(hu, hv, -hy), P(hu, hv, hy), P(-hu, hv, hy)] },
+        { n: [-vx, 0, -vz], q: [P(hu, -hv, -hy), P(-hu, -hv, -hy), P(-hu, -hv, hy), P(hu, -hv, hy)] },
+        { n: [0, 1, 0], q: [P(-hu, -hv, hy), P(hu, -hv, hy), P(hu, hv, hy), P(-hu, hv, hy)] },
+        { n: [0, -1, 0], q: [P(-hu, hv, -hy), P(hu, hv, -hy), P(hu, -hv, -hy), P(-hu, -hv, -hy)] },
+      ];
+      for (const f of faces) {
+        const b0 = con.pos.length / 3;
+        for (const w of f.q) { con.pos.push(w[0], w[1], w[2]); con.nor.push(f.n[0], f.n[1], f.n[2]); con.col.push(r / 255, g / 255, b / 255); }
+        con.idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+      }
+    };
+    // 单面（法线显式给出；材质双面渲染兜底）
+    const cquad = (w0, w1, w2, w3, nx, ny, nz, r, g, b) => {
+      const b0 = con.pos.length / 3;
+      for (const w of [w0, w1, w2, w3]) { con.pos.push(w[0], w[1], w[2]); con.nor.push(nx, ny, nz); con.col.push(r / 255, g / 255, b / 255); }
+      con.idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+    };
+    let nBridge = 0;
+    // V4.0 P0-1 指标（只量化；P0-1② 起桥面相对地形）：记录每条桥「桥面 − 地形」的净空（负 = 地形高于桥面 = 被埋），
+    // 供 check-ground 打印 / WARN，P0-1③ 起供其做硬门禁（非 hump 桥主跨被埋 = FAIL）。
+    const brStat = { ways: 0, samples: 0, skippedShort: 0, midBuried: 0, midLow: 0, spanBuried: 0, spanLow: 0, buriedWays: 0, zeroWays: 0,
+      liftedWays: 0, maxLiftM: 0, humpSuspect: 0, humpSuspects: [],
+      spanBuriedNonHump: 0, spanLowNonHump: 0, spanBuriedList: [], spanLowList: [],
+      spanMinClearNonHumpM: 1e9, spanMinClearNonHumpName: '',
+      spanMinClearM: 1e9, spanMinClearName: '', spanMaxBuryM: 0, spanMaxBuryName: '',
+      minClearM: 1e9, minClearName: '', maxBuryM: 0, maxBuryName: '', midBuriedList: [], mode: 'relative',
+      gradeOver30: 0, gradeOver30NonHump: 0, gradeList: [], gradeWarnList: [], maxGradeNonHumpPct: 0, maxGradeNonHumpName: '' };
+    for (const r of DATA.roads) {
+      if (!r.b || r.c > 2 || r.w < 6 || r.tn) continue;
+      const p = r.p, n = p.length >> 1;
+      if (n < 2) { brStat.skippedShort++; continue; }
+      // 原始折线累计弧长
+      const cum = new Float32Array(n);
+      for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
+      const L = cum[n - 1];
+      if (L < 14) { brStat.skippedShort++; continue; }
+      // 按 ≤4 m 加密采样，得到 (x, z, s) 序列
+      const q = [];
+      for (let i = 0; i < n - 1; i++) {
+        const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
+        const segL = cum[i + 1] - cum[i], k = Math.max(1, Math.ceil(segL / 4));
+        for (let m = 0; m < k; m++) q.push([x1 + ((x2 - x1) * m) / k, z1 + ((z2 - z1) * m) / k, cum[i] + (segL * m) / k]);
+      }
+      q.push([p[(n - 1) * 2], p[(n - 1) * 2 + 1], L]);
+      const H = r.c === 0 ? (r.w >= 14 ? 3.0 : 2.4) : r.c === 1 ? 2.0 : 1.4;
+      const ramp = Math.min(22, L * 0.5);   // R6 P0-1：短桥坡道由 0.3L 放宽到 0.5L（L=21 时 3 m/6.3 m=47.6% → 3 m/10.5 m=28.6%）
+      // V4.0 P0-1②：桥面改相对地形——基线 = 两端地形线性插值（桥头各按自身地面落位，沿用 +0.12 铺装），
+      //   纵断面沿用 0.12 + H·prof(s)；按全线采样点求「桥面低于地形」的最大欠量 needLift：
+      //   needLift ≤ 5 m → 非跨山脊桥：桥面 = max(端点插值基线 + 纵断面, 地形 + 0.05)，地形局部凸起处桥面跟随抬升（引道端点仍贴地，不悬空）；
+      //   needLift > 5 m → 跨山脊疑似误标（humpSuspect）：不抬升（否则会成 15–21 m 悬崖高架），保持基线纵断面、单独判定。
+      const HUMP_LIFT_MAX = 5.0;
+      const eA = terrSample(q[0][0], q[0][1]), eB = terrSample(q[q.length - 1][0], q[q.length - 1][1]);
+      const prof = (s) => Math.min(1, s / ramp, (L - s) / ramp);
+      const deckNom = (s) => eA + (eB - eA) * (s / L) + 0.12 + H * prof(s);
+      let needLift = 0;
+      for (let i = 0; i < q.length; i++) { const d = terrSample(q[i][0], q[i][1]) - deckNom(q[i][2]); if (d > needLift) needLift = d; }
+      const humpSuspect = needLift > HUMP_LIFT_MAX;
+      let lift = 0;   // 本桥最大抬升量（桥面超出基线纵断面的幅度，仅统计用）
+      let ys;
+      if (humpSuspect) ys = q.map(([x, z, s]) => deckNom(s));
+      else {
+        // R6 P0-1：局部纵坡上限——先取 lb=max(nom, 地形+0.05)，再做斜率 ≤30% 的最小上包络（McShane 双向传播），
+        //   替代原先逐点 max 造成的地形凸起处 64% 折线；仍保证全线桥面 ≥ 地形+0.05 且引道/主跨连续。
+        const G = 0.28, ds = (i) => Math.max(0.01, q[i][2] - q[i - 1][2]);
+        ys = q.map(([x, z, s]) => Math.max(deckNom(s), terrSample(x, z) + 0.05));
+        for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] - G * ds(i));
+        for (let i = ys.length - 2; i >= 0; i--) ys[i] = Math.max(ys[i], ys[i + 1] - G * ds(i + 1));
+        for (let i = 0; i < ys.length; i++) { const l = ys[i] - deckNom(q[i][2]); if (l > lift) lift = l; }
+      }
+      // 局部纵坡统计（P0-1 R6）：相邻加密点（≤4 m）高差 / 弧长
+      let maxGrade = 0, maxGradeAtS = 0;
+      for (let i = 1; i < ys.length; i++) { const g = Math.abs(ys[i] - ys[i - 1]) / Math.max(0.01, q[i][2] - q[i - 1][2]); if (g > maxGrade) { maxGrade = g; maxGradeAtS = q[i][2]; } }
+      const deckY = (s) => {   // 沿 q 对 ys 线性插值（桥墩等中间 s 取值用）
+        let j = 0; while (j < q.length - 2 && q[j + 1][2] < s) j++;
+        const segL = q[j + 1][2] - q[j][2] || 1, t = Math.max(0, Math.min(1, (s - q[j][2]) / segL));
+        return ys[j] + (ys[j + 1] - ys[j]) * t;
+      };
+      const hw = r.w / 2;
+      // --- V4.0 P0-1 指标：桥面净空 / 被埋（沿加密采样点，桥面中线；P0-1② 起桥面已相对地形，用于验证）---
+      {
+        const midS = L / 2;
+        // 「主跨段」= s ∈ [ramp, L-ramp]（桥面纵断面平台段；L ≤ 2·ramp 时整条都算）；引道两端贴地（deckY≈0.12）属设计，不计入净空口径
+        const s0 = L > 2 * ramp ? ramp : Math.max(0, L / 2 - 2), s1 = L > 2 * ramp ? L - ramp : Math.min(L, L / 2 + 2);   // 短桥 ramp=L/2：主跨取坡顶 ±2 m，避免端点 0.05 m 贴地计入主跨净空
+        let minCl = 1e9, maxBury = -1e9, zeroPts = 0, buriedPts = 0;
+        let spanMinCl = 1e9, spanMaxBury = -1e9, spanN = 0;
+        let midCl = 1e9, midTy = 0, midDy = 0, midD = 1e9;
+        for (let i = 0; i < q.length; i++) {
+          const x = q[i][0], z = q[i][1], s = q[i][2];
+          const dy = deckY(s), ty = terrSample(x, z), cl = dy - ty;
+          if (cl < minCl) minCl = cl;
+          if (-cl > maxBury) maxBury = -cl;
+          if (cl < 0.5) zeroPts++;
+          if (cl < 0) buriedPts++;
+          if (s >= s0 && s <= s1) { spanN++; if (cl < spanMinCl) spanMinCl = cl; if (-cl > spanMaxBury) spanMaxBury = -cl; }
+          const dmid = Math.abs(s - midS);
+          if (dmid < midD) { midD = dmid; midCl = cl; midTy = ty; midDy = dy; }
+        }
+        if (!spanN) { spanMinCl = minCl; spanMaxBury = maxBury; }
+        const nm = r.n || '(未命名)';
+        brStat.ways++; brStat.samples += q.length;
+        if (lift > 0.01) { brStat.liftedWays++; if (lift > brStat.maxLiftM) brStat.maxLiftM = lift; }
+        if (humpSuspect) {
+          brStat.humpSuspect++;
+          brStat.humpSuspects.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), eA: +eA.toFixed(2), eB: +eB.toFixed(2), needLift: +needLift.toFixed(2), spanMinCl: +spanMinCl.toFixed(2) });
+        }
+        if (maxGrade > 0.30) {
+          brStat.gradeOver30++;
+          const gRec = { n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), L: +L.toFixed(0), maxGradePct: +(maxGrade * 100).toFixed(1), atS: +maxGradeAtS.toFixed(0), hump: humpSuspect };
+          if (humpSuspect) brStat.gradeWarnList.push(gRec);
+          else { brStat.gradeOver30NonHump++; brStat.gradeList.push(gRec); }
+        }
+        if (!humpSuspect && maxGrade * 100 > brStat.maxGradeNonHumpPct) { brStat.maxGradeNonHumpPct = +(maxGrade * 100).toFixed(1); brStat.maxGradeNonHumpName = nm; }
+        if (midCl < 0) {
+          brStat.midBuried++;
+          brStat.midBuriedList.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), midCl: +midCl.toFixed(2), midTy: +midTy.toFixed(2), midDy: +midDy.toFixed(2), maxBury: +Math.max(0, maxBury).toFixed(2), spanMinCl: +spanMinCl.toFixed(2) });
+        }
+        if (midCl < 0.5) brStat.midLow++;
+        if (spanMinCl < 0) brStat.spanBuried++;
+        if (spanMinCl < 0.5) brStat.spanLow++;
+        // P0-1③ 硬门禁口径：非 hump 桥的主跨净空（hump 桥走白名单 WARN；<0 即被埋）
+        if (!humpSuspect && spanMinCl < 0) {
+          brStat.spanBuriedNonHump++;
+          brStat.spanBuriedList.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), spanMinCl: +spanMinCl.toFixed(2), needLift: +needLift.toFixed(2), lift: +lift.toFixed(2) });
+        }
+        if (!humpSuspect && spanMinCl < 0.5) {
+          brStat.spanLowNonHump++;
+          brStat.spanLowList.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), spanMinCl: +spanMinCl.toFixed(2) });
+        }
+        if (!humpSuspect && spanMinCl < brStat.spanMinClearNonHumpM) { brStat.spanMinClearNonHumpM = spanMinCl; brStat.spanMinClearNonHumpName = nm; }
+        if (buriedPts > 0) brStat.buriedWays++;
+        if (zeroPts > 0) brStat.zeroWays++;
+        if (spanMinCl < brStat.spanMinClearM) { brStat.spanMinClearM = spanMinCl; brStat.spanMinClearName = nm; }
+        if (spanMaxBury > brStat.spanMaxBuryM) { brStat.spanMaxBuryM = spanMaxBury; brStat.spanMaxBuryName = nm; }
+        if (minCl < brStat.minClearM) { brStat.minClearM = minCl; brStat.minClearName = nm; }
+        if (maxBury > brStat.maxBuryM) { brStat.maxBuryM = maxBury; brStat.maxBuryName = nm; }
+      }
+      const SW = 1.3;             // 两侧外挑人行道宽（双幅桥各挑 1.3 m，可合上 ≤2.6 m 的中央缝，如解放桥 0.7 m 缝）
+      const hwOut = hw + SW;
+      const rib = decks[r.c];
+      const th = 0.16;          // 护墙半厚
+      const wallT = 0.85;       // 护墙顶相对桥面的高度
+      for (let i = 0; i < q.length - 1; i++) {
+        const ax0 = q[i][0], az0 = q[i][1], bx0 = q[i + 1][0], bz0 = q[i + 1][1];
+        let dx = bx0 - ax0, dz = bz0 - az0;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.01) continue;
+        dx /= len; dz /= len;
+        const nx = -dz, nz = dx;
+        const y1 = deckY(q[i][2]), y2 = deckY(q[i + 1][2]);
+        // 桥面
+        const b0 = rib.pos.length / 3, u0 = rib.acc / 8, u1 = (rib.acc + len) / 8;
+        rib.pos.push(ax0 + nx * hw, y1, az0 + nz * hw, ax0 - nx * hw, y1, az0 - nz * hw, bx0 - nx * hw, y2, bz0 - nz * hw, bx0 + nx * hw, y2, bz0 + nz * hw);
+        rib.nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+        rib.uv.push(u0, 0, u0, 1, u1, 1, u1, 0);
+        rib.idx.push(b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2);
+        rib.acc += len;
+        const seg = { x1: ax0, z1: az0, y1: y1 - 0.1, x2: bx0, z2: bz0, y2: y2 - 0.1, hw: hwOut + 0.15 };
+        BR.add(seg);
+        // 两侧：外挑人行道（内路缘立面 / 顶面 / 外缘边梁立面）+ 护栏（外立面 / 内立面 / 压顶）
+        for (const s of [-1, 1]) {
+          const off = (px, pz, k, y) => [px + nx * k, y, pz + nz * k];
+          const o0 = s * hw, o1 = s * hwOut, oW = s * (hwOut - th);
+          // 人行道内路缘立面（高 0.14）
+          cquad(off(ax0, az0, o0, y1), off(ax0, az0, o0, y1 + 0.14), off(bx0, bz0, o0, y2 + 0.14), off(bx0, bz0, o0, y2), -nx * s, 0.2, -nz * s, 156, 154, 148);
+          // 人行道顶面（混凝土砖）
+          cquad(off(ax0, az0, o0, y1 + 0.14), off(ax0, az0, o1, y1 + 0.14), off(bx0, bz0, o1, y2 + 0.14), off(bx0, bz0, o0, y2 + 0.14), 0, 1, 0, 186, 184, 176);
+          // 外缘边梁立面（从人行道顶一直落到桥面以下 1.05 m，兼作箱梁侧板）
+          cquad(off(ax0, az0, o1, y1 - 1.05), off(bx0, bz0, o1, y2 - 1.05), off(bx0, bz0, o1, y2 + 0.14), off(ax0, az0, o1, y1 + 0.14), nx * s, 0, nz * s, 168, 166, 160);
+          // 边梁底面（防止仰视露空）
+          cquad(off(ax0, az0, o0, y1 - 1.05), off(ax0, az0, o1, y1 - 1.05), off(bx0, bz0, o1, y2 - 1.05), off(bx0, bz0, o0, y2 - 1.05), 0, -1, 0, 146, 146, 142);
+          // 护栏：外立面 / 内立面 / 压顶
+          const kOut = oW + s * th, kIn = oW - s * th;
+          const wallB = 0.0, wallTp = wallT;
+          cquad(off(ax0, az0, kOut, y1 + wallB), off(bx0, bz0, kOut, y2 + wallB), off(bx0, bz0, kOut, y2 + wallTp), off(ax0, az0, kOut, y1 + wallTp), nx * s, 0.15, nz * s, 196, 194, 186);
+          cquad(off(ax0, az0, kIn, y1 + wallB), off(ax0, az0, kIn, y1 + wallTp), off(bx0, bz0, kIn, y2 + wallTp), off(bx0, bz0, kIn, y2 + wallB), -nx * s, 0.15, -nz * s, 176, 174, 168);
+          cquad(off(ax0, az0, kIn, y1 + wallTp), off(bx0, bz0, kIn, y2 + wallTp), off(bx0, bz0, kOut, y2 + wallTp), off(ax0, az0, kOut, y1 + wallTp), 0, 1, 0, 214, 212, 204);
+        }
+      }
+      // 薄壁桥墩：沿加密采样点按 ~26 m 间隔布置（避开两端引道 9 m）
+      const inner = L - 18;
+      if (inner > 10) {
+        const cnt = Math.max(1, Math.round(inner / 26));
+        for (let k = 0; k <= cnt; k++) {
+          const s = 9 + (inner * k) / cnt;
+          let j = 0; while (j < q.length - 2 && q[j + 1][2] < s) j++;
+          const segL = q[j + 1][2] - q[j][2] || 1, tt = (s - q[j][2]) / segL;
+          let tx = q[j + 1][0] - q[j][0], tz = q[j + 1][1] - q[j][1];
+          const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+          const px = q[j][0] + (q[j + 1][0] - q[j][0]) * tt, pz = q[j][1] + (q[j + 1][1] - q[j][1]) * tt;
+          // 桥墩底：V4.0 P0-1② 改随桥位地形（原来固定 -2.4 绝对高程，桥面改相对地形后会把桥墩悬在半空）
+          const top = deckY(s) - 1.05, bot = Math.min(-2.4, terrSample(px, pz) - 1.5);
+          if (top - bot < 1.2) continue;
+          obox(px, (top + bot) / 2, pz, tx, tz, 0.75, (top - bot) / 2, hw * 0.62, 170, 166, 158);
+        }
+      }
+      nBridge++;
+    }
+    for (const c of [0, 1, 2]) {
+      const rib = decks[c];
+      if (!rib.pos.length) continue;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(rib.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(rib.nor, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(rib.uv, 2));
+      g.setIndex(rib.idx);
+      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: makeRoadTexture(c) }));
+      m.frustumCulled = false; m.receiveShadow = true; getScene().add(m);
+    }
+    if (con.pos.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(con.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(con.nor, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(con.col, 3));
+      g.setIndex(con.idx);
+      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      m.frustumCulled = false; m.receiveShadow = true; m.castShadow = true; getScene().add(m);
+    }
+    BR.setCount(nBridge);
+    brStat.minClearM = +brStat.minClearM.toFixed(2); brStat.maxBuryM = +brStat.maxBuryM.toFixed(2);
+    brStat.spanMinClearM = +brStat.spanMinClearM.toFixed(2); brStat.spanMaxBuryM = +brStat.spanMaxBuryM.toFixed(2);
+    brStat.maxLiftM = +brStat.maxLiftM.toFixed(2);
+    if (brStat.spanMinClearNonHumpM > 1e8) brStat.spanMinClearNonHumpM = null; else brStat.spanMinClearNonHumpM = +brStat.spanMinClearNonHumpM.toFixed(2);
+    brStat.humpSuspects.sort((a, b) => b.needLift - a.needLift);
+    brStat.midBuriedList.sort((a, b) => a.midCl - b.midCl);
+    window.__zgBridges = { ways: nBridge, segs: BR.segs.length, stat: brStat };
+  }
+
+  // =====================================================================
+  //  TUNNELS：把 OSM tunnel=* 的车行道建成真隧道
+  //  隧道罩 = 两侧内壁（暗） + 洞顶棚（暗） + 外壁/覆土顶板（浅混凝土/绿化）
+  //         + 两端 U 形洞门（门柱/门楣/翼墙/铭牌） + 洞顶自发光灯带 + 洞内路面压暗层
+  //  洞口两端地形沿路已压平为 0，路网原路面照常绘制（隧道只是给路加了个“罩子”）
+  // =====================================================================
+  const TN_SEGS = []; // { x1, z1, x2, z2, hw } 原始折线段（树木避让用）
+  function inTunnel(x, z) {
+    for (let i = 0; i < TN_SEGS.length; i++) {
+      const s = TN_SEGS[i], dx = s.x2 - s.x1, dz = s.z2 - s.z1, L2 = dx * dx + dz * dz;
+      let t = L2 > 0 ? ((x - s.x1) * dx + (z - s.z1) * dz) / L2 : 0;
+      if (t < 0 || t > 1) continue;
+      const px = s.x1 + dx * t, pz = s.z1 + dz * t;
+      if ((x - px) * (x - px) + (z - pz) * (z - pz) <= s.hw * s.hw) return true;
+    }
+    return false;
+  }
+  function buildTunnels() {
+    TN_SEGS.length = 0;
+    const pos = [], nor = [], col = [], idx = [];  // 隧道结构（Lambert + 顶点色）
+    const ovP = [], ovI = [];                      // 洞内路面压暗层（半透明黑）
+    const lp = [];                                 // 顶灯发光条（Basic 自发光）
+    const quad = (w0, w1, w2, w3, nx, ny, nz, r, g, b) => {
+      const b0 = pos.length / 3;
+      for (const w of [w0, w1, w2, w3]) { pos.push(w[0], w[1], w[2]); nor.push(nx, ny, nz); col.push(r / 255, g / 255, b / 255); }
+      idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+    };
+    let nTun = 0, totalLen = 0, lampN = 0;
+    for (const r of DATA.roads) {
+      if (!r.tn || r.b || r.c > 2 || r.w < 6) continue;
+      const p = r.p, n = p.length >> 1;
+      if (n < 2) continue;
+      const cum = new Float32Array(n);
+      for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
+      const L = cum[n - 1];
+      if (L < 16) continue;
+      // 加密 ≤6 m 采样
+      const q = [];
+      for (let i = 0; i < n - 1; i++) {
+        const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
+        const segL = cum[i + 1] - cum[i], k = Math.max(1, Math.ceil(segL / 6));
+        for (let m = 0; m < k; m++) q.push([x1 + ((x2 - x1) * m) / k, z1 + ((z2 - z1) * m) / k, cum[i] + (segL * m) / k]);
+      }
+      q.push([p[(n - 1) * 2], p[(n - 1) * 2 + 1], L]);
+      const hw = r.w / 2;
+      const hwIn = hw + 0.2, WT = 0.45, hwOut = hwIn + WT, hwR = hwOut + 0.3; // hwR：顶板出挑 0.3 m 盖住外壁顶边
+      const H = r.c === 0 ? 5.0 : r.c === 1 ? 4.6 : 4.2;   // 净高
+      const ROOF = H + 0.55;
+      const dy = (nTun % 2) * 0.07;                         // 双洞顶板错开 7 cm，避免共面闪烁
+      const eOff = (nTun % 2) * 0.09;                       // 双洞洞门错开 9 cm
+      for (let i = 0; i < n - 1; i++) TN_SEGS.push({ x1: p[i * 2], z1: p[i * 2 + 1], x2: p[i * 2 + 2], z2: p[i * 2 + 3], hw: hwOut + 0.6 });
+      for (let i = 0; i < q.length - 1; i++) {
+        const ax = q[i][0], az = q[i][1], bx = q[i + 1][0], bz = q[i + 1][1];
+        let tx = bx - ax, tz = bz - az; const len = Math.hypot(tx, tz); if (len < 0.01) continue;
+        tx /= len; tz /= len;
+        const nx = -tz, nz = tx;
+        const P = (px, pz, off, y) => [px + nx * off, y, pz + nz * off];
+        // 内壁左（法线朝洞内 +n）
+        quad(P(ax, az, -hwIn, 0), P(bx, bz, -hwIn, 0), P(bx, bz, -hwIn, H), P(ax, az, -hwIn, H), nx, 0, nz, 38, 40, 44);
+        // 内壁右（法线朝洞内 -n）
+        quad(P(ax, az, hwIn, 0), P(ax, az, hwIn, H), P(bx, bz, hwIn, H), P(bx, bz, hwIn, 0), -nx, 0, -nz, 38, 40, 44);
+        // 内顶棚（朝下）
+        quad(P(ax, az, -hwIn, H), P(ax, az, hwIn, H), P(bx, bz, hwIn, H), P(bx, bz, -hwIn, H), 0, -1, 0, 24, 26, 30);
+        // 外壁（浅混凝土）
+        quad(P(ax, az, -hwOut, 0), P(ax, az, -hwOut, ROOF + dy), P(bx, bz, -hwOut, ROOF + dy), P(bx, bz, -hwOut, 0), -nx, 0, -nz, 98, 96, 90);
+        quad(P(ax, az, hwOut, 0), P(bx, bz, hwOut, 0), P(bx, bz, hwOut, ROOF + dy), P(ax, az, hwOut, ROOF + dy), nx, 0, nz, 98, 96, 90);
+        // 顶板（覆土绿化）
+        quad(P(ax, az, -hwR, ROOF + dy), P(bx, bz, -hwR, ROOF + dy), P(bx, bz, hwR, ROOF + dy), P(ax, az, hwR, ROOF + dy), 0, 1, 0, 100, 116, 92);
+        // 洞内路面压暗层
+        const b0 = ovP.length / 3;
+        const o1 = P(ax, az, -hwIn, 0.115), o2 = P(ax, az, hwIn, 0.115), o3 = P(bx, bz, hwIn, 0.115), o4 = P(bx, bz, -hwIn, 0.115);
+        ovP.push(o1[0], o1[1], o1[2], o2[0], o2[1], o2[2], o3[0], o3[1], o3[2], o4[0], o4[1], o4[2]);
+        ovI.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+      }
+      // 两端 U 形洞门（门柱 + 上梁 + 翼墙 + 红褐铭牌）
+      const endList = [[q[0], q[1], 1], [q[q.length - 1], q[q.length - 2], -1]];
+      for (const [e, ein, sgn] of endList) {
+        let tx = (e[0] - ein[0]) * sgn, tz = (e[1] - ein[1]) * sgn; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+        const nx = -tz, nz = tx;
+        const ex = e[0] + tx * eOff, ez = e[1] + tz * eOff;
+        const WING = 2.6, TOPH = ROOF + 1.15;
+        const P2 = (off, y) => [ex + nx * off, y, ez + nz * off];
+        // 左门柱 + 左翼墙
+        quad(P2(-hwOut - WING, 0), P2(-hwOut - WING, TOPH), P2(-hwIn, TOPH), P2(-hwIn, 0), tx, 0, tz, 178, 176, 168);
+        // 右门柱 + 右翼墙
+        quad(P2(hwIn, 0), P2(hwIn, TOPH), P2(hwOut + WING, TOPH), P2(hwOut + WING, 0), tx, 0, tz, 178, 176, 168);
+        // 门楣
+        quad(P2(-hwOut - WING, H), P2(-hwOut - WING, TOPH), P2(hwOut + WING, TOPH), P2(hwOut + WING, H), tx, 0, tz, 178, 176, 168);
+        // 铭牌（红褐色横条）
+        quad(P2(-hw, H + 0.16), P2(-hw, H + 0.46), P2(hw, H + 0.46), P2(hw, H + 0.16), tx, 0, tz, 122, 52, 44);
+      }
+      // 洞顶灯带：约 22 m 一条，贴顶棚中线下方（自发光暖白）
+      const nl = Math.max(2, Math.round(L / 22));
+      for (let k = 0; k < nl; k++) {
+        const s = ((k + 0.5) / nl) * L;
+        let j = 0; while (j < q.length - 2 && q[j + 1][2] < s) j++;
+        const segL = q[j + 1][2] - q[j][2] || 1, tt = (s - q[j][2]) / segL;
+        const px = q[j][0] + (q[j + 1][0] - q[j][0]) * tt, pz = q[j][1] + (q[j + 1][1] - q[j][1]) * tt;
+        let ltx = q[j + 1][0] - q[j][0], ltz = q[j + 1][1] - q[j][1]; const ll = Math.hypot(ltx, ltz) || 1; ltx /= ll; ltz /= ll;
+        const lnx = -ltz, lnz = ltx, hl = 0.8, hwL = 0.17, ly = H - 0.08;
+        const b0 = lp.length / 3;
+        lp.push(px - ltx * hl - lnx * hwL, ly, pz - ltz * hl - lnz * hwL, px + ltx * hl - lnx * hwL, ly, pz + ltz * hl - lnz * hwL, px + ltx * hl + lnx * hwL, ly, pz + ltz * hl + lnz * hwL, px - ltx * hl + lnx * hwL, ly, pz - ltz * hl + lnz * hwL);
+        lampN++;
+      }
+      nTun++; totalLen += L;
+    }
+    if (pos.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      m.frustumCulled = false; m.receiveShadow = true; m.castShadow = true; getScene().add(m);
+    }
+    if (ovP.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(ovP, 3));
+      g.setIndex(ovI);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x06080c, transparent: true, opacity: 0.46, depthWrite: false, side: THREE.DoubleSide }));
+      m.frustumCulled = false; m.renderOrder = 2; getScene().add(m);
+    }
+    if (lp.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
+      const li = [];
+      for (let i = 0; i < lp.length / 3; i += 4) li.push(i, i + 1, i + 2, i, i + 2, i + 3);
+      g.setIndex(li);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffe2a4, side: THREE.DoubleSide }));
+      m.frustumCulled = false; getScene().add(m);
+    }
+    window.__zgTunnels = { ways: nTun, len: Math.round(totalLen), lamps: lampN };
+  }
+
+  function buildWaterRibbon(waters, y, polys) {
+    return _buildWaterRibbon(waters, y, polys, { THREE });
+  }
+
+  function buildNature() {
+    waterMat = makeWaterMaterial();
+    if (DATA.water.length) {
+      // V4.0 A3 水面单层/贴地规则：小水面（<8 万 m²）若回落到河道水位且轮廓地形高差 >4 m（陡坡溪/塘），
+      // 平面水片无解（必然被埋或悬空）→ 改贴地水面（随本地地形 +0.06 m）；其余保持平面按 waterYFor 抬水。
+      const flatW = [], drapeW = [];
+      for (const w of DATA.water) {
+        const yy = waterYFor(w);
+        let steep = false;
+        if (Math.abs(yy - WATER_Y) < 0.01) {
+          const p = w.p; let area = 0, mn = 1e9, mx = -1e9;
+          for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) area += p[j] * p[i + 1] - p[i] * p[j + 1];
+          area = Math.abs(area) / 2;
+          if (area < 80000) {
+            for (let i = 0; i < p.length; i += 2) { const t = terrSample(p[i], p[i + 1]); if (t < mn) mn = t; if (t > mx) mx = t; }
+            // 进度 47：即使坡度不大，若回落河道水位时整片地形都远高于水面（mn > WATER_Y+1.5），平面水片会被 100% 被埋 → 改贴地
+            if (mx - mn > 4 || mn > WATER_Y + 1.5) steep = true;
+          }
+        }
+        (steep ? drapeW : flatW).push(w);
+      }
+      if (flatW.length) {
+        const water = layerize(buildPolygons(flatW, waterYFor, () => [46, 122, 164], 0.93, waterMat), LAYER.water);
+        water.userData.zgWater = 'poly';   // V3.8.2 S2：水域多边形（湖/塘），供 check-ground 区分统计
+        getScene().add(water);
+      }
+      if (drapeW.length) {
+        const dw = buildConformalPolygons(drapeW, 0.06, () => [46, 122, 164], waterMat);
+        if (dw) { const water = layerize(dw, LAYER.water); water.userData.zgWater = 'poly'; getScene().add(water); }
+      }
+    }
+    if (DATA.waters.length) {
+      const g = buildWaterRibbon(DATA.waters, 0.15, DATA.water);   // 水面单层：多边形范围内的河道 ribbon 不重复生成
+      const m = layerize(new THREE.Mesh(g, waterMat), LAYER.water);
+      m.userData.zgWater = 'river';   // V3.8.2 S2：河道 ribbon（固定水位，非贴地要素）
+      m.frustumCulled = false; getScene().add(m);
+    }
+    // V3.8.2 S2：绿地/林地/公园改为「按地形格裁剪的严格共形贴地」（原递归细分实测穿插面积 56%~59%）
+    const addGreen = (list, y, colorFn) => { const m = buildConformalPolygons(list, y, colorFn); if (m) { m.receiveShadow = true; getScene().add(layerize(m, LAYER.green)); } };
+    if (DATA.parks.length) addGreen(DATA.parks, 0.06, () => [100, 180, 108]);
+    if (DATA.greens.length) addGreen(DATA.greens, 0.05, (p) => (p.n ? [114, 180, 102] : [106, 176, 106]));
+    if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [84, 152, 96]);
+  }
+
+  return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, getWaterMat: () => waterMat };
+}

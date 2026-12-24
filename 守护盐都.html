@@ -6276,6 +6276,796 @@ vec3 winGlow = vec3(0.0);
     return { buildLandmarkCaideng, buildLandmarkSalt, buildLandmarkShenhai, buildLandmarkDinoMuseum, buildLandmarkFangte, buildLandmarkLanternWorld, buildLandmarkNanhu, buildLandmarkLaoyan, buildLandmarkGov, buildLandmarkWangyemiao, buildLandmarkCldMuseum, buildLandmarkZiliujingOldStreet, buildLandmarkGongjing, buildLandmarkZhangGarden, buildLandmarkAiye };
   }
 
+  // src/world/terrain-build.js
+  function createTerrainBuild({ THREE: THREE2, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeGroundTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
+    let waterMat = null;
+    const LAYER = { pave: 1, green: 2, walk: 3, road: 4, rail: 5, water: 6 };
+    const LAYERED = [];
+    function layerOffset2(level) {
+      return { factor: -(0.5 + level * 0.15), units: -(1 + level * 2) };
+    }
+    function layerize(mesh, level) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const off = layerOffset2(level);
+      for (const m of mats) {
+        if (!m) continue;
+        m.polygonOffset = true;
+        m.polygonOffsetFactor = off.factor;
+        m.polygonOffsetUnits = off.units;
+        m.needsUpdate = true;
+      }
+      mesh.renderOrder = level;
+      mesh.userData.zgLayer = level;
+      LAYERED.push({ mesh, level });
+      return mesh;
+    }
+    const CONFORM_ON = new URLSearchParams(location.search).get("conform") !== "0";
+    function buildRibbonGeometry2(items, yBase, useUv, drape) {
+      return _buildRibbonGeometry(items, yBase, useUv, drape, { THREE: THREE2, TERR, CONFORM_ON, terrSample });
+    }
+    function buildConformalPolygons2(list, y, colorFn, material) {
+      return _buildConformalPolygons(list, y, colorFn, material, { THREE: THREE2, TERR, drapeCut });
+    }
+    function buildPolygons2(list, y, colorFn, opacity, material, drape) {
+      return _buildPolygons(list, y, colorFn, opacity, material, drape, { THREE: THREE2, QUALITY: getQuality(), drapeCut });
+    }
+    function buildGround() {
+      const tex = makeGroundTexture();
+      if (!TERR) {
+        const geo2 = new THREE2.PlaneGeometry(4e4, 4e4);
+        geo2.rotateX(-Math.PI / 2);
+        const mat2 = new THREE2.MeshLambertMaterial({ map: tex });
+        const mesh2 = new THREE2.Mesh(geo2, mat2);
+        mesh2.position.y = 0;
+        mesh2.frustumCulled = false;
+        mesh2.receiveShadow = true;
+        getScene().add(mesh2);
+        return;
+      }
+      const xs = [TERR.x0 - 14e3, TERR.x0 - 4200], zs = [TERR.z0 - 14e3, TERR.z0 - 4200];
+      for (let i = 0; i < TERR.nx; i++) xs.push(TERR.x0 + i * TERR.dx);
+      for (let j = 0; j < TERR.nz; j++) zs.push(TERR.z0 + j * TERR.dz);
+      xs.push(TERR.x0 + (TERR.nx - 1) * TERR.dx + 4200, TERR.x0 + (TERR.nx - 1) * TERR.dx + 14e3);
+      zs.push(TERR.z0 + (TERR.nz - 1) * TERR.dz + 4200, TERR.z0 + (TERR.nz - 1) * TERR.dz + 14e3);
+      const W = xs.length, H = zs.length;
+      const pos = new Float32Array(W * H * 3), col = new Float32Array(W * H * 3), uv = new Float32Array(W * H * 2);
+      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+        const x = xs[i], z = zs[j], y = terrSample(x, z), k = j * W + i;
+        pos[k * 3] = x;
+        pos[k * 3 + 1] = y;
+        pos[k * 3 + 2] = z;
+        const hN = clamp(y / 75, 0, 1);
+        const n = hash01(x * 0.013 + z * 0.037) * 0.1 + 0.95;
+        const a = (1 + hN * 0.42) * n;
+        col[k * 3] = a * (0.94 + hN * 0.04);
+        col[k * 3 + 1] = a * 1.02;
+        col[k * 3 + 2] = a * 0.86;
+        uv[k * 2] = x / 76.9;
+        uv[k * 2 + 1] = z / 76.9;
+      }
+      const idx = [];
+      for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
+        const a = j * W + i, b = (j + 1) * W + i, c = a + 1, d = b + 1;
+        idx.push(a, b, c, b, d, c);
+      }
+      const geo = new THREE2.BufferGeometry();
+      geo.setAttribute("position", new THREE2.BufferAttribute(pos, 3));
+      geo.setAttribute("color", new THREE2.BufferAttribute(col, 3));
+      geo.setAttribute("uv", new THREE2.BufferAttribute(uv, 2));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      const mat = new THREE2.MeshLambertMaterial({ map: tex, vertexColors: true });
+      const mesh = new THREE2.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.receiveShadow = true;
+      getScene().add(mesh);
+    }
+    function buildUrbanGround() {
+      if (!TERR || !TERR.h || !DATA.buildings) return;
+      const CS = 18;
+      const cells = /* @__PURE__ */ new Map();
+      const put = (cx, cz, kind) => {
+        const i = Math.floor(cx / CS), j = Math.floor(cz / CS), k = i * 100003 + j;
+        const old = cells.get(k);
+        if (!old || kind > old) cells.set(k, kind);
+      };
+      const stamp = (x, z, r, kind) => {
+        if (r < CS * 0.5) r = CS * 0.5;
+        const i0 = Math.floor((x - r) / CS), i1 = Math.floor((x + r) / CS), j0 = Math.floor((z - r) / CS), j1 = Math.floor((z + r) / CS);
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const cx = (i + 0.5) * CS, cz = (j + 0.5) * CS;
+          if (Math.hypot(cx - x, cz - z) <= r + CS * 0.35) put(cx, cz, kind);
+        }
+      };
+      for (const r of DATA.roads) {
+        if (r.w < 4) continue;
+        if (r.tn) continue;
+        const p = r.p, rad = r.w / 2 + 3.5 + (r.c <= 1 ? 2 : 0);
+        for (let i = 0; i + 3 < p.length; i += 2) {
+          const x1 = p[i], z1 = p[i + 1], x2 = p[i + 2], z2 = p[i + 3];
+          const L = Math.hypot(x2 - x1, z2 - z1), n = Math.max(1, Math.ceil(L / 6));
+          for (let k = 0; k <= n; k++) stamp(x1 + (x2 - x1) * k / n, z1 + (z2 - z1) * k / n, rad, 1);
+        }
+      }
+      for (const b of DATA.buildings) {
+        const p = b.p;
+        let a = 1e9, bb = -1e9, c = 1e9, d = -1e9;
+        for (let i = 0; i < p.length; i += 2) {
+          a = Math.min(a, p[i]);
+          bb = Math.max(bb, p[i]);
+          c = Math.min(c, p[i + 1]);
+          d = Math.max(d, p[i + 1]);
+        }
+        if (bb - a > 180 || d - c > 180) continue;
+        const i0 = Math.floor((a - 5) / CS), i1 = Math.floor((bb + 5) / CS), j0 = Math.floor((c - 5) / CS), j1 = Math.floor((d + 5) / CS);
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) put((i + 0.5) * CS, (j + 0.5) * CS, 2);
+      }
+      const prep = (polys) => {
+        for (const w of polys || []) {
+          const p = w.p;
+          let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
+          for (let i = 0; i < p.length; i += 2) {
+            a = Math.min(a, p[i]);
+            b = Math.max(b, p[i]);
+            c = Math.min(c, p[i + 1]);
+            d = Math.max(d, p[i + 1]);
+          }
+          w._a = a;
+          w._b = b;
+          w._c = c;
+          w._d = d;
+        }
+      };
+      prep(DATA.parks);
+      prep(DATA.water || []);
+      const insideAny = (polys, x, z) => {
+        for (const w of polys || []) {
+          if (x < w._a || x > w._b || z < w._c || z > w._d) continue;
+          const p = w.p;
+          let ins = false;
+          for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+            const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1];
+            if (zi > z !== zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) ins = !ins;
+          }
+          if (ins) return true;
+        }
+        return false;
+      };
+      const SUB = 3, PAVE_Y = 0.04;
+      const pos = [], col = [], uv = [], idx = [];
+      const RZ = { minX: -4750, maxX: -2700, minZ: 100, maxZ: 4700 };
+      const rzAreaKm2 = (RZ.maxX - RZ.minX) * (RZ.maxZ - RZ.minZ) / 1e6;
+      let redTiles = 0, okTiles = 0;
+      const tri = (a, b, c) => {
+        const ny = (pos[b * 3 + 2] - pos[a * 3 + 2]) * (pos[c * 3] - pos[a * 3]) - (pos[b * 3] - pos[a * 3]) * (pos[c * 3 + 2] - pos[a * 3 + 2]);
+        if (ny >= 0) idx.push(a, b, c);
+        else idx.push(a, c, b);
+      };
+      const emitPoly = (pts, X0, Z0, tone) => {
+        const b0 = pos.length / 3;
+        for (const [u, v] of pts) {
+          const x = X0 + u * TERR.dx, z = Z0 + v * TERR.dz;
+          pos.push(x, terrSample(x, z) + PAVE_Y, z);
+          col.push(tone, tone * 0.985, tone * 0.955);
+          uv.push(x / 30, z / 30);
+        }
+        for (let q = 1; q + 1 < pts.length; q++) tri(b0, b0 + q, b0 + q + 1);
+      };
+      const clipHalf = (poly, sign) => {
+        const out = [];
+        for (let i = 0; i < poly.length; i++) {
+          const A = poly[i], B = poly[(i + 1) % poly.length];
+          const fa = (A[0] + A[1] - 1) * sign, fb = (B[0] + B[1] - 1) * sign;
+          if (fa <= 0) out.push(A);
+          if (fa < 0 && fb > 0 || fa > 0 && fb < 0) {
+            const t = fa / (fa - fb);
+            out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]);
+          }
+        }
+        return out;
+      };
+      const subArea = TERR.dx / SUB * (TERR.dz / SUB);
+      for (let cj = 0; cj < TERR.nz - 1; cj++) {
+        for (let ci = 0; ci < TERR.nx - 1; ci++) {
+          const X0 = TERR.x0 + ci * TERR.dx, Z0 = TERR.z0 + cj * TERR.dz;
+          for (let sv = 0; sv < SUB; sv++) for (let su = 0; su < SUB; su++) {
+            const u0 = su / SUB, u1 = (su + 1) / SUB, v0 = sv / SUB, v1 = (sv + 1) / SUB;
+            const cx = X0 + (u0 + u1) / 2 * TERR.dx, cz = Z0 + (v0 + v1) / 2 * TERR.dz;
+            const ti = Math.floor(cx / CS), tj = Math.floor(cz / CS), key = ti * 100003 + tj;
+            const kind = cells.get(key);
+            if (!kind) continue;
+            if (insideAny(DATA.water || [], cx, cz) || insideAny(DATA.parks, cx, cz)) continue;
+            if (cx >= RZ.minX && cx <= RZ.maxX && cz >= RZ.minZ && cz <= RZ.maxZ) redTiles++;
+            okTiles++;
+            const n = hash01(ti * CS * 0.031 + tj * CS * 0.017);
+            const tone = (kind === 2 ? 0.6 : 0.46) * (0.86 + n * 0.24);
+            const rect = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+            const dmin = u0 + v0, dmax = u1 + v1;
+            if (dmax <= 1 + 1e-9) emitPoly(rect, X0, Z0, tone);
+            else if (dmin >= 1 - 1e-9) emitPoly(rect, X0, Z0, tone);
+            else {
+              emitPoly(clipHalf(rect, -1), X0, Z0, tone);
+              emitPoly(clipHalf(rect, 1), X0, Z0, tone);
+            }
+          }
+        }
+      }
+      if (!pos.length) return;
+      const geo = new THREE2.BufferGeometry();
+      geo.setAttribute("position", new THREE2.Float32BufferAttribute(pos, 3));
+      geo.setAttribute("color", new THREE2.Float32BufferAttribute(col, 3));
+      geo.setAttribute("uv", new THREE2.Float32BufferAttribute(uv, 2));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      const mesh = layerize(new THREE2.Mesh(geo, new THREE2.MeshLambertMaterial({ map: makeUrbanTexture(), vertexColors: true })), LAYER.pave);
+      mesh.frustumCulled = false;
+      mesh.receiveShadow = true;
+      getScene().add(mesh);
+      window.__zgUrban = { tiles: okTiles, km2: +(okTiles * subArea / 1e6).toFixed(2), cs: +(TERR.dx / SUB).toFixed(2), sub: SUB, conformal: true, redZoneTiles: redTiles, redZoneKm2: +(redTiles * subArea / 1e6).toFixed(2), redZoneAreaKm2: +rzAreaKm2.toFixed(2), zoneShare: +(redTiles * subArea / 1e6 / rzAreaKm2 * 100).toFixed(1) };
+    }
+    function buildRoads() {
+      const ROAD_COL = [
+        [64, 70, 78],
+        // major
+        [70, 76, 84],
+        // secondary
+        [78, 84, 92],
+        // local
+        [156, 162, 170]
+        // path / pedestrian
+      ];
+      const groups = [[], [], [], []];
+      const walks = [];
+      for (const r of DATA.roads) {
+        if (r.b && r.c <= 2 && r.w >= 6) continue;
+        const inTun = r.tn && r.c <= 2 && r.w >= 6;
+        groups[r.c].push({ p: r.p, w: r.w, col: ROAD_COL[r.c], y: 0.09 - r.c * 6e-3 });
+        if (inTun) continue;
+        if (r.c <= 1 && r.w >= 6) walks.push({ p: r.p, w: r.w + (r.c === 0 ? 3.4 : 2.6), col: [70, 70, 67], y: 0.052 });
+        else if (r.c === 2 && r.w >= 4.5) walks.push({ p: r.p, w: r.w + 1.8, col: [64, 64, 61], y: 0.052 });
+      }
+      for (let c = 0; c < 4; c++) {
+        if (!groups[c].length) continue;
+        const g = buildRibbonGeometry2(groups[c], 0.09, true, true);
+        const m = layerize(new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ map: makeRoadTexture(c) })), LAYER.road);
+        m.frustumCulled = false;
+        m.receiveShadow = true;
+        getScene().add(m);
+      }
+      if (walks.length) {
+        const g = buildRibbonGeometry2(walks, 0.052, false, true);
+        const m = layerize(new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ vertexColors: true })), LAYER.walk);
+        m.frustumCulled = false;
+        m.receiveShadow = true;
+        getScene().add(m);
+      }
+      if (DATA.rails.length) {
+        const rails = DATA.rails.map((r) => ({ p: r.p, w: 3.2, col: [46, 50, 56], y: 0.1 }));
+        const g = buildRibbonGeometry2(rails, 0.1, false, true);
+        const m = layerize(new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ vertexColors: true })), LAYER.rail);
+        m.frustumCulled = false;
+        getScene().add(m);
+      }
+    }
+    function buildBridges() {
+      BR.reset();
+      if (!DATA.roads) {
+        window.__zgBridges = { ways: 0, segs: 0, stat: null };
+        return;
+      }
+      const decks = { 0: null, 1: null, 2: null };
+      for (const c of [0, 1, 2]) decks[c] = { pos: [], nor: [], uv: [], idx: [], acc: 0 };
+      const con = { pos: [], nor: [], col: [], idx: [] };
+      const obox = (cx, cy, cz, ux, uz, hu, hy, hv, r, g, b) => {
+        const vx = -uz, vz = ux;
+        const P = (a, bb, c) => [cx + ux * a + vx * bb, cy + c, cz + uz * a + vz * bb];
+        const faces = [
+          { n: [ux, 0, uz], q: [P(hu, -hv, -hy), P(hu, hv, -hy), P(hu, hv, hy), P(hu, -hv, hy)] },
+          { n: [-ux, 0, -uz], q: [P(-hu, hv, -hy), P(-hu, -hv, -hy), P(-hu, -hv, hy), P(-hu, hv, hy)] },
+          { n: [vx, 0, vz], q: [P(-hu, hv, -hy), P(hu, hv, -hy), P(hu, hv, hy), P(-hu, hv, hy)] },
+          { n: [-vx, 0, -vz], q: [P(hu, -hv, -hy), P(-hu, -hv, -hy), P(-hu, -hv, hy), P(hu, -hv, hy)] },
+          { n: [0, 1, 0], q: [P(-hu, -hv, hy), P(hu, -hv, hy), P(hu, hv, hy), P(-hu, hv, hy)] },
+          { n: [0, -1, 0], q: [P(-hu, hv, -hy), P(hu, hv, -hy), P(hu, -hv, -hy), P(-hu, -hv, -hy)] }
+        ];
+        for (const f of faces) {
+          const b0 = con.pos.length / 3;
+          for (const w of f.q) {
+            con.pos.push(w[0], w[1], w[2]);
+            con.nor.push(f.n[0], f.n[1], f.n[2]);
+            con.col.push(r / 255, g / 255, b / 255);
+          }
+          con.idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+        }
+      };
+      const cquad = (w0, w1, w2, w3, nx, ny, nz, r, g, b) => {
+        const b0 = con.pos.length / 3;
+        for (const w of [w0, w1, w2, w3]) {
+          con.pos.push(w[0], w[1], w[2]);
+          con.nor.push(nx, ny, nz);
+          con.col.push(r / 255, g / 255, b / 255);
+        }
+        con.idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+      };
+      let nBridge = 0;
+      const brStat = {
+        ways: 0,
+        samples: 0,
+        skippedShort: 0,
+        midBuried: 0,
+        midLow: 0,
+        spanBuried: 0,
+        spanLow: 0,
+        buriedWays: 0,
+        zeroWays: 0,
+        liftedWays: 0,
+        maxLiftM: 0,
+        humpSuspect: 0,
+        humpSuspects: [],
+        spanBuriedNonHump: 0,
+        spanLowNonHump: 0,
+        spanBuriedList: [],
+        spanLowList: [],
+        spanMinClearNonHumpM: 1e9,
+        spanMinClearNonHumpName: "",
+        spanMinClearM: 1e9,
+        spanMinClearName: "",
+        spanMaxBuryM: 0,
+        spanMaxBuryName: "",
+        minClearM: 1e9,
+        minClearName: "",
+        maxBuryM: 0,
+        maxBuryName: "",
+        midBuriedList: [],
+        mode: "relative",
+        gradeOver30: 0,
+        gradeOver30NonHump: 0,
+        gradeList: [],
+        gradeWarnList: [],
+        maxGradeNonHumpPct: 0,
+        maxGradeNonHumpName: ""
+      };
+      for (const r of DATA.roads) {
+        if (!r.b || r.c > 2 || r.w < 6 || r.tn) continue;
+        const p = r.p, n = p.length >> 1;
+        if (n < 2) {
+          brStat.skippedShort++;
+          continue;
+        }
+        const cum = new Float32Array(n);
+        for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
+        const L = cum[n - 1];
+        if (L < 14) {
+          brStat.skippedShort++;
+          continue;
+        }
+        const q = [];
+        for (let i = 0; i < n - 1; i++) {
+          const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
+          const segL = cum[i + 1] - cum[i], k = Math.max(1, Math.ceil(segL / 4));
+          for (let m = 0; m < k; m++) q.push([x1 + (x2 - x1) * m / k, z1 + (z2 - z1) * m / k, cum[i] + segL * m / k]);
+        }
+        q.push([p[(n - 1) * 2], p[(n - 1) * 2 + 1], L]);
+        const H = r.c === 0 ? r.w >= 14 ? 3 : 2.4 : r.c === 1 ? 2 : 1.4;
+        const ramp = Math.min(22, L * 0.5);
+        const HUMP_LIFT_MAX = 5;
+        const eA = terrSample(q[0][0], q[0][1]), eB = terrSample(q[q.length - 1][0], q[q.length - 1][1]);
+        const prof = (s) => Math.min(1, s / ramp, (L - s) / ramp);
+        const deckNom = (s) => eA + (eB - eA) * (s / L) + 0.12 + H * prof(s);
+        let needLift = 0;
+        for (let i = 0; i < q.length; i++) {
+          const d = terrSample(q[i][0], q[i][1]) - deckNom(q[i][2]);
+          if (d > needLift) needLift = d;
+        }
+        const humpSuspect = needLift > HUMP_LIFT_MAX;
+        let lift = 0;
+        let ys;
+        if (humpSuspect) ys = q.map(([x, z, s]) => deckNom(s));
+        else {
+          const G = 0.28, ds = (i) => Math.max(0.01, q[i][2] - q[i - 1][2]);
+          ys = q.map(([x, z, s]) => Math.max(deckNom(s), terrSample(x, z) + 0.05));
+          for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] - G * ds(i));
+          for (let i = ys.length - 2; i >= 0; i--) ys[i] = Math.max(ys[i], ys[i + 1] - G * ds(i + 1));
+          for (let i = 0; i < ys.length; i++) {
+            const l = ys[i] - deckNom(q[i][2]);
+            if (l > lift) lift = l;
+          }
+        }
+        let maxGrade = 0, maxGradeAtS = 0;
+        for (let i = 1; i < ys.length; i++) {
+          const g = Math.abs(ys[i] - ys[i - 1]) / Math.max(0.01, q[i][2] - q[i - 1][2]);
+          if (g > maxGrade) {
+            maxGrade = g;
+            maxGradeAtS = q[i][2];
+          }
+        }
+        const deckY = (s) => {
+          let j = 0;
+          while (j < q.length - 2 && q[j + 1][2] < s) j++;
+          const segL = q[j + 1][2] - q[j][2] || 1, t = Math.max(0, Math.min(1, (s - q[j][2]) / segL));
+          return ys[j] + (ys[j + 1] - ys[j]) * t;
+        };
+        const hw = r.w / 2;
+        {
+          const midS = L / 2;
+          const s0 = L > 2 * ramp ? ramp : Math.max(0, L / 2 - 2), s1 = L > 2 * ramp ? L - ramp : Math.min(L, L / 2 + 2);
+          let minCl = 1e9, maxBury = -1e9, zeroPts = 0, buriedPts = 0;
+          let spanMinCl = 1e9, spanMaxBury = -1e9, spanN = 0;
+          let midCl = 1e9, midTy = 0, midDy = 0, midD = 1e9;
+          for (let i = 0; i < q.length; i++) {
+            const x = q[i][0], z = q[i][1], s = q[i][2];
+            const dy = deckY(s), ty = terrSample(x, z), cl = dy - ty;
+            if (cl < minCl) minCl = cl;
+            if (-cl > maxBury) maxBury = -cl;
+            if (cl < 0.5) zeroPts++;
+            if (cl < 0) buriedPts++;
+            if (s >= s0 && s <= s1) {
+              spanN++;
+              if (cl < spanMinCl) spanMinCl = cl;
+              if (-cl > spanMaxBury) spanMaxBury = -cl;
+            }
+            const dmid = Math.abs(s - midS);
+            if (dmid < midD) {
+              midD = dmid;
+              midCl = cl;
+              midTy = ty;
+              midDy = dy;
+            }
+          }
+          if (!spanN) {
+            spanMinCl = minCl;
+            spanMaxBury = maxBury;
+          }
+          const nm = r.n || "(\u672A\u547D\u540D)";
+          brStat.ways++;
+          brStat.samples += q.length;
+          if (lift > 0.01) {
+            brStat.liftedWays++;
+            if (lift > brStat.maxLiftM) brStat.maxLiftM = lift;
+          }
+          if (humpSuspect) {
+            brStat.humpSuspect++;
+            brStat.humpSuspects.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), eA: +eA.toFixed(2), eB: +eB.toFixed(2), needLift: +needLift.toFixed(2), spanMinCl: +spanMinCl.toFixed(2) });
+          }
+          if (maxGrade > 0.3) {
+            brStat.gradeOver30++;
+            const gRec = { n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), L: +L.toFixed(0), maxGradePct: +(maxGrade * 100).toFixed(1), atS: +maxGradeAtS.toFixed(0), hump: humpSuspect };
+            if (humpSuspect) brStat.gradeWarnList.push(gRec);
+            else {
+              brStat.gradeOver30NonHump++;
+              brStat.gradeList.push(gRec);
+            }
+          }
+          if (!humpSuspect && maxGrade * 100 > brStat.maxGradeNonHumpPct) {
+            brStat.maxGradeNonHumpPct = +(maxGrade * 100).toFixed(1);
+            brStat.maxGradeNonHumpName = nm;
+          }
+          if (midCl < 0) {
+            brStat.midBuried++;
+            brStat.midBuriedList.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), midCl: +midCl.toFixed(2), midTy: +midTy.toFixed(2), midDy: +midDy.toFixed(2), maxBury: +Math.max(0, maxBury).toFixed(2), spanMinCl: +spanMinCl.toFixed(2) });
+          }
+          if (midCl < 0.5) brStat.midLow++;
+          if (spanMinCl < 0) brStat.spanBuried++;
+          if (spanMinCl < 0.5) brStat.spanLow++;
+          if (!humpSuspect && spanMinCl < 0) {
+            brStat.spanBuriedNonHump++;
+            brStat.spanBuriedList.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), spanMinCl: +spanMinCl.toFixed(2), needLift: +needLift.toFixed(2), lift: +lift.toFixed(2) });
+          }
+          if (!humpSuspect && spanMinCl < 0.5) {
+            brStat.spanLowNonHump++;
+            brStat.spanLowList.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), spanMinCl: +spanMinCl.toFixed(2) });
+          }
+          if (!humpSuspect && spanMinCl < brStat.spanMinClearNonHumpM) {
+            brStat.spanMinClearNonHumpM = spanMinCl;
+            brStat.spanMinClearNonHumpName = nm;
+          }
+          if (buriedPts > 0) brStat.buriedWays++;
+          if (zeroPts > 0) brStat.zeroWays++;
+          if (spanMinCl < brStat.spanMinClearM) {
+            brStat.spanMinClearM = spanMinCl;
+            brStat.spanMinClearName = nm;
+          }
+          if (spanMaxBury > brStat.spanMaxBuryM) {
+            brStat.spanMaxBuryM = spanMaxBury;
+            brStat.spanMaxBuryName = nm;
+          }
+          if (minCl < brStat.minClearM) {
+            brStat.minClearM = minCl;
+            brStat.minClearName = nm;
+          }
+          if (maxBury > brStat.maxBuryM) {
+            brStat.maxBuryM = maxBury;
+            brStat.maxBuryName = nm;
+          }
+        }
+        const SW = 1.3;
+        const hwOut = hw + SW;
+        const rib = decks[r.c];
+        const th = 0.16;
+        const wallT = 0.85;
+        for (let i = 0; i < q.length - 1; i++) {
+          const ax0 = q[i][0], az0 = q[i][1], bx0 = q[i + 1][0], bz0 = q[i + 1][1];
+          let dx = bx0 - ax0, dz = bz0 - az0;
+          const len = Math.hypot(dx, dz);
+          if (len < 0.01) continue;
+          dx /= len;
+          dz /= len;
+          const nx = -dz, nz = dx;
+          const y1 = deckY(q[i][2]), y2 = deckY(q[i + 1][2]);
+          const b0 = rib.pos.length / 3, u0 = rib.acc / 8, u1 = (rib.acc + len) / 8;
+          rib.pos.push(ax0 + nx * hw, y1, az0 + nz * hw, ax0 - nx * hw, y1, az0 - nz * hw, bx0 - nx * hw, y2, bz0 - nz * hw, bx0 + nx * hw, y2, bz0 + nz * hw);
+          rib.nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+          rib.uv.push(u0, 0, u0, 1, u1, 1, u1, 0);
+          rib.idx.push(b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2);
+          rib.acc += len;
+          const seg = { x1: ax0, z1: az0, y1: y1 - 0.1, x2: bx0, z2: bz0, y2: y2 - 0.1, hw: hwOut + 0.15 };
+          BR.add(seg);
+          for (const s of [-1, 1]) {
+            const off = (px, pz, k, y) => [px + nx * k, y, pz + nz * k];
+            const o0 = s * hw, o1 = s * hwOut, oW = s * (hwOut - th);
+            cquad(off(ax0, az0, o0, y1), off(ax0, az0, o0, y1 + 0.14), off(bx0, bz0, o0, y2 + 0.14), off(bx0, bz0, o0, y2), -nx * s, 0.2, -nz * s, 156, 154, 148);
+            cquad(off(ax0, az0, o0, y1 + 0.14), off(ax0, az0, o1, y1 + 0.14), off(bx0, bz0, o1, y2 + 0.14), off(bx0, bz0, o0, y2 + 0.14), 0, 1, 0, 186, 184, 176);
+            cquad(off(ax0, az0, o1, y1 - 1.05), off(bx0, bz0, o1, y2 - 1.05), off(bx0, bz0, o1, y2 + 0.14), off(ax0, az0, o1, y1 + 0.14), nx * s, 0, nz * s, 168, 166, 160);
+            cquad(off(ax0, az0, o0, y1 - 1.05), off(ax0, az0, o1, y1 - 1.05), off(bx0, bz0, o1, y2 - 1.05), off(bx0, bz0, o0, y2 - 1.05), 0, -1, 0, 146, 146, 142);
+            const kOut = oW + s * th, kIn = oW - s * th;
+            const wallB = 0, wallTp = wallT;
+            cquad(off(ax0, az0, kOut, y1 + wallB), off(bx0, bz0, kOut, y2 + wallB), off(bx0, bz0, kOut, y2 + wallTp), off(ax0, az0, kOut, y1 + wallTp), nx * s, 0.15, nz * s, 196, 194, 186);
+            cquad(off(ax0, az0, kIn, y1 + wallB), off(ax0, az0, kIn, y1 + wallTp), off(bx0, bz0, kIn, y2 + wallTp), off(bx0, bz0, kIn, y2 + wallB), -nx * s, 0.15, -nz * s, 176, 174, 168);
+            cquad(off(ax0, az0, kIn, y1 + wallTp), off(bx0, bz0, kIn, y2 + wallTp), off(bx0, bz0, kOut, y2 + wallTp), off(ax0, az0, kOut, y1 + wallTp), 0, 1, 0, 214, 212, 204);
+          }
+        }
+        const inner = L - 18;
+        if (inner > 10) {
+          const cnt = Math.max(1, Math.round(inner / 26));
+          for (let k = 0; k <= cnt; k++) {
+            const s = 9 + inner * k / cnt;
+            let j = 0;
+            while (j < q.length - 2 && q[j + 1][2] < s) j++;
+            const segL = q[j + 1][2] - q[j][2] || 1, tt = (s - q[j][2]) / segL;
+            let tx = q[j + 1][0] - q[j][0], tz = q[j + 1][1] - q[j][1];
+            const tl = Math.hypot(tx, tz) || 1;
+            tx /= tl;
+            tz /= tl;
+            const px = q[j][0] + (q[j + 1][0] - q[j][0]) * tt, pz = q[j][1] + (q[j + 1][1] - q[j][1]) * tt;
+            const top = deckY(s) - 1.05, bot = Math.min(-2.4, terrSample(px, pz) - 1.5);
+            if (top - bot < 1.2) continue;
+            obox(px, (top + bot) / 2, pz, tx, tz, 0.75, (top - bot) / 2, hw * 0.62, 170, 166, 158);
+          }
+        }
+        nBridge++;
+      }
+      for (const c of [0, 1, 2]) {
+        const rib = decks[c];
+        if (!rib.pos.length) continue;
+        const g = new THREE2.BufferGeometry();
+        g.setAttribute("position", new THREE2.Float32BufferAttribute(rib.pos, 3));
+        g.setAttribute("normal", new THREE2.Float32BufferAttribute(rib.nor, 3));
+        g.setAttribute("uv", new THREE2.Float32BufferAttribute(rib.uv, 2));
+        g.setIndex(rib.idx);
+        const m = new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ map: makeRoadTexture(c) }));
+        m.frustumCulled = false;
+        m.receiveShadow = true;
+        getScene().add(m);
+      }
+      if (con.pos.length) {
+        const g = new THREE2.BufferGeometry();
+        g.setAttribute("position", new THREE2.Float32BufferAttribute(con.pos, 3));
+        g.setAttribute("normal", new THREE2.Float32BufferAttribute(con.nor, 3));
+        g.setAttribute("color", new THREE2.Float32BufferAttribute(con.col, 3));
+        g.setIndex(con.idx);
+        const m = new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ vertexColors: true, side: THREE2.DoubleSide }));
+        m.frustumCulled = false;
+        m.receiveShadow = true;
+        m.castShadow = true;
+        getScene().add(m);
+      }
+      BR.setCount(nBridge);
+      brStat.minClearM = +brStat.minClearM.toFixed(2);
+      brStat.maxBuryM = +brStat.maxBuryM.toFixed(2);
+      brStat.spanMinClearM = +brStat.spanMinClearM.toFixed(2);
+      brStat.spanMaxBuryM = +brStat.spanMaxBuryM.toFixed(2);
+      brStat.maxLiftM = +brStat.maxLiftM.toFixed(2);
+      if (brStat.spanMinClearNonHumpM > 1e8) brStat.spanMinClearNonHumpM = null;
+      else brStat.spanMinClearNonHumpM = +brStat.spanMinClearNonHumpM.toFixed(2);
+      brStat.humpSuspects.sort((a, b) => b.needLift - a.needLift);
+      brStat.midBuriedList.sort((a, b) => a.midCl - b.midCl);
+      window.__zgBridges = { ways: nBridge, segs: BR.segs.length, stat: brStat };
+    }
+    const TN_SEGS = [];
+    function inTunnel(x, z) {
+      for (let i = 0; i < TN_SEGS.length; i++) {
+        const s = TN_SEGS[i], dx = s.x2 - s.x1, dz = s.z2 - s.z1, L2 = dx * dx + dz * dz;
+        let t = L2 > 0 ? ((x - s.x1) * dx + (z - s.z1) * dz) / L2 : 0;
+        if (t < 0 || t > 1) continue;
+        const px = s.x1 + dx * t, pz = s.z1 + dz * t;
+        if ((x - px) * (x - px) + (z - pz) * (z - pz) <= s.hw * s.hw) return true;
+      }
+      return false;
+    }
+    function buildTunnels() {
+      TN_SEGS.length = 0;
+      const pos = [], nor = [], col = [], idx = [];
+      const ovP = [], ovI = [];
+      const lp = [];
+      const quad = (w0, w1, w2, w3, nx, ny, nz, r, g, b) => {
+        const b0 = pos.length / 3;
+        for (const w of [w0, w1, w2, w3]) {
+          pos.push(w[0], w[1], w[2]);
+          nor.push(nx, ny, nz);
+          col.push(r / 255, g / 255, b / 255);
+        }
+        idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+      };
+      let nTun = 0, totalLen = 0, lampN = 0;
+      for (const r of DATA.roads) {
+        if (!r.tn || r.b || r.c > 2 || r.w < 6) continue;
+        const p = r.p, n = p.length >> 1;
+        if (n < 2) continue;
+        const cum = new Float32Array(n);
+        for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
+        const L = cum[n - 1];
+        if (L < 16) continue;
+        const q = [];
+        for (let i = 0; i < n - 1; i++) {
+          const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
+          const segL = cum[i + 1] - cum[i], k = Math.max(1, Math.ceil(segL / 6));
+          for (let m = 0; m < k; m++) q.push([x1 + (x2 - x1) * m / k, z1 + (z2 - z1) * m / k, cum[i] + segL * m / k]);
+        }
+        q.push([p[(n - 1) * 2], p[(n - 1) * 2 + 1], L]);
+        const hw = r.w / 2;
+        const hwIn = hw + 0.2, WT = 0.45, hwOut = hwIn + WT, hwR = hwOut + 0.3;
+        const H = r.c === 0 ? 5 : r.c === 1 ? 4.6 : 4.2;
+        const ROOF = H + 0.55;
+        const dy = nTun % 2 * 0.07;
+        const eOff = nTun % 2 * 0.09;
+        for (let i = 0; i < n - 1; i++) TN_SEGS.push({ x1: p[i * 2], z1: p[i * 2 + 1], x2: p[i * 2 + 2], z2: p[i * 2 + 3], hw: hwOut + 0.6 });
+        for (let i = 0; i < q.length - 1; i++) {
+          const ax = q[i][0], az = q[i][1], bx = q[i + 1][0], bz = q[i + 1][1];
+          let tx = bx - ax, tz = bz - az;
+          const len = Math.hypot(tx, tz);
+          if (len < 0.01) continue;
+          tx /= len;
+          tz /= len;
+          const nx = -tz, nz = tx;
+          const P = (px, pz, off, y) => [px + nx * off, y, pz + nz * off];
+          quad(P(ax, az, -hwIn, 0), P(bx, bz, -hwIn, 0), P(bx, bz, -hwIn, H), P(ax, az, -hwIn, H), nx, 0, nz, 38, 40, 44);
+          quad(P(ax, az, hwIn, 0), P(ax, az, hwIn, H), P(bx, bz, hwIn, H), P(bx, bz, hwIn, 0), -nx, 0, -nz, 38, 40, 44);
+          quad(P(ax, az, -hwIn, H), P(ax, az, hwIn, H), P(bx, bz, hwIn, H), P(bx, bz, -hwIn, H), 0, -1, 0, 24, 26, 30);
+          quad(P(ax, az, -hwOut, 0), P(ax, az, -hwOut, ROOF + dy), P(bx, bz, -hwOut, ROOF + dy), P(bx, bz, -hwOut, 0), -nx, 0, -nz, 98, 96, 90);
+          quad(P(ax, az, hwOut, 0), P(bx, bz, hwOut, 0), P(bx, bz, hwOut, ROOF + dy), P(ax, az, hwOut, ROOF + dy), nx, 0, nz, 98, 96, 90);
+          quad(P(ax, az, -hwR, ROOF + dy), P(bx, bz, -hwR, ROOF + dy), P(bx, bz, hwR, ROOF + dy), P(ax, az, hwR, ROOF + dy), 0, 1, 0, 100, 116, 92);
+          const b0 = ovP.length / 3;
+          const o1 = P(ax, az, -hwIn, 0.115), o2 = P(ax, az, hwIn, 0.115), o3 = P(bx, bz, hwIn, 0.115), o4 = P(bx, bz, -hwIn, 0.115);
+          ovP.push(o1[0], o1[1], o1[2], o2[0], o2[1], o2[2], o3[0], o3[1], o3[2], o4[0], o4[1], o4[2]);
+          ovI.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+        }
+        const endList = [[q[0], q[1], 1], [q[q.length - 1], q[q.length - 2], -1]];
+        for (const [e, ein, sgn] of endList) {
+          let tx = (e[0] - ein[0]) * sgn, tz = (e[1] - ein[1]) * sgn;
+          const tl = Math.hypot(tx, tz) || 1;
+          tx /= tl;
+          tz /= tl;
+          const nx = -tz, nz = tx;
+          const ex = e[0] + tx * eOff, ez = e[1] + tz * eOff;
+          const WING = 2.6, TOPH = ROOF + 1.15;
+          const P2 = (off, y) => [ex + nx * off, y, ez + nz * off];
+          quad(P2(-hwOut - WING, 0), P2(-hwOut - WING, TOPH), P2(-hwIn, TOPH), P2(-hwIn, 0), tx, 0, tz, 178, 176, 168);
+          quad(P2(hwIn, 0), P2(hwIn, TOPH), P2(hwOut + WING, TOPH), P2(hwOut + WING, 0), tx, 0, tz, 178, 176, 168);
+          quad(P2(-hwOut - WING, H), P2(-hwOut - WING, TOPH), P2(hwOut + WING, TOPH), P2(hwOut + WING, H), tx, 0, tz, 178, 176, 168);
+          quad(P2(-hw, H + 0.16), P2(-hw, H + 0.46), P2(hw, H + 0.46), P2(hw, H + 0.16), tx, 0, tz, 122, 52, 44);
+        }
+        const nl = Math.max(2, Math.round(L / 22));
+        for (let k = 0; k < nl; k++) {
+          const s = (k + 0.5) / nl * L;
+          let j = 0;
+          while (j < q.length - 2 && q[j + 1][2] < s) j++;
+          const segL = q[j + 1][2] - q[j][2] || 1, tt = (s - q[j][2]) / segL;
+          const px = q[j][0] + (q[j + 1][0] - q[j][0]) * tt, pz = q[j][1] + (q[j + 1][1] - q[j][1]) * tt;
+          let ltx = q[j + 1][0] - q[j][0], ltz = q[j + 1][1] - q[j][1];
+          const ll = Math.hypot(ltx, ltz) || 1;
+          ltx /= ll;
+          ltz /= ll;
+          const lnx = -ltz, lnz = ltx, hl = 0.8, hwL = 0.17, ly = H - 0.08;
+          const b0 = lp.length / 3;
+          lp.push(px - ltx * hl - lnx * hwL, ly, pz - ltz * hl - lnz * hwL, px + ltx * hl - lnx * hwL, ly, pz + ltz * hl - lnz * hwL, px + ltx * hl + lnx * hwL, ly, pz + ltz * hl + lnz * hwL, px - ltx * hl + lnx * hwL, ly, pz - ltz * hl + lnz * hwL);
+          lampN++;
+        }
+        nTun++;
+        totalLen += L;
+      }
+      if (pos.length) {
+        const g = new THREE2.BufferGeometry();
+        g.setAttribute("position", new THREE2.Float32BufferAttribute(pos, 3));
+        g.setAttribute("normal", new THREE2.Float32BufferAttribute(nor, 3));
+        g.setAttribute("color", new THREE2.Float32BufferAttribute(col, 3));
+        g.setIndex(idx);
+        const m = new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ vertexColors: true, side: THREE2.DoubleSide }));
+        m.frustumCulled = false;
+        m.receiveShadow = true;
+        m.castShadow = true;
+        getScene().add(m);
+      }
+      if (ovP.length) {
+        const g = new THREE2.BufferGeometry();
+        g.setAttribute("position", new THREE2.Float32BufferAttribute(ovP, 3));
+        g.setIndex(ovI);
+        const m = new THREE2.Mesh(g, new THREE2.MeshBasicMaterial({ color: 395276, transparent: true, opacity: 0.46, depthWrite: false, side: THREE2.DoubleSide }));
+        m.frustumCulled = false;
+        m.renderOrder = 2;
+        getScene().add(m);
+      }
+      if (lp.length) {
+        const g = new THREE2.BufferGeometry();
+        g.setAttribute("position", new THREE2.Float32BufferAttribute(lp, 3));
+        const li = [];
+        for (let i = 0; i < lp.length / 3; i += 4) li.push(i, i + 1, i + 2, i, i + 2, i + 3);
+        g.setIndex(li);
+        const m = new THREE2.Mesh(g, new THREE2.MeshBasicMaterial({ color: 16769700, side: THREE2.DoubleSide }));
+        m.frustumCulled = false;
+        getScene().add(m);
+      }
+      window.__zgTunnels = { ways: nTun, len: Math.round(totalLen), lamps: lampN };
+    }
+    function buildWaterRibbon2(waters, y, polys) {
+      return _buildWaterRibbon(waters, y, polys, { THREE: THREE2 });
+    }
+    function buildNature() {
+      waterMat = makeWaterMaterial();
+      if (DATA.water.length) {
+        const flatW = [], drapeW = [];
+        for (const w of DATA.water) {
+          const yy = waterYFor(w);
+          let steep = false;
+          if (Math.abs(yy - WATER_Y) < 0.01) {
+            const p = w.p;
+            let area = 0, mn = 1e9, mx = -1e9;
+            for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) area += p[j] * p[i + 1] - p[i] * p[j + 1];
+            area = Math.abs(area) / 2;
+            if (area < 8e4) {
+              for (let i = 0; i < p.length; i += 2) {
+                const t = terrSample(p[i], p[i + 1]);
+                if (t < mn) mn = t;
+                if (t > mx) mx = t;
+              }
+              if (mx - mn > 4 || mn > WATER_Y + 1.5) steep = true;
+            }
+          }
+          (steep ? drapeW : flatW).push(w);
+        }
+        if (flatW.length) {
+          const water = layerize(buildPolygons2(flatW, waterYFor, () => [46, 122, 164], 0.93, waterMat), LAYER.water);
+          water.userData.zgWater = "poly";
+          getScene().add(water);
+        }
+        if (drapeW.length) {
+          const dw = buildConformalPolygons2(drapeW, 0.06, () => [46, 122, 164], waterMat);
+          if (dw) {
+            const water = layerize(dw, LAYER.water);
+            water.userData.zgWater = "poly";
+            getScene().add(water);
+          }
+        }
+      }
+      if (DATA.waters.length) {
+        const g = buildWaterRibbon2(DATA.waters, 0.15, DATA.water);
+        const m = layerize(new THREE2.Mesh(g, waterMat), LAYER.water);
+        m.userData.zgWater = "river";
+        m.frustumCulled = false;
+        getScene().add(m);
+      }
+      const addGreen = (list, y, colorFn) => {
+        const m = buildConformalPolygons2(list, y, colorFn);
+        if (m) {
+          m.receiveShadow = true;
+          getScene().add(layerize(m, LAYER.green));
+        }
+      };
+      if (DATA.parks.length) addGreen(DATA.parks, 0.06, () => [100, 180, 108]);
+      if (DATA.greens.length) addGreen(DATA.greens, 0.05, (p) => p.n ? [114, 180, 102] : [106, 176, 106]);
+      if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [84, 152, 96]);
+    }
+    return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, getWaterMat: () => waterMat };
+  }
+
   // src/game.js
   (() => {
     "use strict";
@@ -6620,7 +7410,7 @@ vec3 winGlow = vec3(0.0);
     };
     let skyDome, skyMat, sunMesh, stars, hemi, sunLight, moonLight;
     let facadeMat, roofMat, glowMats = [];
-    let facadeNight = 0, lampGlowMat = null, waterMat = null;
+    let facadeNight = 0, lampGlowMat = null;
     const LAMPS = [];
     let lampMeshes = null;
     let lampPoolMat = null, lampPoolMesh = null;
@@ -6651,790 +7441,28 @@ vec3 winGlow = vec3(0.0);
       sp.scale.set(w, h, 1);
       return sp;
     }
-    const LAYER = { pave: 1, green: 2, walk: 3, road: 4, rail: 5, water: 6 };
-    const LAYERED = [];
-    function layerOffset(level) {
-      return { factor: -(0.5 + level * 0.15), units: -(1 + level * 2) };
-    }
-    function layerize(mesh, level) {
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      const off = layerOffset(level);
-      for (const m of mats) {
-        if (!m) continue;
-        m.polygonOffset = true;
-        m.polygonOffsetFactor = off.factor;
-        m.polygonOffsetUnits = off.units;
-        m.needsUpdate = true;
-      }
-      mesh.renderOrder = level;
-      mesh.userData.zgLayer = level;
-      LAYERED.push({ mesh, level });
-      return mesh;
-    }
-    const CONFORM_ON = new URLSearchParams(location.search).get("conform") !== "0";
-    function buildRibbonGeometry2(items, yBase, useUv, drape) {
-      return buildRibbonGeometry(items, yBase, useUv, drape, { THREE, TERR, CONFORM_ON, terrSample });
-    }
-    function buildConformalPolygons2(list, y, colorFn, material) {
-      return buildConformalPolygons(list, y, colorFn, material, { THREE, TERR, drapeCut });
-    }
-    function buildPolygons2(list, y, colorFn, opacity, material, drape) {
-      return buildPolygons(list, y, colorFn, opacity, material, drape, { THREE, QUALITY, drapeCut });
-    }
-    function buildGround() {
-      const tex = makeGroundTexture();
-      if (!TERR) {
-        const geo2 = new THREE.PlaneGeometry(4e4, 4e4);
-        geo2.rotateX(-Math.PI / 2);
-        const mat2 = new THREE.MeshLambertMaterial({ map: tex });
-        const mesh2 = new THREE.Mesh(geo2, mat2);
-        mesh2.position.y = 0;
-        mesh2.frustumCulled = false;
-        mesh2.receiveShadow = true;
-        scene.add(mesh2);
-        return;
-      }
-      const xs = [TERR.x0 - 14e3, TERR.x0 - 4200], zs = [TERR.z0 - 14e3, TERR.z0 - 4200];
-      for (let i = 0; i < TERR.nx; i++) xs.push(TERR.x0 + i * TERR.dx);
-      for (let j = 0; j < TERR.nz; j++) zs.push(TERR.z0 + j * TERR.dz);
-      xs.push(TERR.x0 + (TERR.nx - 1) * TERR.dx + 4200, TERR.x0 + (TERR.nx - 1) * TERR.dx + 14e3);
-      zs.push(TERR.z0 + (TERR.nz - 1) * TERR.dz + 4200, TERR.z0 + (TERR.nz - 1) * TERR.dz + 14e3);
-      const W = xs.length, H = zs.length;
-      const pos = new Float32Array(W * H * 3), col = new Float32Array(W * H * 3), uv = new Float32Array(W * H * 2);
-      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-        const x = xs[i], z = zs[j], y = terrSample(x, z), k = j * W + i;
-        pos[k * 3] = x;
-        pos[k * 3 + 1] = y;
-        pos[k * 3 + 2] = z;
-        const hN = clamp(y / 75, 0, 1);
-        const n = hash01(x * 0.013 + z * 0.037) * 0.1 + 0.95;
-        const a = (1 + hN * 0.42) * n;
-        col[k * 3] = a * (0.94 + hN * 0.04);
-        col[k * 3 + 1] = a * 1.02;
-        col[k * 3 + 2] = a * 0.86;
-        uv[k * 2] = x / 76.9;
-        uv[k * 2 + 1] = z / 76.9;
-      }
-      const idx = [];
-      for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
-        const a = j * W + i, b = (j + 1) * W + i, c = a + 1, d = b + 1;
-        idx.push(a, b, c, b, d, c);
-      }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-      geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
-      geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-      geo.setIndex(idx);
-      geo.computeVertexNormals();
-      const mat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.frustumCulled = false;
-      mesh.receiveShadow = true;
-      scene.add(mesh);
-    }
-    function buildUrbanGround() {
-      if (!TERR || !TERR.h || !DATA.buildings) return;
-      const CS = 18;
-      const cells = /* @__PURE__ */ new Map();
-      const put = (cx, cz, kind) => {
-        const i = Math.floor(cx / CS), j = Math.floor(cz / CS), k = i * 100003 + j;
-        const old = cells.get(k);
-        if (!old || kind > old) cells.set(k, kind);
-      };
-      const stamp = (x, z, r, kind) => {
-        if (r < CS * 0.5) r = CS * 0.5;
-        const i0 = Math.floor((x - r) / CS), i1 = Math.floor((x + r) / CS), j0 = Math.floor((z - r) / CS), j1 = Math.floor((z + r) / CS);
-        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-          const cx = (i + 0.5) * CS, cz = (j + 0.5) * CS;
-          if (Math.hypot(cx - x, cz - z) <= r + CS * 0.35) put(cx, cz, kind);
-        }
-      };
-      for (const r of DATA.roads) {
-        if (r.w < 4) continue;
-        if (r.tn) continue;
-        const p = r.p, rad = r.w / 2 + 3.5 + (r.c <= 1 ? 2 : 0);
-        for (let i = 0; i + 3 < p.length; i += 2) {
-          const x1 = p[i], z1 = p[i + 1], x2 = p[i + 2], z2 = p[i + 3];
-          const L = Math.hypot(x2 - x1, z2 - z1), n = Math.max(1, Math.ceil(L / 6));
-          for (let k = 0; k <= n; k++) stamp(x1 + (x2 - x1) * k / n, z1 + (z2 - z1) * k / n, rad, 1);
-        }
-      }
-      for (const b of DATA.buildings) {
-        const p = b.p;
-        let a = 1e9, bb = -1e9, c = 1e9, d = -1e9;
-        for (let i = 0; i < p.length; i += 2) {
-          a = Math.min(a, p[i]);
-          bb = Math.max(bb, p[i]);
-          c = Math.min(c, p[i + 1]);
-          d = Math.max(d, p[i + 1]);
-        }
-        if (bb - a > 180 || d - c > 180) continue;
-        const i0 = Math.floor((a - 5) / CS), i1 = Math.floor((bb + 5) / CS), j0 = Math.floor((c - 5) / CS), j1 = Math.floor((d + 5) / CS);
-        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) put((i + 0.5) * CS, (j + 0.5) * CS, 2);
-      }
-      const prep = (polys) => {
-        for (const w of polys || []) {
-          const p = w.p;
-          let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
-          for (let i = 0; i < p.length; i += 2) {
-            a = Math.min(a, p[i]);
-            b = Math.max(b, p[i]);
-            c = Math.min(c, p[i + 1]);
-            d = Math.max(d, p[i + 1]);
-          }
-          w._a = a;
-          w._b = b;
-          w._c = c;
-          w._d = d;
-        }
-      };
-      prep(DATA.parks);
-      prep(DATA.water || []);
-      const insideAny = (polys, x, z) => {
-        for (const w of polys || []) {
-          if (x < w._a || x > w._b || z < w._c || z > w._d) continue;
-          const p = w.p;
-          let ins = false;
-          for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
-            const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1];
-            if (zi > z !== zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) ins = !ins;
-          }
-          if (ins) return true;
-        }
-        return false;
-      };
-      const SUB = 3, PAVE_Y = 0.04;
-      const pos = [], col = [], uv = [], idx = [];
-      const RZ = { minX: -4750, maxX: -2700, minZ: 100, maxZ: 4700 };
-      const rzAreaKm2 = (RZ.maxX - RZ.minX) * (RZ.maxZ - RZ.minZ) / 1e6;
-      let redTiles = 0, okTiles = 0;
-      const tri = (a, b, c) => {
-        const ny = (pos[b * 3 + 2] - pos[a * 3 + 2]) * (pos[c * 3] - pos[a * 3]) - (pos[b * 3] - pos[a * 3]) * (pos[c * 3 + 2] - pos[a * 3 + 2]);
-        if (ny >= 0) idx.push(a, b, c);
-        else idx.push(a, c, b);
-      };
-      const emitPoly = (pts, X0, Z0, tone2) => {
-        const b0 = pos.length / 3;
-        for (const [u, v] of pts) {
-          const x = X0 + u * TERR.dx, z = Z0 + v * TERR.dz;
-          pos.push(x, terrSample(x, z) + PAVE_Y, z);
-          col.push(tone2, tone2 * 0.985, tone2 * 0.955);
-          uv.push(x / 30, z / 30);
-        }
-        for (let q = 1; q + 1 < pts.length; q++) tri(b0, b0 + q, b0 + q + 1);
-      };
-      const clipHalf = (poly, sign) => {
-        const out = [];
-        for (let i = 0; i < poly.length; i++) {
-          const A = poly[i], B = poly[(i + 1) % poly.length];
-          const fa = (A[0] + A[1] - 1) * sign, fb = (B[0] + B[1] - 1) * sign;
-          if (fa <= 0) out.push(A);
-          if (fa < 0 && fb > 0 || fa > 0 && fb < 0) {
-            const t = fa / (fa - fb);
-            out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]);
-          }
-        }
-        return out;
-      };
-      const subArea = TERR.dx / SUB * (TERR.dz / SUB);
-      for (let cj = 0; cj < TERR.nz - 1; cj++) {
-        for (let ci = 0; ci < TERR.nx - 1; ci++) {
-          const X0 = TERR.x0 + ci * TERR.dx, Z0 = TERR.z0 + cj * TERR.dz;
-          for (let sv = 0; sv < SUB; sv++) for (let su = 0; su < SUB; su++) {
-            const u0 = su / SUB, u1 = (su + 1) / SUB, v0 = sv / SUB, v1 = (sv + 1) / SUB;
-            const cx = X0 + (u0 + u1) / 2 * TERR.dx, cz = Z0 + (v0 + v1) / 2 * TERR.dz;
-            const ti = Math.floor(cx / CS), tj = Math.floor(cz / CS), key = ti * 100003 + tj;
-            const kind = cells.get(key);
-            if (!kind) continue;
-            if (insideAny(DATA.water || [], cx, cz) || insideAny(DATA.parks, cx, cz)) continue;
-            if (cx >= RZ.minX && cx <= RZ.maxX && cz >= RZ.minZ && cz <= RZ.maxZ) redTiles++;
-            okTiles++;
-            const n = hash01(ti * CS * 0.031 + tj * CS * 0.017);
-            const tone2 = (kind === 2 ? 0.6 : 0.46) * (0.86 + n * 0.24);
-            const rect = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
-            const dmin = u0 + v0, dmax = u1 + v1;
-            if (dmax <= 1 + 1e-9) emitPoly(rect, X0, Z0, tone2);
-            else if (dmin >= 1 - 1e-9) emitPoly(rect, X0, Z0, tone2);
-            else {
-              emitPoly(clipHalf(rect, -1), X0, Z0, tone2);
-              emitPoly(clipHalf(rect, 1), X0, Z0, tone2);
-            }
-          }
-        }
-      }
-      if (!pos.length) return;
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-      geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-      geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-      geo.setIndex(idx);
-      geo.computeVertexNormals();
-      const mesh = layerize(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: makeUrbanTexture(), vertexColors: true })), LAYER.pave);
-      mesh.frustumCulled = false;
-      mesh.receiveShadow = true;
-      scene.add(mesh);
-      window.__zgUrban = { tiles: okTiles, km2: +(okTiles * subArea / 1e6).toFixed(2), cs: +(TERR.dx / SUB).toFixed(2), sub: SUB, conformal: true, redZoneTiles: redTiles, redZoneKm2: +(redTiles * subArea / 1e6).toFixed(2), redZoneAreaKm2: +rzAreaKm2.toFixed(2), zoneShare: +(redTiles * subArea / 1e6 / rzAreaKm2 * 100).toFixed(1) };
-    }
-    function buildRoads() {
-      const ROAD_COL = [
-        [64, 70, 78],
-        // major
-        [70, 76, 84],
-        // secondary
-        [78, 84, 92],
-        // local
-        [156, 162, 170]
-        // path / pedestrian
-      ];
-      const groups = [[], [], [], []];
-      const walks = [];
-      for (const r of DATA.roads) {
-        if (r.b && r.c <= 2 && r.w >= 6) continue;
-        const inTun = r.tn && r.c <= 2 && r.w >= 6;
-        groups[r.c].push({ p: r.p, w: r.w, col: ROAD_COL[r.c], y: 0.09 - r.c * 6e-3 });
-        if (inTun) continue;
-        if (r.c <= 1 && r.w >= 6) walks.push({ p: r.p, w: r.w + (r.c === 0 ? 3.4 : 2.6), col: [70, 70, 67], y: 0.052 });
-        else if (r.c === 2 && r.w >= 4.5) walks.push({ p: r.p, w: r.w + 1.8, col: [64, 64, 61], y: 0.052 });
-      }
-      for (let c = 0; c < 4; c++) {
-        if (!groups[c].length) continue;
-        const g = buildRibbonGeometry2(groups[c], 0.09, true, true);
-        const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: makeRoadTexture(c) })), LAYER.road);
-        m.frustumCulled = false;
-        m.receiveShadow = true;
-        scene.add(m);
-      }
-      if (walks.length) {
-        const g = buildRibbonGeometry2(walks, 0.052, false, true);
-        const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })), LAYER.walk);
-        m.frustumCulled = false;
-        m.receiveShadow = true;
-        scene.add(m);
-      }
-      if (DATA.rails.length) {
-        const rails = DATA.rails.map((r) => ({ p: r.p, w: 3.2, col: [46, 50, 56], y: 0.1 }));
-        const g = buildRibbonGeometry2(rails, 0.1, false, true);
-        const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })), LAYER.rail);
-        m.frustumCulled = false;
-        scene.add(m);
-      }
-    }
-    function buildBridges() {
-      BR.reset();
-      if (!DATA.roads) {
-        window.__zgBridges = { ways: 0, segs: 0, stat: null };
-        return;
-      }
-      const decks = { 0: null, 1: null, 2: null };
-      for (const c of [0, 1, 2]) decks[c] = { pos: [], nor: [], uv: [], idx: [], acc: 0 };
-      const con = { pos: [], nor: [], col: [], idx: [] };
-      const obox = (cx, cy, cz, ux, uz, hu, hy, hv, r, g, b) => {
-        const vx = -uz, vz = ux;
-        const P = (a, bb, c) => [cx + ux * a + vx * bb, cy + c, cz + uz * a + vz * bb];
-        const faces = [
-          { n: [ux, 0, uz], q: [P(hu, -hv, -hy), P(hu, hv, -hy), P(hu, hv, hy), P(hu, -hv, hy)] },
-          { n: [-ux, 0, -uz], q: [P(-hu, hv, -hy), P(-hu, -hv, -hy), P(-hu, -hv, hy), P(-hu, hv, hy)] },
-          { n: [vx, 0, vz], q: [P(-hu, hv, -hy), P(hu, hv, -hy), P(hu, hv, hy), P(-hu, hv, hy)] },
-          { n: [-vx, 0, -vz], q: [P(hu, -hv, -hy), P(-hu, -hv, -hy), P(-hu, -hv, hy), P(hu, -hv, hy)] },
-          { n: [0, 1, 0], q: [P(-hu, -hv, hy), P(hu, -hv, hy), P(hu, hv, hy), P(-hu, hv, hy)] },
-          { n: [0, -1, 0], q: [P(-hu, hv, -hy), P(hu, hv, -hy), P(hu, -hv, -hy), P(-hu, -hv, -hy)] }
-        ];
-        for (const f of faces) {
-          const b0 = con.pos.length / 3;
-          for (const w of f.q) {
-            con.pos.push(w[0], w[1], w[2]);
-            con.nor.push(f.n[0], f.n[1], f.n[2]);
-            con.col.push(r / 255, g / 255, b / 255);
-          }
-          con.idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
-        }
-      };
-      const cquad = (w0, w1, w2, w3, nx, ny, nz, r, g, b) => {
-        const b0 = con.pos.length / 3;
-        for (const w of [w0, w1, w2, w3]) {
-          con.pos.push(w[0], w[1], w[2]);
-          con.nor.push(nx, ny, nz);
-          con.col.push(r / 255, g / 255, b / 255);
-        }
-        con.idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
-      };
-      let nBridge = 0;
-      const brStat = {
-        ways: 0,
-        samples: 0,
-        skippedShort: 0,
-        midBuried: 0,
-        midLow: 0,
-        spanBuried: 0,
-        spanLow: 0,
-        buriedWays: 0,
-        zeroWays: 0,
-        liftedWays: 0,
-        maxLiftM: 0,
-        humpSuspect: 0,
-        humpSuspects: [],
-        spanBuriedNonHump: 0,
-        spanLowNonHump: 0,
-        spanBuriedList: [],
-        spanLowList: [],
-        spanMinClearNonHumpM: 1e9,
-        spanMinClearNonHumpName: "",
-        spanMinClearM: 1e9,
-        spanMinClearName: "",
-        spanMaxBuryM: 0,
-        spanMaxBuryName: "",
-        minClearM: 1e9,
-        minClearName: "",
-        maxBuryM: 0,
-        maxBuryName: "",
-        midBuriedList: [],
-        mode: "relative",
-        gradeOver30: 0,
-        gradeOver30NonHump: 0,
-        gradeList: [],
-        gradeWarnList: [],
-        maxGradeNonHumpPct: 0,
-        maxGradeNonHumpName: ""
-      };
-      for (const r of DATA.roads) {
-        if (!r.b || r.c > 2 || r.w < 6 || r.tn) continue;
-        const p = r.p, n = p.length >> 1;
-        if (n < 2) {
-          brStat.skippedShort++;
-          continue;
-        }
-        const cum = new Float32Array(n);
-        for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
-        const L = cum[n - 1];
-        if (L < 14) {
-          brStat.skippedShort++;
-          continue;
-        }
-        const q = [];
-        for (let i = 0; i < n - 1; i++) {
-          const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
-          const segL = cum[i + 1] - cum[i], k = Math.max(1, Math.ceil(segL / 4));
-          for (let m = 0; m < k; m++) q.push([x1 + (x2 - x1) * m / k, z1 + (z2 - z1) * m / k, cum[i] + segL * m / k]);
-        }
-        q.push([p[(n - 1) * 2], p[(n - 1) * 2 + 1], L]);
-        const H = r.c === 0 ? r.w >= 14 ? 3 : 2.4 : r.c === 1 ? 2 : 1.4;
-        const ramp = Math.min(22, L * 0.5);
-        const HUMP_LIFT_MAX = 5;
-        const eA = terrSample(q[0][0], q[0][1]), eB = terrSample(q[q.length - 1][0], q[q.length - 1][1]);
-        const prof = (s) => Math.min(1, s / ramp, (L - s) / ramp);
-        const deckNom = (s) => eA + (eB - eA) * (s / L) + 0.12 + H * prof(s);
-        let needLift = 0;
-        for (let i = 0; i < q.length; i++) {
-          const d = terrSample(q[i][0], q[i][1]) - deckNom(q[i][2]);
-          if (d > needLift) needLift = d;
-        }
-        const humpSuspect = needLift > HUMP_LIFT_MAX;
-        let lift = 0;
-        let ys;
-        if (humpSuspect) ys = q.map(([x, z, s]) => deckNom(s));
-        else {
-          const G = 0.28, ds = (i) => Math.max(0.01, q[i][2] - q[i - 1][2]);
-          ys = q.map(([x, z, s]) => Math.max(deckNom(s), terrSample(x, z) + 0.05));
-          for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] - G * ds(i));
-          for (let i = ys.length - 2; i >= 0; i--) ys[i] = Math.max(ys[i], ys[i + 1] - G * ds(i + 1));
-          for (let i = 0; i < ys.length; i++) {
-            const l = ys[i] - deckNom(q[i][2]);
-            if (l > lift) lift = l;
-          }
-        }
-        let maxGrade = 0, maxGradeAtS = 0;
-        for (let i = 1; i < ys.length; i++) {
-          const g = Math.abs(ys[i] - ys[i - 1]) / Math.max(0.01, q[i][2] - q[i - 1][2]);
-          if (g > maxGrade) {
-            maxGrade = g;
-            maxGradeAtS = q[i][2];
-          }
-        }
-        const deckY = (s) => {
-          let j = 0;
-          while (j < q.length - 2 && q[j + 1][2] < s) j++;
-          const segL = q[j + 1][2] - q[j][2] || 1, t = Math.max(0, Math.min(1, (s - q[j][2]) / segL));
-          return ys[j] + (ys[j + 1] - ys[j]) * t;
-        };
-        const hw = r.w / 2;
-        {
-          const midS = L / 2;
-          const s0 = L > 2 * ramp ? ramp : Math.max(0, L / 2 - 2), s1 = L > 2 * ramp ? L - ramp : Math.min(L, L / 2 + 2);
-          let minCl = 1e9, maxBury = -1e9, zeroPts = 0, buriedPts = 0;
-          let spanMinCl = 1e9, spanMaxBury = -1e9, spanN = 0;
-          let midCl = 1e9, midTy = 0, midDy = 0, midD = 1e9;
-          for (let i = 0; i < q.length; i++) {
-            const x = q[i][0], z = q[i][1], s = q[i][2];
-            const dy = deckY(s), ty = terrSample(x, z), cl = dy - ty;
-            if (cl < minCl) minCl = cl;
-            if (-cl > maxBury) maxBury = -cl;
-            if (cl < 0.5) zeroPts++;
-            if (cl < 0) buriedPts++;
-            if (s >= s0 && s <= s1) {
-              spanN++;
-              if (cl < spanMinCl) spanMinCl = cl;
-              if (-cl > spanMaxBury) spanMaxBury = -cl;
-            }
-            const dmid = Math.abs(s - midS);
-            if (dmid < midD) {
-              midD = dmid;
-              midCl = cl;
-              midTy = ty;
-              midDy = dy;
-            }
-          }
-          if (!spanN) {
-            spanMinCl = minCl;
-            spanMaxBury = maxBury;
-          }
-          const nm = r.n || "(\u672A\u547D\u540D)";
-          brStat.ways++;
-          brStat.samples += q.length;
-          if (lift > 0.01) {
-            brStat.liftedWays++;
-            if (lift > brStat.maxLiftM) brStat.maxLiftM = lift;
-          }
-          if (humpSuspect) {
-            brStat.humpSuspect++;
-            brStat.humpSuspects.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), eA: +eA.toFixed(2), eB: +eB.toFixed(2), needLift: +needLift.toFixed(2), spanMinCl: +spanMinCl.toFixed(2) });
-          }
-          if (maxGrade > 0.3) {
-            brStat.gradeOver30++;
-            const gRec = { n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), L: +L.toFixed(0), maxGradePct: +(maxGrade * 100).toFixed(1), atS: +maxGradeAtS.toFixed(0), hump: humpSuspect };
-            if (humpSuspect) brStat.gradeWarnList.push(gRec);
-            else {
-              brStat.gradeOver30NonHump++;
-              brStat.gradeList.push(gRec);
-            }
-          }
-          if (!humpSuspect && maxGrade * 100 > brStat.maxGradeNonHumpPct) {
-            brStat.maxGradeNonHumpPct = +(maxGrade * 100).toFixed(1);
-            brStat.maxGradeNonHumpName = nm;
-          }
-          if (midCl < 0) {
-            brStat.midBuried++;
-            brStat.midBuriedList.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), midCl: +midCl.toFixed(2), midTy: +midTy.toFixed(2), midDy: +midDy.toFixed(2), maxBury: +Math.max(0, maxBury).toFixed(2), spanMinCl: +spanMinCl.toFixed(2) });
-          }
-          if (midCl < 0.5) brStat.midLow++;
-          if (spanMinCl < 0) brStat.spanBuried++;
-          if (spanMinCl < 0.5) brStat.spanLow++;
-          if (!humpSuspect && spanMinCl < 0) {
-            brStat.spanBuriedNonHump++;
-            brStat.spanBuriedList.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), spanMinCl: +spanMinCl.toFixed(2), needLift: +needLift.toFixed(2), lift: +lift.toFixed(2) });
-          }
-          if (!humpSuspect && spanMinCl < 0.5) {
-            brStat.spanLowNonHump++;
-            brStat.spanLowList.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), spanMinCl: +spanMinCl.toFixed(2) });
-          }
-          if (!humpSuspect && spanMinCl < brStat.spanMinClearNonHumpM) {
-            brStat.spanMinClearNonHumpM = spanMinCl;
-            brStat.spanMinClearNonHumpName = nm;
-          }
-          if (buriedPts > 0) brStat.buriedWays++;
-          if (zeroPts > 0) brStat.zeroWays++;
-          if (spanMinCl < brStat.spanMinClearM) {
-            brStat.spanMinClearM = spanMinCl;
-            brStat.spanMinClearName = nm;
-          }
-          if (spanMaxBury > brStat.spanMaxBuryM) {
-            brStat.spanMaxBuryM = spanMaxBury;
-            brStat.spanMaxBuryName = nm;
-          }
-          if (minCl < brStat.minClearM) {
-            brStat.minClearM = minCl;
-            brStat.minClearName = nm;
-          }
-          if (maxBury > brStat.maxBuryM) {
-            brStat.maxBuryM = maxBury;
-            brStat.maxBuryName = nm;
-          }
-        }
-        const SW = 1.3;
-        const hwOut = hw + SW;
-        const rib = decks[r.c];
-        const th = 0.16;
-        const wallT = 0.85;
-        for (let i = 0; i < q.length - 1; i++) {
-          const ax0 = q[i][0], az0 = q[i][1], bx0 = q[i + 1][0], bz0 = q[i + 1][1];
-          let dx = bx0 - ax0, dz = bz0 - az0;
-          const len = Math.hypot(dx, dz);
-          if (len < 0.01) continue;
-          dx /= len;
-          dz /= len;
-          const nx = -dz, nz = dx;
-          const y1 = deckY(q[i][2]), y2 = deckY(q[i + 1][2]);
-          const b0 = rib.pos.length / 3, u0 = rib.acc / 8, u1 = (rib.acc + len) / 8;
-          rib.pos.push(ax0 + nx * hw, y1, az0 + nz * hw, ax0 - nx * hw, y1, az0 - nz * hw, bx0 - nx * hw, y2, bz0 - nz * hw, bx0 + nx * hw, y2, bz0 + nz * hw);
-          rib.nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-          rib.uv.push(u0, 0, u0, 1, u1, 1, u1, 0);
-          rib.idx.push(b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2);
-          rib.acc += len;
-          const seg = { x1: ax0, z1: az0, y1: y1 - 0.1, x2: bx0, z2: bz0, y2: y2 - 0.1, hw: hwOut + 0.15 };
-          BR.add(seg);
-          for (const s of [-1, 1]) {
-            const off = (px, pz, k, y) => [px + nx * k, y, pz + nz * k];
-            const o0 = s * hw, o1 = s * hwOut, oW = s * (hwOut - th);
-            cquad(off(ax0, az0, o0, y1), off(ax0, az0, o0, y1 + 0.14), off(bx0, bz0, o0, y2 + 0.14), off(bx0, bz0, o0, y2), -nx * s, 0.2, -nz * s, 156, 154, 148);
-            cquad(off(ax0, az0, o0, y1 + 0.14), off(ax0, az0, o1, y1 + 0.14), off(bx0, bz0, o1, y2 + 0.14), off(bx0, bz0, o0, y2 + 0.14), 0, 1, 0, 186, 184, 176);
-            cquad(off(ax0, az0, o1, y1 - 1.05), off(bx0, bz0, o1, y2 - 1.05), off(bx0, bz0, o1, y2 + 0.14), off(ax0, az0, o1, y1 + 0.14), nx * s, 0, nz * s, 168, 166, 160);
-            cquad(off(ax0, az0, o0, y1 - 1.05), off(ax0, az0, o1, y1 - 1.05), off(bx0, bz0, o1, y2 - 1.05), off(bx0, bz0, o0, y2 - 1.05), 0, -1, 0, 146, 146, 142);
-            const kOut = oW + s * th, kIn = oW - s * th;
-            const wallB = 0, wallTp = wallT;
-            cquad(off(ax0, az0, kOut, y1 + wallB), off(bx0, bz0, kOut, y2 + wallB), off(bx0, bz0, kOut, y2 + wallTp), off(ax0, az0, kOut, y1 + wallTp), nx * s, 0.15, nz * s, 196, 194, 186);
-            cquad(off(ax0, az0, kIn, y1 + wallB), off(ax0, az0, kIn, y1 + wallTp), off(bx0, bz0, kIn, y2 + wallTp), off(bx0, bz0, kIn, y2 + wallB), -nx * s, 0.15, -nz * s, 176, 174, 168);
-            cquad(off(ax0, az0, kIn, y1 + wallTp), off(bx0, bz0, kIn, y2 + wallTp), off(bx0, bz0, kOut, y2 + wallTp), off(ax0, az0, kOut, y1 + wallTp), 0, 1, 0, 214, 212, 204);
-          }
-        }
-        const inner = L - 18;
-        if (inner > 10) {
-          const cnt = Math.max(1, Math.round(inner / 26));
-          for (let k = 0; k <= cnt; k++) {
-            const s = 9 + inner * k / cnt;
-            let j = 0;
-            while (j < q.length - 2 && q[j + 1][2] < s) j++;
-            const segL = q[j + 1][2] - q[j][2] || 1, tt = (s - q[j][2]) / segL;
-            let tx = q[j + 1][0] - q[j][0], tz = q[j + 1][1] - q[j][1];
-            const tl = Math.hypot(tx, tz) || 1;
-            tx /= tl;
-            tz /= tl;
-            const px = q[j][0] + (q[j + 1][0] - q[j][0]) * tt, pz = q[j][1] + (q[j + 1][1] - q[j][1]) * tt;
-            const top = deckY(s) - 1.05, bot = Math.min(-2.4, terrSample(px, pz) - 1.5);
-            if (top - bot < 1.2) continue;
-            obox(px, (top + bot) / 2, pz, tx, tz, 0.75, (top - bot) / 2, hw * 0.62, 170, 166, 158);
-          }
-        }
-        nBridge++;
-      }
-      for (const c of [0, 1, 2]) {
-        const rib = decks[c];
-        if (!rib.pos.length) continue;
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.Float32BufferAttribute(rib.pos, 3));
-        g.setAttribute("normal", new THREE.Float32BufferAttribute(rib.nor, 3));
-        g.setAttribute("uv", new THREE.Float32BufferAttribute(rib.uv, 2));
-        g.setIndex(rib.idx);
-        const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: makeRoadTexture(c) }));
-        m.frustumCulled = false;
-        m.receiveShadow = true;
-        scene.add(m);
-      }
-      if (con.pos.length) {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.Float32BufferAttribute(con.pos, 3));
-        g.setAttribute("normal", new THREE.Float32BufferAttribute(con.nor, 3));
-        g.setAttribute("color", new THREE.Float32BufferAttribute(con.col, 3));
-        g.setIndex(con.idx);
-        const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-        m.frustumCulled = false;
-        m.receiveShadow = true;
-        m.castShadow = true;
-        scene.add(m);
-      }
-      BR.setCount(nBridge);
-      brStat.minClearM = +brStat.minClearM.toFixed(2);
-      brStat.maxBuryM = +brStat.maxBuryM.toFixed(2);
-      brStat.spanMinClearM = +brStat.spanMinClearM.toFixed(2);
-      brStat.spanMaxBuryM = +brStat.spanMaxBuryM.toFixed(2);
-      brStat.maxLiftM = +brStat.maxLiftM.toFixed(2);
-      if (brStat.spanMinClearNonHumpM > 1e8) brStat.spanMinClearNonHumpM = null;
-      else brStat.spanMinClearNonHumpM = +brStat.spanMinClearNonHumpM.toFixed(2);
-      brStat.humpSuspects.sort((a, b) => b.needLift - a.needLift);
-      brStat.midBuriedList.sort((a, b) => a.midCl - b.midCl);
-      window.__zgBridges = { ways: nBridge, segs: BR.segs.length, stat: brStat };
-    }
-    const TN_SEGS = [];
-    function inTunnel(x, z) {
-      for (let i = 0; i < TN_SEGS.length; i++) {
-        const s = TN_SEGS[i], dx = s.x2 - s.x1, dz = s.z2 - s.z1, L2 = dx * dx + dz * dz;
-        let t = L2 > 0 ? ((x - s.x1) * dx + (z - s.z1) * dz) / L2 : 0;
-        if (t < 0 || t > 1) continue;
-        const px = s.x1 + dx * t, pz = s.z1 + dz * t;
-        if ((x - px) * (x - px) + (z - pz) * (z - pz) <= s.hw * s.hw) return true;
-      }
-      return false;
-    }
-    function buildTunnels() {
-      TN_SEGS.length = 0;
-      const pos = [], nor = [], col = [], idx = [];
-      const ovP = [], ovI = [];
-      const lp = [];
-      const quad = (w0, w1, w2, w3, nx, ny, nz, r, g, b) => {
-        const b0 = pos.length / 3;
-        for (const w of [w0, w1, w2, w3]) {
-          pos.push(w[0], w[1], w[2]);
-          nor.push(nx, ny, nz);
-          col.push(r / 255, g / 255, b / 255);
-        }
-        idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
-      };
-      let nTun = 0, totalLen = 0, lampN = 0;
-      for (const r of DATA.roads) {
-        if (!r.tn || r.b || r.c > 2 || r.w < 6) continue;
-        const p = r.p, n = p.length >> 1;
-        if (n < 2) continue;
-        const cum = new Float32Array(n);
-        for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
-        const L = cum[n - 1];
-        if (L < 16) continue;
-        const q = [];
-        for (let i = 0; i < n - 1; i++) {
-          const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
-          const segL = cum[i + 1] - cum[i], k = Math.max(1, Math.ceil(segL / 6));
-          for (let m = 0; m < k; m++) q.push([x1 + (x2 - x1) * m / k, z1 + (z2 - z1) * m / k, cum[i] + segL * m / k]);
-        }
-        q.push([p[(n - 1) * 2], p[(n - 1) * 2 + 1], L]);
-        const hw = r.w / 2;
-        const hwIn = hw + 0.2, WT = 0.45, hwOut = hwIn + WT, hwR = hwOut + 0.3;
-        const H = r.c === 0 ? 5 : r.c === 1 ? 4.6 : 4.2;
-        const ROOF = H + 0.55;
-        const dy = nTun % 2 * 0.07;
-        const eOff = nTun % 2 * 0.09;
-        for (let i = 0; i < n - 1; i++) TN_SEGS.push({ x1: p[i * 2], z1: p[i * 2 + 1], x2: p[i * 2 + 2], z2: p[i * 2 + 3], hw: hwOut + 0.6 });
-        for (let i = 0; i < q.length - 1; i++) {
-          const ax = q[i][0], az = q[i][1], bx = q[i + 1][0], bz = q[i + 1][1];
-          let tx = bx - ax, tz = bz - az;
-          const len = Math.hypot(tx, tz);
-          if (len < 0.01) continue;
-          tx /= len;
-          tz /= len;
-          const nx = -tz, nz = tx;
-          const P = (px, pz, off, y) => [px + nx * off, y, pz + nz * off];
-          quad(P(ax, az, -hwIn, 0), P(bx, bz, -hwIn, 0), P(bx, bz, -hwIn, H), P(ax, az, -hwIn, H), nx, 0, nz, 38, 40, 44);
-          quad(P(ax, az, hwIn, 0), P(ax, az, hwIn, H), P(bx, bz, hwIn, H), P(bx, bz, hwIn, 0), -nx, 0, -nz, 38, 40, 44);
-          quad(P(ax, az, -hwIn, H), P(ax, az, hwIn, H), P(bx, bz, hwIn, H), P(bx, bz, -hwIn, H), 0, -1, 0, 24, 26, 30);
-          quad(P(ax, az, -hwOut, 0), P(ax, az, -hwOut, ROOF + dy), P(bx, bz, -hwOut, ROOF + dy), P(bx, bz, -hwOut, 0), -nx, 0, -nz, 98, 96, 90);
-          quad(P(ax, az, hwOut, 0), P(bx, bz, hwOut, 0), P(bx, bz, hwOut, ROOF + dy), P(ax, az, hwOut, ROOF + dy), nx, 0, nz, 98, 96, 90);
-          quad(P(ax, az, -hwR, ROOF + dy), P(bx, bz, -hwR, ROOF + dy), P(bx, bz, hwR, ROOF + dy), P(ax, az, hwR, ROOF + dy), 0, 1, 0, 100, 116, 92);
-          const b0 = ovP.length / 3;
-          const o1 = P(ax, az, -hwIn, 0.115), o2 = P(ax, az, hwIn, 0.115), o3 = P(bx, bz, hwIn, 0.115), o4 = P(bx, bz, -hwIn, 0.115);
-          ovP.push(o1[0], o1[1], o1[2], o2[0], o2[1], o2[2], o3[0], o3[1], o3[2], o4[0], o4[1], o4[2]);
-          ovI.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
-        }
-        const endList = [[q[0], q[1], 1], [q[q.length - 1], q[q.length - 2], -1]];
-        for (const [e, ein, sgn] of endList) {
-          let tx = (e[0] - ein[0]) * sgn, tz = (e[1] - ein[1]) * sgn;
-          const tl = Math.hypot(tx, tz) || 1;
-          tx /= tl;
-          tz /= tl;
-          const nx = -tz, nz = tx;
-          const ex = e[0] + tx * eOff, ez = e[1] + tz * eOff;
-          const WING = 2.6, TOPH = ROOF + 1.15;
-          const P2 = (off, y) => [ex + nx * off, y, ez + nz * off];
-          quad(P2(-hwOut - WING, 0), P2(-hwOut - WING, TOPH), P2(-hwIn, TOPH), P2(-hwIn, 0), tx, 0, tz, 178, 176, 168);
-          quad(P2(hwIn, 0), P2(hwIn, TOPH), P2(hwOut + WING, TOPH), P2(hwOut + WING, 0), tx, 0, tz, 178, 176, 168);
-          quad(P2(-hwOut - WING, H), P2(-hwOut - WING, TOPH), P2(hwOut + WING, TOPH), P2(hwOut + WING, H), tx, 0, tz, 178, 176, 168);
-          quad(P2(-hw, H + 0.16), P2(-hw, H + 0.46), P2(hw, H + 0.46), P2(hw, H + 0.16), tx, 0, tz, 122, 52, 44);
-        }
-        const nl = Math.max(2, Math.round(L / 22));
-        for (let k = 0; k < nl; k++) {
-          const s = (k + 0.5) / nl * L;
-          let j = 0;
-          while (j < q.length - 2 && q[j + 1][2] < s) j++;
-          const segL = q[j + 1][2] - q[j][2] || 1, tt = (s - q[j][2]) / segL;
-          const px = q[j][0] + (q[j + 1][0] - q[j][0]) * tt, pz = q[j][1] + (q[j + 1][1] - q[j][1]) * tt;
-          let ltx = q[j + 1][0] - q[j][0], ltz = q[j + 1][1] - q[j][1];
-          const ll = Math.hypot(ltx, ltz) || 1;
-          ltx /= ll;
-          ltz /= ll;
-          const lnx = -ltz, lnz = ltx, hl = 0.8, hwL = 0.17, ly = H - 0.08;
-          const b0 = lp.length / 3;
-          lp.push(px - ltx * hl - lnx * hwL, ly, pz - ltz * hl - lnz * hwL, px + ltx * hl - lnx * hwL, ly, pz + ltz * hl - lnz * hwL, px + ltx * hl + lnx * hwL, ly, pz + ltz * hl + lnz * hwL, px - ltx * hl + lnx * hwL, ly, pz - ltz * hl + lnz * hwL);
-          lampN++;
-        }
-        nTun++;
-        totalLen += L;
-      }
-      if (pos.length) {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-        g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-        g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-        g.setIndex(idx);
-        const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-        m.frustumCulled = false;
-        m.receiveShadow = true;
-        m.castShadow = true;
-        scene.add(m);
-      }
-      if (ovP.length) {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.Float32BufferAttribute(ovP, 3));
-        g.setIndex(ovI);
-        const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 395276, transparent: true, opacity: 0.46, depthWrite: false, side: THREE.DoubleSide }));
-        m.frustumCulled = false;
-        m.renderOrder = 2;
-        scene.add(m);
-      }
-      if (lp.length) {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.Float32BufferAttribute(lp, 3));
-        const li = [];
-        for (let i = 0; i < lp.length / 3; i += 4) li.push(i, i + 1, i + 2, i, i + 2, i + 3);
-        g.setIndex(li);
-        const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 16769700, side: THREE.DoubleSide }));
-        m.frustumCulled = false;
-        scene.add(m);
-      }
-      window.__zgTunnels = { ways: nTun, len: Math.round(totalLen), lamps: lampN };
-    }
-    function buildWaterRibbon2(waters, y, polys) {
-      return buildWaterRibbon(waters, y, polys, { THREE });
-    }
-    function buildNature() {
-      waterMat = makeWaterMaterial();
-      if (DATA.water.length) {
-        const flatW = [], drapeW = [];
-        for (const w of DATA.water) {
-          const yy = waterYFor(w);
-          let steep = false;
-          if (Math.abs(yy - WATER_Y) < 0.01) {
-            const p = w.p;
-            let area = 0, mn = 1e9, mx = -1e9;
-            for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) area += p[j] * p[i + 1] - p[i] * p[j + 1];
-            area = Math.abs(area) / 2;
-            if (area < 8e4) {
-              for (let i = 0; i < p.length; i += 2) {
-                const t = terrSample(p[i], p[i + 1]);
-                if (t < mn) mn = t;
-                if (t > mx) mx = t;
-              }
-              if (mx - mn > 4 || mn > WATER_Y + 1.5) steep = true;
-            }
-          }
-          (steep ? drapeW : flatW).push(w);
-        }
-        if (flatW.length) {
-          const water = layerize(buildPolygons2(flatW, waterYFor, () => [46, 122, 164], 0.93, waterMat), LAYER.water);
-          water.userData.zgWater = "poly";
-          scene.add(water);
-        }
-        if (drapeW.length) {
-          const dw = buildConformalPolygons2(drapeW, 0.06, () => [46, 122, 164], waterMat);
-          if (dw) {
-            const water = layerize(dw, LAYER.water);
-            water.userData.zgWater = "poly";
-            scene.add(water);
-          }
-        }
-      }
-      if (DATA.waters.length) {
-        const g = buildWaterRibbon2(DATA.waters, 0.15, DATA.water);
-        const m = layerize(new THREE.Mesh(g, waterMat), LAYER.water);
-        m.userData.zgWater = "river";
-        m.frustumCulled = false;
-        scene.add(m);
-      }
-      const addGreen = (list, y, colorFn) => {
-        const m = buildConformalPolygons2(list, y, colorFn);
-        if (m) {
-          m.receiveShadow = true;
-          scene.add(layerize(m, LAYER.green));
-        }
-      };
-      if (DATA.parks.length) addGreen(DATA.parks, 0.06, () => [100, 180, 108]);
-      if (DATA.greens.length) addGreen(DATA.greens, 0.05, (p) => p.n ? [114, 180, 102] : [106, 176, 106]);
-      if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [84, 152, 96]);
-    }
+    const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, getWaterMat } = createTerrainBuild({
+      THREE,
+      TERR,
+      DATA,
+      getScene: () => scene,
+      terrSample,
+      drapeCut,
+      BR,
+      getQuality: () => QUALITY,
+      hash01,
+      clamp,
+      waterYFor,
+      WATER_Y,
+      makeRoadTexture,
+      makeGroundTexture,
+      makeUrbanTexture,
+      makeWaterMaterial,
+      _buildRibbonGeometry: buildRibbonGeometry,
+      _buildConformalPolygons: buildConformalPolygons,
+      _buildPolygons: buildPolygons,
+      _buildWaterRibbon: buildWaterRibbon
+    });
     function buildScenery() {
       let seedNum = 998244353;
       const rng = () => {
@@ -11117,7 +11145,8 @@ void main(){
     }
     function updateAmbient(dt) {
       if (ferrisWheel) ferrisWheel.rotation.z += dt * 0.11;
-      if (waterMat && waterMat.userData.shader) waterMat.userData.shader.uniforms.uTime.value = clock.elapsed;
+      const wm = getWaterMat();
+      if (wm && wm.userData.shader) wm.userData.shader.uniforms.uTime.value = clock.elapsed;
       if (traffic.length) updateTraffic(dt);
       updateLamps(dt);
       updateCarLights();
