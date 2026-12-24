@@ -45,6 +45,18 @@
 应标注为"不同负载条件下的历史值"，不与本基线并列比较；cldmuseum_orbit / top 在 37–46 fps 间随负载波动。
 后续 A3 / 阶段 B 的 perf 对比**一律以本目录为基准**。
 
+- **tag 性质说明（2026-12-24 复核补注）**：`v3.8.2-legacy` 指向 `7a5b080`，那是**评审文档提交**（`docs(review): 重构整改计划 V4.0 复核…`），不是 V3.8.2 的代码提交。
+  以 `86b6cb9`（`docs(V3.8.2 S2): 闪烁复测与归因 + check-flicker --extra`）为 V3.8.2 **末次提交**，tag 之上叠 **10 个 `docs(...)` 提交**
+  （若以 `7739d28`「V3.8.2 S2 共形+台地」为基数则是 11 个，但那不是末次提交——`86b6cb9` 还改了 `tools/check-flicker.mjs` 与两份 flicker json）。
+  实测（`git diff 86b6cb9 v3.8.2-legacy`）：`src` / `data` / `package.json` **逐字节一致**，`tools` 只多一个不参与构建/门禁的 `district-map.mjs`（+81 行）。
+  因此**本基线有效**，但请勿把 tag 当"纯 V3.8.2 代码树"引用。
+- **归档标头内部矛盾（同次复核补注）**：`check.txt` 第 2 行 npm 头部写 `> zigong-guardians@3.8.2 check`，第 15 行却是 `== check-stats (V3.8.1) ==`。
+  根因：基线在 tag 上采，当时 `tools/check-stats.mjs` 的标头是**硬编码** `(V3.8.1)`；改为读 `package.json` 的修复在 tag 之后（`package.json` version 实为 `3.8.2`）。属历史标签，不影响数值。
+- **结果文件入库口径不一致（待接 CI 时一并定）**：`tools/perf-result.json`、`tools/ground-result.json` 是 tracked；`flicker-result.json` 不是（未跟踪）。三者口径不对称，接 CI（P0-2）时统一决定是否继续入库。
+- **perf 门禁口径现状（2026-12-24，`refactor/v4`）**：`tools/perf.mjs` 的 `minFps` 已改为读 `perf-baseline.json` 的 `shotsMinFps`（纯接线，值与原硬编码相同）；
+  `bootMs` 阈值 `10000` 数值**未改**，但门禁中**降级为 WARN、不计入 fail**（因为本基线实测 FAIL，而 boot 对机器负载敏感），留阶段 B 重定基线时一并定。
+  即：自本日起 perf 进入 CI 时为「fps / calls / meshes 硬卡 + bootMs 只 WARN」，**本目录的 perf 结论仍是 FAIL（历史事实，不改写）**。
+
 ## 与旧采集的关系
 
 - 旧采集保留在 `../v382_1112_suspect/`（11:12 采，非干净工作区）。

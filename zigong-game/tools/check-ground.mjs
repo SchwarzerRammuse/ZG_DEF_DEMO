@@ -169,6 +169,8 @@ const res = await page.evaluate(() => {
     worstGapM: +tWorst.toFixed(2), over0_5m: tOver,
     worstGapVsTerrainM: +tTerrWorst.toFixed(2), onBridgeDeck: tOnBridge,
   };
+  // ---------- C. 桥面净空 / 被埋（V4.0 P0-1 指标：deckY 目前是绝对高程，仅量化 + WARN，不入硬门禁） ----------
+  out.bridges = (window.__zgBridges && window.__zgBridges.stat) ? window.__zgBridges.stat : null;
   return out;
 });
 
@@ -194,6 +196,13 @@ if (res.water) {
   console.log(`河道 ribbon（固定水位，非贴地要素，仅参考）${res.water.river.areaM2} m²：被埋 ${res.water.river.buriedPct}%`);
   for (const [id, v] of Object.entries(res.water.perLandmark)) console.log(`  ${id.padEnd(13)} 湖面 ${String(v.areaM2).padStart(7)} m²  被埋 ${v.buriedPct}%`);
 }
+if (res.bridges) {
+  const B = res.bridges;
+  console.log('== 桥面净空 / 被埋（P0-1 指标；桥面中线逐 4 m 采样，净空 = 桥面 − 地形，负 = 被埋；当前 deckY 为绝对高程，仅 WARN）==');
+  console.log(`可建桥 ${B.ways} 条（跳过过短 ${B.skippedShort} 条，采样 ${B.samples} 点）：主跨段被埋 ${B.spanBuried} 条 / 主跨净空 <0.5 m ${B.spanLow} 条（主跨最小净空 ${B.spanMinClearM} m @ ${B.spanMinClearName}；主跨最大被埋 ${B.spanMaxBuryM} m @ ${B.spanMaxBuryName}）；中跨点被埋 ${B.midBuried} 条 / 中跨净空 <0.5 m ${B.midLow} 条；全线（含贴地引道）有点被埋 ${B.buriedWays} 条，最小净空 ${B.minClearM} m @ ${B.minClearName}，最大被埋 ${B.maxBuryM} m @ ${B.maxBuryName}`);
+  for (const b of (B.midBuriedList || []).slice(0, 10)) console.log(`  中跨被埋  ${b.n}（${b.x},${b.z}）L=${b.L} m c=${b.c} w=${b.w}：中跨桥面 ${b.midDy} m / 中跨地形 ${b.midTy} m → 净空 ${b.midCl} m（主跨最小净空 ${b.spanMinCl} m），全线最大被埋 ${b.maxBury} m`);
+  if ((B.midBuriedList || []).length > 10) console.log(`  …… 另 ${B.midBuriedList.length - 10} 条见 tools/ground-result.json`);
+}
 fs.writeFileSync(OUT, JSON.stringify({ date: new Date().toISOString(), ...res }, null, 2));
 console.log(`写入 ${path.relative(root, OUT)}`);
 
@@ -217,6 +226,9 @@ if (GATE) {
     if (pl.top - pl.bottom > 20) fail.push(`地标 ${r.id} 台基高 ${(pl.top - pl.bottom).toFixed(1)} m > 20 m（需人工复核）`);
   }
   if (warn.length) console.log('GATE WARN: ' + warn.join('；'));
+  if (res.bridges && (res.bridges.midBuried > 0 || res.bridges.spanBuried > 0 || res.bridges.spanLow > 0)) {
+    console.log(`GATE WARN: 桥面净空（P0-1，当前 deckY 为绝对高程，仅告警不计入 FAIL）：主跨段被埋 ${res.bridges.spanBuried} 条 / 主跨净空 <0.5 m ${res.bridges.spanLow} 条 / 中跨被埋 ${res.bridges.midBuried} 条；主跨最小净空 ${res.bridges.spanMinClearM} m（${res.bridges.spanMinClearName}），主跨最大被埋 ${res.bridges.spanMaxBuryM} m（${res.bridges.spanMaxBuryName}）`);
+  }
   if (res.models.props.worstGapM > 1.5) fail.push(`实例最大高差 ${res.models.props.worstGapM} m > 1.5 m`);
   if (res.water && res.water.total.buriedPct > 1) fail.push(`水域多边形被埋 ${res.water.total.buriedPct}% > 1%`);
   if (fail.length) { console.log('GATE FAIL: ' + fail.join('；')); process.exit(1); }

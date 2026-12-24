@@ -1418,7 +1418,7 @@ function buildRoads() {
 // =====================================================================
 function buildBridges() {
   BR_SEGS.length = 0; BR_GRID.clear(); BR_COUNT = 0;
-  if (!DATA.roads) { window.__zgBridges = { ways: 0, segs: 0 }; return; }
+  if (!DATA.roads) { window.__zgBridges = { ways: 0, segs: 0, stat: null }; return; }
   const decks = { 0: null, 1: null, 2: null };
   for (const c of [0, 1, 2]) decks[c] = { pos: [], nor: [], uv: [], idx: [], acc: 0 };
   const con = { pos: [], nor: [], col: [], idx: [] };
@@ -1447,15 +1447,20 @@ function buildBridges() {
     con.idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
   };
   let nBridge = 0;
+  // V4.0 P0-1 指标（只量化、不改行为）：deckY 目前是绝对高程（0.12..H），与地形无关联——
+  // 记录每条桥「桥面 − 地形」的净空（负 = 地形高于桥面 = 被埋），供 check-ground 打印 / WARN。
+  const brStat = { ways: 0, samples: 0, skippedShort: 0, midBuried: 0, midLow: 0, spanBuried: 0, spanLow: 0, buriedWays: 0, zeroWays: 0,
+    spanMinClearM: 1e9, spanMinClearName: '', spanMaxBuryM: 0, spanMaxBuryName: '',
+    minClearM: 1e9, minClearName: '', maxBuryM: 0, maxBuryName: '', midBuriedList: [] };
   for (const r of DATA.roads) {
     if (!r.b || r.c > 2 || r.w < 6 || r.tn) continue;
     const p = r.p, n = p.length >> 1;
-    if (n < 2) continue;
+    if (n < 2) { brStat.skippedShort++; continue; }
     // 原始折线累计弧长
     const cum = new Float32Array(n);
     for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
     const L = cum[n - 1];
-    if (L < 14) continue;
+    if (L < 14) { brStat.skippedShort++; continue; }
     // 按 ≤4 m 加密采样，得到 (x, z, s) 序列
     const q = [];
     for (let i = 0; i < n - 1; i++) {
@@ -1468,6 +1473,42 @@ function buildBridges() {
     const ramp = Math.min(22, L * 0.3);
     const deckY = (s) => 0.12 + H * Math.min(1, s / ramp, (L - s) / ramp);
     const hw = r.w / 2;
+    // --- V4.0 P0-1 指标：桥面净空 / 被埋（沿加密采样点，桥面中线；只量化，不改行为）---
+    {
+      const midS = L / 2;
+      // 「主跨段」= s ∈ [ramp, L-ramp]（桥面纵断面平台段；L ≤ 2·ramp 时整条都算）；引道两端贴地（deckY≈0.12）属设计，不计入净空口径
+      const s0 = L > 2 * ramp ? ramp : 0, s1 = L > 2 * ramp ? L - ramp : L;
+      let minCl = 1e9, maxBury = -1e9, zeroPts = 0, buriedPts = 0;
+      let spanMinCl = 1e9, spanMaxBury = -1e9, spanN = 0;
+      let midCl = 1e9, midTy = 0, midDy = 0, midD = 1e9;
+      for (let i = 0; i < q.length; i++) {
+        const x = q[i][0], z = q[i][1], s = q[i][2];
+        const dy = deckY(s), ty = terrSample(x, z), cl = dy - ty;
+        if (cl < minCl) minCl = cl;
+        if (-cl > maxBury) maxBury = -cl;
+        if (cl < 0.5) zeroPts++;
+        if (cl < 0) buriedPts++;
+        if (s >= s0 && s <= s1) { spanN++; if (cl < spanMinCl) spanMinCl = cl; if (-cl > spanMaxBury) spanMaxBury = -cl; }
+        const dmid = Math.abs(s - midS);
+        if (dmid < midD) { midD = dmid; midCl = cl; midTy = ty; midDy = dy; }
+      }
+      if (!spanN) { spanMinCl = minCl; spanMaxBury = maxBury; }
+      const nm = r.n || '(未命名)';
+      brStat.ways++; brStat.samples += q.length;
+      if (midCl < 0) {
+        brStat.midBuried++;
+        brStat.midBuriedList.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), midCl: +midCl.toFixed(2), midTy: +midTy.toFixed(2), midDy: +midDy.toFixed(2), maxBury: +Math.max(0, maxBury).toFixed(2), spanMinCl: +spanMinCl.toFixed(2) });
+      }
+      if (midCl < 0.5) brStat.midLow++;
+      if (spanMinCl < 0) brStat.spanBuried++;
+      if (spanMinCl < 0.5) brStat.spanLow++;
+      if (buriedPts > 0) brStat.buriedWays++;
+      if (zeroPts > 0) brStat.zeroWays++;
+      if (spanMinCl < brStat.spanMinClearM) { brStat.spanMinClearM = spanMinCl; brStat.spanMinClearName = nm; }
+      if (spanMaxBury > brStat.spanMaxBuryM) { brStat.spanMaxBuryM = spanMaxBury; brStat.spanMaxBuryName = nm; }
+      if (minCl < brStat.minClearM) { brStat.minClearM = minCl; brStat.minClearName = nm; }
+      if (maxBury > brStat.maxBuryM) { brStat.maxBuryM = maxBury; brStat.maxBuryName = nm; }
+    }
     const SW = 1.3;             // 两侧外挑人行道宽（双幅桥各挑 1.3 m，可合上 ≤2.6 m 的中央缝，如解放桥 0.7 m 缝）
     const hwOut = hw + SW;
     const rib = decks[r.c];
@@ -1549,7 +1590,10 @@ function buildBridges() {
     m.frustumCulled = false; m.receiveShadow = true; m.castShadow = true; scene.add(m);
   }
   BR_COUNT = nBridge;
-  window.__zgBridges = { ways: nBridge, segs: BR_SEGS.length };
+  brStat.minClearM = +brStat.minClearM.toFixed(2); brStat.maxBuryM = +brStat.maxBuryM.toFixed(2);
+  brStat.spanMinClearM = +brStat.spanMinClearM.toFixed(2); brStat.spanMaxBuryM = +brStat.spanMaxBuryM.toFixed(2);
+  brStat.midBuriedList.sort((a, b) => a.midCl - b.midCl);
+  window.__zgBridges = { ways: nBridge, segs: BR_SEGS.length, stat: brStat };
 }
 
 // =====================================================================
