@@ -3623,6 +3623,341 @@ vec3 winGlow = vec3(0.0);
     return { buildings, bGrid, clusters, dirtyClusters, CELL, CLUSTER, hash01, prepareBuildings, buildingsNear, buildingAt };
   }
 
+  // src/city/cluster-geometry.js
+  function createClusterGeometry({ THREE: THREE2, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, CLUSTER, clusters, dirtyClusters }) {
+    function roofQuad(A, p0, p1, p2, p3, nx, ny, nz, r, g, b) {
+      const base = A.pos.length / 3;
+      A.pos.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], p3[0], p3[1], p3[2]);
+      for (let k = 0; k < 4; k++) {
+        A.nor.push(nx, ny, nz);
+        A.col.push(r, g, b);
+      }
+      A.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    function roofTri(A, p0, p1, p2, nx, ny, nz, r, g, b) {
+      const base = A.pos.length / 3;
+      A.pos.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+      for (let k = 0; k < 3; k++) {
+        A.nor.push(nx, ny, nz);
+        A.col.push(r, g, b);
+      }
+      A.idx.push(base, base + 1, base + 2);
+    }
+    function roofBox(A, cx, cy, cz, ux, uz, hx, hy, hz, r, g, b) {
+      const vx = -uz, vz = ux;
+      const P = (sx, sy, sz) => [cx + sx * hx * ux + sz * hz * vx, cy + sy * hy, cz + sx * hx * uz + sz * hz * vz];
+      roofQuad(A, P(1, -1, 1), P(1, -1, -1), P(1, 1, -1), P(1, 1, 1), ux, 0, uz, r, g, b);
+      roofQuad(A, P(-1, -1, -1), P(-1, -1, 1), P(-1, 1, 1), P(-1, 1, -1), -ux, 0, -uz, r * 0.94, g * 0.94, b * 0.94);
+      roofQuad(A, P(-1, 1, 1), P(1, 1, 1), P(1, 1, -1), P(-1, 1, -1), 0, 1, 0, r * 1.04, g * 1.04, b * 1.04);
+      roofQuad(A, P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1), vx, 0, vz, r * 0.97, g * 0.97, b * 0.97);
+      roofQuad(A, P(1, -1, -1), P(-1, -1, -1), P(-1, 1, -1), P(1, 1, -1), -vx, 0, -vz, r * 0.88, g * 0.88, b * 0.88);
+    }
+    function buildClusterGeometry(cl) {
+      const FULL_DETAIL = qProfile(getQuality()).roofDetail === "full";
+      const pos = [], nor = [], uv = [], col = [], idx = [];
+      const fUv = [], fB = [], fTop = [];
+      const R = { pos: [], nor: [], col: [], idx: [] };
+      let sideCount = 0;
+      for (const bi of cl.ids) {
+        const b = buildings[bi];
+        if (!b.alive) continue;
+        const pStart = pos.length, rStart = R.pos.length;
+        const h = effH(b);
+        if (h < 0.5) continue;
+        let tmin = 1e9, tmax = -1e9;
+        for (let i = 0; i < b.pts.length; i += 2) {
+          const tv = terrSample(b.pts[i], b.pts[i + 1]);
+          if (tv < tmin) tmin = tv;
+          if (tv > tmax) tmax = tv;
+        }
+        const tc = terrSample(b.cx, b.cz);
+        if (tc < tmin) tmin = tc;
+        if (tc > tmax) tmax = tc;
+        let by = tmax, skirt = tmax - tmin;
+        if (b.baseY !== void 0 && b.baseY > by) {
+          skirt = b.baseY - tmin;
+          by = b.baseY;
+        }
+        const p = b.pts;
+        const n = p.length / 2;
+        const c = b.color;
+        const cr = c[0] / 255, cg = c[1] / 255, cb = c[2] / 255;
+        const rr = cr * 0.62 + 0.22, rg = cg * 0.62 + 0.22, rb = cb * 0.62 + 0.22;
+        let acc = 0;
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n;
+          const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[j * 2], z2 = p[j * 2 + 1];
+          const dx = x2 - x1, dz = z2 - z1;
+          const len = Math.hypot(dx, dz);
+          if (len < 0.05) continue;
+          let nx = dz / len, nz = -dx / len;
+          const mx = (x1 + x2) / 2 - b.cx, mz = (z1 + z2) / 2 - b.cz;
+          if (nx * mx + nz * mz < 0) {
+            nx = -nx;
+            nz = -nz;
+          }
+          const base = pos.length / 3;
+          pos.push(x1, 0, z1, x2, 0, z2, x2, h, z2, x1, h, z1);
+          nor.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+          const u0 = acc / 8, u1 = (acc + len) / 8;
+          uv.push(u0, 0, u1, 0, u1, h / 6.4, u0, h / 6.4);
+          fUv.push(acc, 0, acc + len, 0, acc + len, h, acc, h);
+          for (let k = 0; k < 4; k++) {
+            fB.push(b.seed, b.style, b.floorH, b.bayW);
+            fTop.push(h);
+          }
+          col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
+          idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+          sideCount += 6;
+          acc += len;
+        }
+        const hsh = (k) => hash01(b.rid * 0.713 + k * 3.17);
+        const pitchOK = b.isRect && b.alive && b.stage === 0 && h <= 19 && (b.style === 0 || b.style === 5) && b.hx0 > 4.2 && b.hz0 > 3;
+        if (pitchOK) {
+          const ux = b.ux, uz = b.uz, vx = -uz, vz = ux;
+          const cx = b.rcx, cz = b.rcz;
+          const ex = b.hx0 + 0.45, ez = b.hz0 + 0.55;
+          const rh = clamp(b.hz0 * 0.26, 1.3, 3.4);
+          const tt = hash01(b.rid * 4.13 + 0.9);
+          let tr, tg, tb;
+          if (tt < 0.6) {
+            tr = 0.34;
+            tg = 0.38;
+            tb = 0.44;
+          } else {
+            tr = 0.58;
+            tg = 0.33;
+            tb = 0.25;
+          }
+          const wv = 0.9 + hsh(11) * 0.2;
+          tr *= wv;
+          tg *= wv;
+          tb *= wv;
+          const Pw = (u, y, v) => [cx + u * ux + v * vx, y, cz + u * uz + v * vz];
+          let nl = Math.hypot(ez, rh) || 1;
+          roofQuad(R, Pw(-ex, h - 0.05, ez), Pw(ex, h - 0.05, ez), Pw(ex, h + rh, 0), Pw(-ex, h + rh, 0), vx * ez / nl, rh / nl, vz * ez / nl, tr, tg, tb);
+          roofQuad(R, Pw(ex, h - 0.05, -ez), Pw(-ex, h - 0.05, -ez), Pw(-ex, h + rh, 0), Pw(ex, h + rh, 0), -vx * ez / nl, rh / nl, -vz * ez / nl, tr * 0.93, tg * 0.93, tb * 0.93);
+          roofTri(R, Pw(b.hx0, h, b.hz0), Pw(b.hx0, h, -b.hz0), Pw(b.hx0, h + rh * 0.98, 0), ux, 0, uz, cr * 0.9, cg * 0.9, cb * 0.9);
+          roofTri(R, Pw(-b.hx0, h, -b.hz0), Pw(-b.hx0, h, b.hz0), Pw(-b.hx0, h + rh * 0.98, 0), -ux, 0, -uz, cr * 0.9, cg * 0.9, cb * 0.9);
+          roofBox(R, cx, h + rh + 0.12, cz, ux, uz, ex, 0.15, 0.2, tr * 1.18, tg * 1.18, tb * 1.18);
+          if (FULL_DETAIL) for (const s of [-1, 1]) {
+            const e = Pw(s * (ex - 0.35), h + rh + 0.35, 0);
+            roofBox(R, e[0], e[1], e[2], ux, uz, 0.22, 0.35, 0.22, tr * 1.25, tg * 1.25, tb * 1.25);
+          }
+        } else {
+          const contour = [];
+          for (let i = 0; i < p.length; i += 2) contour.push(new THREE2.Vector2(p[i], p[i + 1]));
+          let faces = null;
+          try {
+            faces = THREE2.ShapeUtils.triangulateShape(contour, []);
+          } catch (e) {
+            faces = null;
+          }
+          const rb0 = R.pos.length / 3;
+          for (let i = 0; i < p.length; i += 2) {
+            R.pos.push(p[i], h, p[i + 1]);
+            R.nor.push(0, 1, 0);
+            R.col.push(rr, rg, rb);
+          }
+          if (faces && faces.length) {
+            for (const f of faces) {
+              const a = f[0], bb = f[1], d = f[2];
+              const ax = p[a * 2], az = p[a * 2 + 1], bx = p[bb * 2], bz = p[bb * 2 + 1], cx2 = p[d * 2], cz2 = p[d * 2 + 1];
+              const cross = (bx - ax) * (cz2 - az) - (bz - az) * (cx2 - ax);
+              if (cross > 0) R.idx.push(rb0 + a, rb0 + bb, rb0 + d);
+              else R.idx.push(rb0 + a, rb0 + d, rb0 + bb);
+            }
+          } else {
+            R.pos.push(b.cx, h, b.cz);
+            R.nor.push(0, 1, 0);
+            R.col.push(rr, rg, rb);
+            const cc = rb0 + n;
+            for (let i = 0; i < n; i++) {
+              const j = (i + 1) % n;
+              R.idx.push(rb0 + j, rb0 + i, cc);
+            }
+          }
+        }
+        if (b.isRect && !pitchOK) {
+          const ux = b.ux, uz = b.uz, vx = -uz, vz = ux;
+          const cx = b.rcx, cz = b.rcz, hx0 = b.hx0, hz0 = b.hz0;
+          const Pc = (du, dv) => [cx + du * ux + dv * vx, cz + du * uz + dv * vz];
+          const wallR = cr * 0.86 + 0.03, wallG = cg * 0.86 + 0.03, wallB = cb * 0.86 + 0.03;
+          const st = b.style;
+          const tall = h >= 36;
+          if (b.stage === 0 && h >= 5 && !tall) {
+            const ph = 0.5 + hsh(1) * 0.5, pc = 0.82 + hsh(8) * 0.12;
+            const pr = wallR * pc, pg = wallG * pc, pb = wallB * pc;
+            const hxw = hx0 - 0.16, hzw = hz0 - 0.16;
+            if (hxw > 1 && hzw > 1) {
+              let cc = Pc(0, hzw);
+              roofBox(R, cc[0], h + ph / 2, cc[1], ux, uz, hx0, ph / 2, 0.15, pr, pg, pb);
+              cc = Pc(0, -hzw);
+              roofBox(R, cc[0], h + ph / 2, cc[1], ux, uz, hx0, ph / 2, 0.15, pr, pg, pb);
+              cc = Pc(hxw, 0);
+              roofBox(R, cc[0], h + ph / 2, cc[1], ux, uz, 0.15, ph / 2, hz0 - 0.3, pr, pg, pb);
+              cc = Pc(-hxw, 0);
+              roofBox(R, cc[0], h + ph / 2, cc[1], ux, uz, 0.15, ph / 2, hz0 - 0.3, pr, pg, pb);
+            }
+          }
+          if (tall && b.stage === 0) {
+            const tH = 2.2 + hsh(2) * 3.2;
+            const kx = 0.56 + hsh(3) * 0.12, kz = 0.56 + hsh(4) * 0.12;
+            const tw = 0.86, tg = 0.88, tb = 0.9;
+            roofBox(R, cx, h + tH / 2, cz, ux, uz, hx0 * kx, tH / 2, hz0 * kz, cr * tw, cg * tg, cb * tb);
+            roofBox(R, cx, h + tH + 0.25, cz, ux, uz, hx0 * kx * 1.04, 0.3, hz0 * kz * 1.04, 0.55, 0.68, 0.8);
+            if (h >= 52) {
+              const mh = 4 + hsh(5) * 5;
+              roofBox(R, cx, h + tH + mh / 2, cz, ux, uz, 0.28, mh / 2, 0.28, 0.86, 0.88, 0.9);
+              roofBox(R, cx, h + tH + mh, cz, ux, uz, 0.5, 0.35, 0.5, 0.86, 0.26, 0.2);
+            }
+            const sp = Pc((hsh(6) - 0.5) * hx0 * 0.5, (hsh(7) - 0.5) * hz0 * 0.5);
+            roofBox(R, sp[0], h + 1.3, sp[1], ux, uz, 2.2, 1.3, 1.6, wallR * 0.9, wallG * 0.9, wallB * 0.9);
+          } else if (b.stage === 0) {
+            if (st === 0 || st === 1 || st === 5) {
+              if (h >= 8 && hx0 > 5 && hz0 > 4.2) {
+                const du = (hsh(2) - 0.5) * hx0 * 0.8, dv = (hsh(3) - 0.5) * hz0 * 0.6;
+                const sw = Math.min(1.9 + hsh(4) * 1.2, hx0 * 0.5), sd = Math.min(1.7 + hsh(5) * 0.8, hz0 * 0.5), sh = 1.9 + hsh(6) * 0.9;
+                const cc = Pc(du, dv);
+                roofBox(R, cc[0], h + sh / 2, cc[1], ux, uz, sw, sh / 2, sd, wallR, wallG, wallB);
+                roofBox(R, cc[0], h + sh + 0.12, cc[1], ux, uz, sw + 0.3, 0.14, sd + 0.3, rr * 0.92, rg * 0.92, rb * 0.92);
+              }
+              if (h >= 9 && hsh(7) > 0.42 && hz0 > 4) {
+                const du = (hsh(9) - 0.5) * hx0 * 1.1, dv = (hsh(10) - 0.5) * hz0 * 0.6;
+                const cc = Pc(du, dv);
+                const blue = hsh(12) > 0.55;
+                const tR = blue ? 0.36 : 0.68, tG = blue ? 0.52 : 0.71, tB = blue ? 0.7 : 0.74;
+                roofBox(R, cc[0], h + 0.5, cc[1], ux, uz, 1.25, 0.22, 1.25, 0.3, 0.32, 0.34);
+                roofBox(R, cc[0], h + 1.55, cc[1], ux, uz, 1.05, 0.85, 1.05, tR, tG, tB);
+              }
+              const nAc = FULL_DETAIL ? 1 + Math.floor(hsh(13) * 2.4) : 0;
+              for (let k = 0; k < nAc; k++) {
+                const du = (hsh(20 + k * 5) - 0.5) * (hx0 * 1.6), dv = (hsh(21 + k * 5) - 0.5) * (hz0 * 1.4);
+                if (Math.abs(du) > hx0 - 0.8 || Math.abs(dv) > hz0 - 0.8) continue;
+                const cc = Pc(du, dv);
+                roofBox(R, cc[0], h + 0.42, cc[1], ux, uz, 0.62, 0.36, 0.45, 0.72, 0.74, 0.76);
+              }
+            } else if (st === 2 || st === 3) {
+              if (!tall && hsh(2) > 0.35 && hx0 > 6.5 && b.stage === 0) {
+                const colPick = hsh(3);
+                let bR = 0.85, bG = 0.25, bB = 0.2;
+                if (colPick > 0.75) {
+                  bR = 0.16;
+                  bG = 0.45;
+                  bB = 0.82;
+                } else if (colPick > 0.5) {
+                  bR = 0.93;
+                  bG = 0.74;
+                  bB = 0.22;
+                } else if (colPick > 0.25) {
+                  bR = 0.16;
+                  bG = 0.62;
+                  bB = 0.48;
+                }
+                const bw = Math.min(5.2, hx0 * 0.8), bh = 1.5 + hsh(4) * 1.1;
+                const dv = (hsh(5) > 0.5 ? 1 : -1) * (hz0 - 1.6);
+                const cc = Pc(0, dv);
+                roofBox(R, cc[0], h + 1.1 + bh / 2, cc[1], ux, uz, bw, bh / 2, 0.14, bR, bG, bB);
+                roofBox(R, cc[0], h + 1.1 + bh / 2, cc[1], ux, uz, bw * 0.78, bh * 0.3, 0.18, 0.95, 0.93, 0.86);
+                for (const s of [-1, 1]) {
+                  const pc = Pc(s * bw * 0.62, dv);
+                  roofBox(R, pc[0], h + 0.62, pc[1], ux, uz, 0.14, 0.62, 0.14, 0.3, 0.32, 0.35);
+                }
+              }
+              const nAc = 2 + Math.floor(hsh(6) * 2);
+              for (let k = 0; k < nAc; k++) {
+                const du = (hsh(30 + k * 5) - 0.5) * (hx0 * 1.55), dv = (hsh(31 + k * 5) - 0.5) * (hz0 * 1.3);
+                if (Math.abs(du) > hx0 - 1.2 || Math.abs(dv) > hz0 - 1) continue;
+                const cc = Pc(du, dv);
+                roofBox(R, cc[0], h + 0.55, cc[1], ux, uz, 1, 0.5, 0.8, 0.63, 0.66, 0.69);
+              }
+            } else if (st === 4) {
+              const nV = FULL_DETAIL ? 2 + Math.floor(hsh(2) * 2.5) : 0;
+              for (let k = 0; k < nV; k++) {
+                const du = ((k + 0.5) / nV - 0.5) * hx0 * 1.5, dv = (hsh(40 + k) - 0.5) * hz0 * 0.8;
+                const cc2 = Pc(du, dv);
+                roofBox(R, cc2[0], h + 0.55, cc2[1], ux, uz, 0.75, 0.55, 0.75, 0.58, 0.62, 0.66);
+                roofBox(R, cc2[0], h + 1.22, cc2[1], ux, uz, 0.95, 0.12, 0.95, 0.42, 0.45, 0.48);
+              }
+              const cc = Pc((hsh(3) - 0.5) * hx0 * 0.7, (hsh(4) - 0.5) * hz0 * 0.5);
+              roofBox(R, cc[0], h + 1, cc[1], ux, uz, 2.2, 1, 1.5, 0.55, 0.58, 0.6);
+            }
+          }
+        }
+        if (b.isRect && (by > 0.25 || skirt > 0.4)) {
+          const ux0 = b.ux, uz0 = b.uz, vx0 = -uz0, vz0 = ux0;
+          const sk = skirt + 2.2, top0 = 0.45;
+          roofBox(R, b.rcx, (top0 - sk) / 2, b.rcz, ux0, uz0, b.hx0 + 0.28, (sk + top0) / 2, b.hz0 + 0.28, 0.36, 0.34, 0.31);
+        }
+        if (by !== 0) {
+          for (let k = pStart + 1; k < pos.length; k += 3) pos[k] += by;
+          for (let k = rStart + 1; k < R.pos.length; k += 3) R.pos[k] += by;
+        }
+      }
+      const geo = new THREE2.BufferGeometry();
+      const rpos = R.pos, rnor = R.nor, rcol = R.col, ridx = R.idx;
+      const allPos = rpos.length ? pos.concat(rpos) : pos;
+      const allNor = rnor.length ? nor.concat(rnor) : nor;
+      const allCol = rcol.length ? col.concat(rcol) : col;
+      geo.setAttribute("position", new THREE2.Float32BufferAttribute(allPos, 3));
+      geo.setAttribute("normal", new THREE2.Float32BufferAttribute(allNor, 3));
+      geo.setAttribute("color", new THREE2.Float32BufferAttribute(allCol, 3));
+      const roofVerts = rpos.length / 3;
+      geo.setAttribute("aUv", new THREE2.Float32BufferAttribute(fUv.concat(new Float32Array(roofVerts * 2)), 2));
+      geo.setAttribute("aB", new THREE2.Float32BufferAttribute(fB.concat(new Float32Array(roofVerts * 4)), 4));
+      geo.setAttribute("aTop", new THREE2.Float32BufferAttribute(fTop.concat(new Float32Array(roofVerts)), 1));
+      if (rpos.length) {
+        geo.setAttribute("uv", new THREE2.Float32BufferAttribute(uv.concat(new Float32Array(roofVerts * 2)), 2));
+        const totalIdx = [];
+        for (const i of idx) totalIdx.push(i);
+        const offset = pos.length / 3;
+        for (const i of ridx) totalIdx.push(i + offset);
+        geo.setIndex(totalIdx);
+        geo.addGroup(0, idx.length, 0);
+        geo.addGroup(idx.length, ridx.length, 1);
+      } else {
+        geo.setAttribute("uv", new THREE2.Float32BufferAttribute(uv, 2));
+        geo.setIndex(idx);
+        geo.addGroup(0, idx.length, 0);
+      }
+      geo.computeBoundingSphere();
+      return geo;
+    }
+    function buildClusterMesh(cl) {
+      const scene = getScene();
+      if (cl.mesh) {
+        scene.remove(cl.mesh);
+        cl.mesh.geometry.dispose();
+        cl.mesh = null;
+      }
+      const geo = buildClusterGeometry(cl);
+      if (!geo.attributes.position.count) {
+        geo.dispose();
+        return;
+      }
+      const mesh = new THREE2.Mesh(geo, [getFacadeMat(), getRoofMat()]);
+      mesh.frustumCulled = true;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      cl.mesh = mesh;
+      scene.add(mesh);
+    }
+    function markClusterDirty(b) {
+      const ck = `${Math.floor(b.cx / CLUSTER)},${Math.floor(b.cz / CLUSTER)}`;
+      const cl = clusters.get(ck);
+      if (cl) dirtyClusters.add(cl);
+    }
+    function flushDirtyClusters(maxN) {
+      let n = 0;
+      for (const cl of dirtyClusters) {
+        buildClusterMesh(cl);
+        dirtyClusters.delete(cl);
+        if (++n >= maxN) break;
+      }
+    }
+    return { buildClusterGeometry, buildClusterMesh, markClusterDirty, flushDirtyClusters };
+  }
+
   // src/game.js
   (() => {
     "use strict";
@@ -3977,6 +4312,22 @@ vec3 winGlow = vec3(0.0);
     let player, camYaw = 0, camPitch = 0.34, camDist = 8.5, camShake = 0;
     const tmpV = null;
     const effH = (b) => b.alive ? b.h * (1 - 0.24 * b.stage) : 0;
+    const { buildClusterGeometry, buildClusterMesh, markClusterDirty, flushDirtyClusters } = createClusterGeometry({
+      THREE,
+      buildings,
+      effH,
+      terrSample,
+      clamp,
+      hash01,
+      qProfile,
+      getQuality: () => QUALITY,
+      getFacadeMat: () => facadeMat,
+      getRoofMat: () => roofMat,
+      getScene: () => scene,
+      CLUSTER,
+      clusters,
+      dirtyClusters
+    });
     function makeSign(text, sub, w, h, bg, fg) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeSignTexture(text, sub, bg, fg), transparent: true, depthWrite: false }));
       sp.scale.set(w, h, 1);
@@ -4981,335 +5332,6 @@ vec3 winGlow = vec3(0.0);
           cl.cone.visible = on;
           cl.pool.visible = on;
         }
-      }
-    }
-    function roofQuad(A, p0, p1, p2, p3, nx, ny, nz, r, g, b) {
-      const base = A.pos.length / 3;
-      A.pos.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], p3[0], p3[1], p3[2]);
-      for (let k = 0; k < 4; k++) {
-        A.nor.push(nx, ny, nz);
-        A.col.push(r, g, b);
-      }
-      A.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    }
-    function roofTri(A, p0, p1, p2, nx, ny, nz, r, g, b) {
-      const base = A.pos.length / 3;
-      A.pos.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
-      for (let k = 0; k < 3; k++) {
-        A.nor.push(nx, ny, nz);
-        A.col.push(r, g, b);
-      }
-      A.idx.push(base, base + 1, base + 2);
-    }
-    function roofBox(A, cx, cy, cz, ux, uz, hx, hy, hz, r, g, b) {
-      const vx = -uz, vz = ux;
-      const P = (sx, sy, sz) => [cx + sx * hx * ux + sz * hz * vx, cy + sy * hy, cz + sx * hx * uz + sz * hz * vz];
-      roofQuad(A, P(1, -1, 1), P(1, -1, -1), P(1, 1, -1), P(1, 1, 1), ux, 0, uz, r, g, b);
-      roofQuad(A, P(-1, -1, -1), P(-1, -1, 1), P(-1, 1, 1), P(-1, 1, -1), -ux, 0, -uz, r * 0.94, g * 0.94, b * 0.94);
-      roofQuad(A, P(-1, 1, 1), P(1, 1, 1), P(1, 1, -1), P(-1, 1, -1), 0, 1, 0, r * 1.04, g * 1.04, b * 1.04);
-      roofQuad(A, P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1), vx, 0, vz, r * 0.97, g * 0.97, b * 0.97);
-      roofQuad(A, P(1, -1, -1), P(-1, -1, -1), P(-1, 1, -1), P(1, 1, -1), -vx, 0, -vz, r * 0.88, g * 0.88, b * 0.88);
-    }
-    function buildClusterGeometry(cl) {
-      const FULL_DETAIL = qProfile(QUALITY).roofDetail === "full";
-      const pos = [], nor = [], uv = [], col = [], idx = [];
-      const fUv = [], fB = [], fTop = [];
-      const R = { pos: [], nor: [], col: [], idx: [] };
-      let sideCount = 0;
-      for (const bi of cl.ids) {
-        const b = buildings[bi];
-        if (!b.alive) continue;
-        const pStart = pos.length, rStart = R.pos.length;
-        const h = effH(b);
-        if (h < 0.5) continue;
-        let tmin = 1e9, tmax = -1e9;
-        for (let i = 0; i < b.pts.length; i += 2) {
-          const tv = terrSample(b.pts[i], b.pts[i + 1]);
-          if (tv < tmin) tmin = tv;
-          if (tv > tmax) tmax = tv;
-        }
-        const tc = terrSample(b.cx, b.cz);
-        if (tc < tmin) tmin = tc;
-        if (tc > tmax) tmax = tc;
-        let by = tmax, skirt = tmax - tmin;
-        if (b.baseY !== void 0 && b.baseY > by) {
-          skirt = b.baseY - tmin;
-          by = b.baseY;
-        }
-        const p = b.pts;
-        const n = p.length / 2;
-        const c = b.color;
-        const cr = c[0] / 255, cg = c[1] / 255, cb = c[2] / 255;
-        const rr = cr * 0.62 + 0.22, rg = cg * 0.62 + 0.22, rb = cb * 0.62 + 0.22;
-        let acc = 0;
-        for (let i = 0; i < n; i++) {
-          const j = (i + 1) % n;
-          const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[j * 2], z2 = p[j * 2 + 1];
-          const dx = x2 - x1, dz = z2 - z1;
-          const len = Math.hypot(dx, dz);
-          if (len < 0.05) continue;
-          let nx = dz / len, nz = -dx / len;
-          const mx = (x1 + x2) / 2 - b.cx, mz = (z1 + z2) / 2 - b.cz;
-          if (nx * mx + nz * mz < 0) {
-            nx = -nx;
-            nz = -nz;
-          }
-          const base = pos.length / 3;
-          pos.push(x1, 0, z1, x2, 0, z2, x2, h, z2, x1, h, z1);
-          nor.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
-          const u0 = acc / 8, u1 = (acc + len) / 8;
-          uv.push(u0, 0, u1, 0, u1, h / 6.4, u0, h / 6.4);
-          fUv.push(acc, 0, acc + len, 0, acc + len, h, acc, h);
-          for (let k = 0; k < 4; k++) {
-            fB.push(b.seed, b.style, b.floorH, b.bayW);
-            fTop.push(h);
-          }
-          col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
-          idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-          sideCount += 6;
-          acc += len;
-        }
-        const hsh = (k) => hash01(b.rid * 0.713 + k * 3.17);
-        const pitchOK = b.isRect && b.alive && b.stage === 0 && h <= 19 && (b.style === 0 || b.style === 5) && b.hx0 > 4.2 && b.hz0 > 3;
-        if (pitchOK) {
-          const ux = b.ux, uz = b.uz, vx = -uz, vz = ux;
-          const cx = b.rcx, cz = b.rcz;
-          const ex = b.hx0 + 0.45, ez = b.hz0 + 0.55;
-          const rh = clamp(b.hz0 * 0.26, 1.3, 3.4);
-          const tt = hash01(b.rid * 4.13 + 0.9);
-          let tr, tg, tb;
-          if (tt < 0.6) {
-            tr = 0.34;
-            tg = 0.38;
-            tb = 0.44;
-          } else {
-            tr = 0.58;
-            tg = 0.33;
-            tb = 0.25;
-          }
-          const wv = 0.9 + hsh(11) * 0.2;
-          tr *= wv;
-          tg *= wv;
-          tb *= wv;
-          const Pw = (u, y, v) => [cx + u * ux + v * vx, y, cz + u * uz + v * vz];
-          let nl = Math.hypot(ez, rh) || 1;
-          roofQuad(R, Pw(-ex, h - 0.05, ez), Pw(ex, h - 0.05, ez), Pw(ex, h + rh, 0), Pw(-ex, h + rh, 0), vx * ez / nl, rh / nl, vz * ez / nl, tr, tg, tb);
-          roofQuad(R, Pw(ex, h - 0.05, -ez), Pw(-ex, h - 0.05, -ez), Pw(-ex, h + rh, 0), Pw(ex, h + rh, 0), -vx * ez / nl, rh / nl, -vz * ez / nl, tr * 0.93, tg * 0.93, tb * 0.93);
-          roofTri(R, Pw(b.hx0, h, b.hz0), Pw(b.hx0, h, -b.hz0), Pw(b.hx0, h + rh * 0.98, 0), ux, 0, uz, cr * 0.9, cg * 0.9, cb * 0.9);
-          roofTri(R, Pw(-b.hx0, h, -b.hz0), Pw(-b.hx0, h, b.hz0), Pw(-b.hx0, h + rh * 0.98, 0), -ux, 0, -uz, cr * 0.9, cg * 0.9, cb * 0.9);
-          roofBox(R, cx, h + rh + 0.12, cz, ux, uz, ex, 0.15, 0.2, tr * 1.18, tg * 1.18, tb * 1.18);
-          if (FULL_DETAIL) for (const s of [-1, 1]) {
-            const e = Pw(s * (ex - 0.35), h + rh + 0.35, 0);
-            roofBox(R, e[0], e[1], e[2], ux, uz, 0.22, 0.35, 0.22, tr * 1.25, tg * 1.25, tb * 1.25);
-          }
-        } else {
-          const contour = [];
-          for (let i = 0; i < p.length; i += 2) contour.push(new THREE.Vector2(p[i], p[i + 1]));
-          let faces = null;
-          try {
-            faces = THREE.ShapeUtils.triangulateShape(contour, []);
-          } catch (e) {
-            faces = null;
-          }
-          const rb0 = R.pos.length / 3;
-          for (let i = 0; i < p.length; i += 2) {
-            R.pos.push(p[i], h, p[i + 1]);
-            R.nor.push(0, 1, 0);
-            R.col.push(rr, rg, rb);
-          }
-          if (faces && faces.length) {
-            for (const f of faces) {
-              const a = f[0], bb = f[1], d = f[2];
-              const ax = p[a * 2], az = p[a * 2 + 1], bx = p[bb * 2], bz = p[bb * 2 + 1], cx2 = p[d * 2], cz2 = p[d * 2 + 1];
-              const cross = (bx - ax) * (cz2 - az) - (bz - az) * (cx2 - ax);
-              if (cross > 0) R.idx.push(rb0 + a, rb0 + bb, rb0 + d);
-              else R.idx.push(rb0 + a, rb0 + d, rb0 + bb);
-            }
-          } else {
-            R.pos.push(b.cx, h, b.cz);
-            R.nor.push(0, 1, 0);
-            R.col.push(rr, rg, rb);
-            const cc = rb0 + n;
-            for (let i = 0; i < n; i++) {
-              const j = (i + 1) % n;
-              R.idx.push(rb0 + j, rb0 + i, cc);
-            }
-          }
-        }
-        if (b.isRect && !pitchOK) {
-          const ux = b.ux, uz = b.uz, vx = -uz, vz = ux;
-          const cx = b.rcx, cz = b.rcz, hx0 = b.hx0, hz0 = b.hz0;
-          const Pc = (du, dv) => [cx + du * ux + dv * vx, cz + du * uz + dv * vz];
-          const wallR = cr * 0.86 + 0.03, wallG = cg * 0.86 + 0.03, wallB = cb * 0.86 + 0.03;
-          const st = b.style;
-          const tall = h >= 36;
-          if (b.stage === 0 && h >= 5 && !tall) {
-            const ph = 0.5 + hsh(1) * 0.5, pc = 0.82 + hsh(8) * 0.12;
-            const pr = wallR * pc, pg = wallG * pc, pb = wallB * pc;
-            const hxw = hx0 - 0.16, hzw = hz0 - 0.16;
-            if (hxw > 1 && hzw > 1) {
-              let cc = Pc(0, hzw);
-              roofBox(R, cc[0], h + ph / 2, cc[1], ux, uz, hx0, ph / 2, 0.15, pr, pg, pb);
-              cc = Pc(0, -hzw);
-              roofBox(R, cc[0], h + ph / 2, cc[1], ux, uz, hx0, ph / 2, 0.15, pr, pg, pb);
-              cc = Pc(hxw, 0);
-              roofBox(R, cc[0], h + ph / 2, cc[1], ux, uz, 0.15, ph / 2, hz0 - 0.3, pr, pg, pb);
-              cc = Pc(-hxw, 0);
-              roofBox(R, cc[0], h + ph / 2, cc[1], ux, uz, 0.15, ph / 2, hz0 - 0.3, pr, pg, pb);
-            }
-          }
-          if (tall && b.stage === 0) {
-            const tH = 2.2 + hsh(2) * 3.2;
-            const kx = 0.56 + hsh(3) * 0.12, kz = 0.56 + hsh(4) * 0.12;
-            const tw = 0.86, tg = 0.88, tb = 0.9;
-            roofBox(R, cx, h + tH / 2, cz, ux, uz, hx0 * kx, tH / 2, hz0 * kz, cr * tw, cg * tg, cb * tb);
-            roofBox(R, cx, h + tH + 0.25, cz, ux, uz, hx0 * kx * 1.04, 0.3, hz0 * kz * 1.04, 0.55, 0.68, 0.8);
-            if (h >= 52) {
-              const mh = 4 + hsh(5) * 5;
-              roofBox(R, cx, h + tH + mh / 2, cz, ux, uz, 0.28, mh / 2, 0.28, 0.86, 0.88, 0.9);
-              roofBox(R, cx, h + tH + mh, cz, ux, uz, 0.5, 0.35, 0.5, 0.86, 0.26, 0.2);
-            }
-            const sp = Pc((hsh(6) - 0.5) * hx0 * 0.5, (hsh(7) - 0.5) * hz0 * 0.5);
-            roofBox(R, sp[0], h + 1.3, sp[1], ux, uz, 2.2, 1.3, 1.6, wallR * 0.9, wallG * 0.9, wallB * 0.9);
-          } else if (b.stage === 0) {
-            if (st === 0 || st === 1 || st === 5) {
-              if (h >= 8 && hx0 > 5 && hz0 > 4.2) {
-                const du = (hsh(2) - 0.5) * hx0 * 0.8, dv = (hsh(3) - 0.5) * hz0 * 0.6;
-                const sw = Math.min(1.9 + hsh(4) * 1.2, hx0 * 0.5), sd = Math.min(1.7 + hsh(5) * 0.8, hz0 * 0.5), sh = 1.9 + hsh(6) * 0.9;
-                const cc = Pc(du, dv);
-                roofBox(R, cc[0], h + sh / 2, cc[1], ux, uz, sw, sh / 2, sd, wallR, wallG, wallB);
-                roofBox(R, cc[0], h + sh + 0.12, cc[1], ux, uz, sw + 0.3, 0.14, sd + 0.3, rr * 0.92, rg * 0.92, rb * 0.92);
-              }
-              if (h >= 9 && hsh(7) > 0.42 && hz0 > 4) {
-                const du = (hsh(9) - 0.5) * hx0 * 1.1, dv = (hsh(10) - 0.5) * hz0 * 0.6;
-                const cc = Pc(du, dv);
-                const blue = hsh(12) > 0.55;
-                const tR = blue ? 0.36 : 0.68, tG = blue ? 0.52 : 0.71, tB = blue ? 0.7 : 0.74;
-                roofBox(R, cc[0], h + 0.5, cc[1], ux, uz, 1.25, 0.22, 1.25, 0.3, 0.32, 0.34);
-                roofBox(R, cc[0], h + 1.55, cc[1], ux, uz, 1.05, 0.85, 1.05, tR, tG, tB);
-              }
-              const nAc = FULL_DETAIL ? 1 + Math.floor(hsh(13) * 2.4) : 0;
-              for (let k = 0; k < nAc; k++) {
-                const du = (hsh(20 + k * 5) - 0.5) * (hx0 * 1.6), dv = (hsh(21 + k * 5) - 0.5) * (hz0 * 1.4);
-                if (Math.abs(du) > hx0 - 0.8 || Math.abs(dv) > hz0 - 0.8) continue;
-                const cc = Pc(du, dv);
-                roofBox(R, cc[0], h + 0.42, cc[1], ux, uz, 0.62, 0.36, 0.45, 0.72, 0.74, 0.76);
-              }
-            } else if (st === 2 || st === 3) {
-              if (!tall && hsh(2) > 0.35 && hx0 > 6.5 && b.stage === 0) {
-                const colPick = hsh(3);
-                let bR = 0.85, bG = 0.25, bB = 0.2;
-                if (colPick > 0.75) {
-                  bR = 0.16;
-                  bG = 0.45;
-                  bB = 0.82;
-                } else if (colPick > 0.5) {
-                  bR = 0.93;
-                  bG = 0.74;
-                  bB = 0.22;
-                } else if (colPick > 0.25) {
-                  bR = 0.16;
-                  bG = 0.62;
-                  bB = 0.48;
-                }
-                const bw = Math.min(5.2, hx0 * 0.8), bh = 1.5 + hsh(4) * 1.1;
-                const dv = (hsh(5) > 0.5 ? 1 : -1) * (hz0 - 1.6);
-                const cc = Pc(0, dv);
-                roofBox(R, cc[0], h + 1.1 + bh / 2, cc[1], ux, uz, bw, bh / 2, 0.14, bR, bG, bB);
-                roofBox(R, cc[0], h + 1.1 + bh / 2, cc[1], ux, uz, bw * 0.78, bh * 0.3, 0.18, 0.95, 0.93, 0.86);
-                for (const s of [-1, 1]) {
-                  const pc = Pc(s * bw * 0.62, dv);
-                  roofBox(R, pc[0], h + 0.62, pc[1], ux, uz, 0.14, 0.62, 0.14, 0.3, 0.32, 0.35);
-                }
-              }
-              const nAc = 2 + Math.floor(hsh(6) * 2);
-              for (let k = 0; k < nAc; k++) {
-                const du = (hsh(30 + k * 5) - 0.5) * (hx0 * 1.55), dv = (hsh(31 + k * 5) - 0.5) * (hz0 * 1.3);
-                if (Math.abs(du) > hx0 - 1.2 || Math.abs(dv) > hz0 - 1) continue;
-                const cc = Pc(du, dv);
-                roofBox(R, cc[0], h + 0.55, cc[1], ux, uz, 1, 0.5, 0.8, 0.63, 0.66, 0.69);
-              }
-            } else if (st === 4) {
-              const nV = FULL_DETAIL ? 2 + Math.floor(hsh(2) * 2.5) : 0;
-              for (let k = 0; k < nV; k++) {
-                const du = ((k + 0.5) / nV - 0.5) * hx0 * 1.5, dv = (hsh(40 + k) - 0.5) * hz0 * 0.8;
-                const cc2 = Pc(du, dv);
-                roofBox(R, cc2[0], h + 0.55, cc2[1], ux, uz, 0.75, 0.55, 0.75, 0.58, 0.62, 0.66);
-                roofBox(R, cc2[0], h + 1.22, cc2[1], ux, uz, 0.95, 0.12, 0.95, 0.42, 0.45, 0.48);
-              }
-              const cc = Pc((hsh(3) - 0.5) * hx0 * 0.7, (hsh(4) - 0.5) * hz0 * 0.5);
-              roofBox(R, cc[0], h + 1, cc[1], ux, uz, 2.2, 1, 1.5, 0.55, 0.58, 0.6);
-            }
-          }
-        }
-        if (b.isRect && (by > 0.25 || skirt > 0.4)) {
-          const ux0 = b.ux, uz0 = b.uz, vx0 = -uz0, vz0 = ux0;
-          const sk = skirt + 2.2, top0 = 0.45;
-          roofBox(R, b.rcx, (top0 - sk) / 2, b.rcz, ux0, uz0, b.hx0 + 0.28, (sk + top0) / 2, b.hz0 + 0.28, 0.36, 0.34, 0.31);
-        }
-        if (by !== 0) {
-          for (let k = pStart + 1; k < pos.length; k += 3) pos[k] += by;
-          for (let k = rStart + 1; k < R.pos.length; k += 3) R.pos[k] += by;
-        }
-      }
-      const geo = new THREE.BufferGeometry();
-      const rpos = R.pos, rnor = R.nor, rcol = R.col, ridx = R.idx;
-      const allPos = rpos.length ? pos.concat(rpos) : pos;
-      const allNor = rnor.length ? nor.concat(rnor) : nor;
-      const allCol = rcol.length ? col.concat(rcol) : col;
-      geo.setAttribute("position", new THREE.Float32BufferAttribute(allPos, 3));
-      geo.setAttribute("normal", new THREE.Float32BufferAttribute(allNor, 3));
-      geo.setAttribute("color", new THREE.Float32BufferAttribute(allCol, 3));
-      const roofVerts = rpos.length / 3;
-      geo.setAttribute("aUv", new THREE.Float32BufferAttribute(fUv.concat(new Float32Array(roofVerts * 2)), 2));
-      geo.setAttribute("aB", new THREE.Float32BufferAttribute(fB.concat(new Float32Array(roofVerts * 4)), 4));
-      geo.setAttribute("aTop", new THREE.Float32BufferAttribute(fTop.concat(new Float32Array(roofVerts)), 1));
-      if (rpos.length) {
-        geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv.concat(new Float32Array(roofVerts * 2)), 2));
-        const totalIdx = [];
-        for (const i of idx) totalIdx.push(i);
-        const offset = pos.length / 3;
-        for (const i of ridx) totalIdx.push(i + offset);
-        geo.setIndex(totalIdx);
-        geo.addGroup(0, idx.length, 0);
-        geo.addGroup(idx.length, ridx.length, 1);
-      } else {
-        geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-        geo.setIndex(idx);
-        geo.addGroup(0, idx.length, 0);
-      }
-      geo.computeBoundingSphere();
-      return geo;
-    }
-    function buildClusterMesh(cl) {
-      if (cl.mesh) {
-        scene.remove(cl.mesh);
-        cl.mesh.geometry.dispose();
-        cl.mesh = null;
-      }
-      const geo = buildClusterGeometry(cl);
-      if (!geo.attributes.position.count) {
-        geo.dispose();
-        return;
-      }
-      const mesh = new THREE.Mesh(geo, [facadeMat, roofMat]);
-      mesh.frustumCulled = true;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      cl.mesh = mesh;
-      scene.add(mesh);
-    }
-    function markClusterDirty(b) {
-      const ck = `${Math.floor(b.cx / CLUSTER)},${Math.floor(b.cz / CLUSTER)}`;
-      const cl = clusters.get(ck);
-      if (cl) dirtyClusters.add(cl);
-    }
-    function flushDirtyClusters(maxN) {
-      let n = 0;
-      for (const cl of dirtyClusters) {
-        buildClusterMesh(cl);
-        dirtyClusters.delete(cl);
-        if (++n >= maxN) break;
       }
     }
     const glowRefs = [];
