@@ -545,3 +545,7 @@ node tools/build-data.mjs      # 仅在改了原始数据时需要
 - 地图数据 © OpenStreetMap contributors（ODbL 1.0）。
 - 渲染引擎 Three.js r128（MIT License）。
 - 玩法致敬《守护软件园》/ Wreck Chengdu（作者 PP，<https://shrjy.pangruitao.com/> ，开源地址 <https://github.com/Raytto/shrjy> ，MIT）；V2.0 的天空、立面、粒子、车辆动力学等实现思路参考了该仓库并针对本作架构重写，未直接拷贝其代码；本作代码、模型与文案均为独立实现。
+## 参考工程对比（2026-12-24）
+
+- 参考工程 `ref/shrjy`（《守护软件园》/ 天府 GTA，3.5.9）已拉取到工程内，仅作学习用途，不入库。
+- 逐项差异、归因与分阶段重构建议见 `差异报告_守护盐都_vs_守护软件园_2026-12-24.md`；进度与结论见 `下一步开发计划.md` 的「进度更新 25」。
