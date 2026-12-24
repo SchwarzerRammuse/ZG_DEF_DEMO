@@ -34,6 +34,25 @@ const Q37 = decB64('terrain_v37.baseline.b64');
 if (QIso.length !== N || Q37.length !== N) { console.error('baseline 长度与 terrain 不一致'); process.exit(1); }
 const H = new Float64Array(N), HI = new Float64Array(N), H37 = new Float64Array(N);
 for (let i = 0; i < N; i++) { H[i] = Q[i] / 10; HI[i] = QIso[i] / 10; H37[i] = Q37[i] / 10; }
+// 路廊病灶归因（R8）：陡坎边 = 单条 55 m 格边落差 ≥15 m（同 cliff-diagnose.mjs）；算到最近陡坎边的欧氏距离
+const cliffEdges = [];
+for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
+  const k = iz * nx + ix, h0 = H[k];
+  if (ix + 1 < nx && Math.abs(H[k + 1] - h0) >= 15) cliffEdges.push([x0 + ix * dx, z0 + iz * dz, x0 + (ix + 1) * dx, z0 + iz * dz]);
+  if (iz + 1 < nz && Math.abs(H[k + nx] - h0) >= 15) cliffEdges.push([x0 + ix * dx, z0 + iz * dz, x0 + ix * dx, z0 + (iz + 1) * dz]);
+}
+const distToCliff = (x, z) => {
+  let best = 1e9;
+  for (let e = 0; e < cliffEdges.length; e++) {
+    const [ax, az, bx, bz] = cliffEdges[e];
+    if (Math.abs(x - ax) > best + 60 && Math.abs(x - bx) > best + 60) continue;
+    const dxs = bx - ax, dzs = bz - az, L2 = dxs * dxs + dzs * dzs || 1;
+    let t = ((x - ax) * dxs + (z - az) * dzs) / L2; t = t < 0 ? 0 : (t > 1 ? 1 : t);
+    const d = Math.hypot(x - (ax + dxs * t), z - (az + dzs * t));
+    if (d < best) best = d;
+  }
+  return best;
+};
 
 // ---------- 自然层参考（与 process-terrain 同口径：平滑后的原始 DEM − 河面基准 BASE，不撤 BASE_DROP 时 BASE=河面均值）----------
 const raw = JSON.parse(fs.readFileSync(path.join(root, 'data/raw_terrain_hires.json'), 'utf8'));
@@ -293,9 +312,10 @@ const gateBld = { n: bN, failOver2: bFail, upOver2: bUp2, downOver2: bDn2, maxAb
 
 // 路廊：纵坡 ≤ 8%（沿 w≥5 道路每 ≤10 m 采样）；路廊核心节点 vs 相邻 NAT 节点高差 ≤ 2 m
 let rSamp = 0, rSteepSteps = 0, rSteepSegs = 0, rSteepMax = 0, rMaxAt = null;
+let rStepNear = 0, rStepFar = 0, rWayNear = 0, rWayFar = 0;
 for (const r of D.roads || []) {
   if (r.w < 5) continue;
-  let segBad = false;
+  let segBad = false, segMinCliff = 1e9;
   for (let i = 0; i + 3 < r.p.length; i += 2) {
     const x1 = r.p[i], z1 = r.p[i + 1], x2 = r.p[i + 2], z2 = r.p[i + 3];
     const L = Math.hypot(x2 - x1, z2 - z1); if (L < 0.5) continue;
@@ -304,13 +324,18 @@ for (const r of D.roads || []) {
     for (let s = 1; s <= n; s++) {
       const t = s / n, X = x1 + (x2 - x1) * t, Z = z1 + (z2 - z1) * t, cur = bil(H, X, Z);
       const sl = Math.abs(cur - prev) / (L / n); rSamp++;
-      if (sl > 0.08) { rSteepSteps++; segBad = true; if (sl > rSteepMax) { rSteepMax = sl; rMaxAt = [Math.round(X), Math.round(Z)]; } }
+      if (sl > 0.08) {
+        rSteepSteps++; segBad = true;
+        if (sl > rSteepMax) { rSteepMax = sl; rMaxAt = [Math.round(X), Math.round(Z)]; }
+        const cd = distToCliff(X, Z); if (cd < segMinCliff) segMinCliff = cd;
+        if (cd <= 120) rStepNear++; else rStepFar++;
+      }
       prev = cur;
     }
   }
-  if (segBad) rSteepSegs++;
+  if (segBad) { rSteepSegs++; if (segMinCliff <= 120) rWayNear++; else rWayFar++; }
 }
-let roadN = 0, roadNbFail = 0, roadNbMax = 0, roadNbAt = null, roadNoNb = 0;
+let roadN = 0, roadNbFail = 0, roadNbMax = 0, roadNbAt = null, roadNoNb = 0, roadNbNear = 0, roadNbFar = 0;
 for (let iz = 1; iz < nz - 1; iz++) for (let ix = 1; ix < nx - 1; ix++) {
   const k = iz * nx + ix; if (zone[k] !== 11) continue;
   roadN++;
@@ -319,11 +344,23 @@ for (let iz = 1; iz < nz - 1; iz++) for (let ix = 1; ix < nx - 1; ix++) {
   if (!nbs.length) { roadNoNb++; continue; }
   nbs.sort((a, b) => a - b); const medN = nbs[nbs.length >> 1];
   const d = Math.abs(H[k] - medN);
-  if (d > 2) { roadNbFail++; if (d > roadNbMax) { roadNbMax = d; roadNbAt = [Math.round(x0 + ix * dx), Math.round(z0 + iz * dz)]; } }
+  if (d > 2) {
+    roadNbFail++;
+    const X = x0 + ix * dx, Z = z0 + iz * dz;
+    if (d > roadNbMax) { roadNbMax = d; roadNbAt = [Math.round(X), Math.round(Z)]; }
+    if (distToCliff(X, Z) <= 120) roadNbNear++; else roadNbFar++;
+  }
 }
 const gateRoad = {
   samples: rSamp, steepStepsOver8pct: rSteepSteps, steepSegments: rSteepSegs, steepMaxPct: +(rSteepMax * 100).toFixed(1), steepMaxAt: rMaxAt,
   coreNodes: roadN, natAdjFailOver2m: roadNbFail, natAdjMaxM: +roadNbMax.toFixed(1), natAdjMaxAt: roadNbAt, noNatNeighbor: roadNoNb,
+  cliffAttr: {
+    cliffMinM: 15, distThresholdM: 120,
+    steepSteps: { nearCliff: rStepNear, farFromCliff: rStepFar },
+    steepWays: { nearCliff: rWayNear, farFromCliff: rWayFar },
+    coreFailNodes: { nearCliff: roadNbNear, farFromCliff: roadNbFar },
+    handoffNote: '≤120 m 陡坎同源留 A3 处理；>120 m 天然坡/中线切换显式移交 C5（移交非销账）',
+  },
   pass: rSteepSteps === 0 && roadNbFail === 0,
 };
 

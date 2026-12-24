@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertSources, assertArtifact } from './build-guard.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -27,6 +28,7 @@ const three = fs.readFileSync(path.join(root, 'vendor/three.min.js'), 'utf8');
 const postfx = POSTFX_FILES.map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
 const data = fs.readFileSync(path.join(root, 'data/game-data.json'), 'utf8');
 
+assertSources({ game, three, html, data });
 for (const [name, src] of [['three', three], ['postfx', postfx], ['game', game], ['data', data]]) {
   if (src.includes('</script')) throw new Error(`${name} contains </script sequence`);
 }
@@ -37,5 +39,6 @@ out = out.replace('/*__DATA__*/', () => data);
 out = out.replace('/*__THREE__*/', () => three);
 out = out.replace('/*__POSTFX__*/', () => postfx);
 out = out.replace('/*__GAME__*/', () => game);
+const guard = assertArtifact(out);
 fs.writeFileSync(outFile, out);
-console.log('built', outFile, (Buffer.byteLength(out) / 1048576).toFixed(2), 'MB');
+console.log('built', outFile, (Buffer.byteLength(out) / 1048576).toFixed(2), 'MB', `(gzip ${guard.gzipMiB} MB, A2 guard OK)`);

@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T07:25:01.350Z",
+  "date": "2026-12-24T08:05:56.652Z",
   "grid": {
     "nx": 397,
     "nz": 353,
@@ -383,6 +383,23 @@
         -431
       ],
       "noNatNeighbor": 2989,
+      "cliffAttr": {
+        "cliffMinM": 15,
+        "distThresholdM": 120,
+        "steepSteps": {
+          "nearCliff": 2862,
+          "farFromCliff": 6058
+        },
+        "steepWays": {
+          "nearCliff": 224,
+          "farFromCliff": 548
+        },
+        "coreFailNodes": {
+          "nearCliff": 62,
+          "farFromCliff": 1103
+        },
+        "handoffNote": "≤120 m 陡坎同源留 A3 处理；>120 m 天然坡/中线切换显式移交 C5（移交非销账）"
+      },
       "pass": false
     }
   },
