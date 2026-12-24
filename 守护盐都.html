@@ -4025,7 +4025,8 @@ function buildBridges() {
     spanBuriedNonHump: 0, spanLowNonHump: 0, spanBuriedList: [], spanLowList: [],
     spanMinClearNonHumpM: 1e9, spanMinClearNonHumpName: '',
     spanMinClearM: 1e9, spanMinClearName: '', spanMaxBuryM: 0, spanMaxBuryName: '',
-    minClearM: 1e9, minClearName: '', maxBuryM: 0, maxBuryName: '', midBuriedList: [], mode: 'relative' };
+    minClearM: 1e9, minClearName: '', maxBuryM: 0, maxBuryName: '', midBuriedList: [], mode: 'relative',
+    gradeOver30: 0, gradeOver30NonHump: 0, gradeList: [], gradeWarnList: [], maxGradeNonHumpPct: 0, maxGradeNonHumpName: '' };
   for (const r of DATA.roads) {
     if (!r.b || r.c > 2 || r.w < 6 || r.tn) continue;
     const p = r.p, n = p.length >> 1;
@@ -4044,7 +4045,7 @@ function buildBridges() {
     }
     q.push([p[(n - 1) * 2], p[(n - 1) * 2 + 1], L]);
     const H = r.c === 0 ? (r.w >= 14 ? 3.0 : 2.4) : r.c === 1 ? 2.0 : 1.4;
-    const ramp = Math.min(22, L * 0.3);
+    const ramp = Math.min(22, L * 0.5);   // R6 P0-1：短桥坡道由 0.3L 放宽到 0.5L（L=21 时 3 m/6.3 m=47.6% → 3 m/10.5 m=28.6%）
     // V4.0 P0-1②：桥面改相对地形——基线 = 两端地形线性插值（桥头各按自身地面落位，沿用 +0.12 铺装），
     //   纵断面沿用 0.12 + H·prof(s)；按全线采样点求「桥面低于地形」的最大欠量 needLift：
     //   needLift ≤ 5 m → 非跨山脊桥：桥面 = max(端点插值基线 + 纵断面, 地形 + 0.05)，地形局部凸起处桥面跟随抬升（引道端点仍贴地，不悬空）；
@@ -4057,13 +4058,20 @@ function buildBridges() {
     for (let i = 0; i < q.length; i++) { const d = terrSample(q[i][0], q[i][1]) - deckNom(q[i][2]); if (d > needLift) needLift = d; }
     const humpSuspect = needLift > HUMP_LIFT_MAX;
     let lift = 0;   // 本桥最大抬升量（桥面超出基线纵断面的幅度，仅统计用）
-    const ys = q.map(([x, z, s]) => {
-      const nom = deckNom(s);
-      if (humpSuspect) return nom;
-      const v = Math.max(nom, terrSample(x, z) + 0.05);
-      if (v - nom > lift) lift = v - nom;
-      return v;
-    });
+    let ys;
+    if (humpSuspect) ys = q.map(([x, z, s]) => deckNom(s));
+    else {
+      // R6 P0-1：局部纵坡上限——先取 lb=max(nom, 地形+0.05)，再做斜率 ≤30% 的最小上包络（McShane 双向传播），
+      //   替代原先逐点 max 造成的地形凸起处 64% 折线；仍保证全线桥面 ≥ 地形+0.05 且引道/主跨连续。
+      const G = 0.28, ds = (i) => Math.max(0.01, q[i][2] - q[i - 1][2]);
+      ys = q.map(([x, z, s]) => Math.max(deckNom(s), terrSample(x, z) + 0.05));
+      for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] - G * ds(i));
+      for (let i = ys.length - 2; i >= 0; i--) ys[i] = Math.max(ys[i], ys[i + 1] - G * ds(i + 1));
+      for (let i = 0; i < ys.length; i++) { const l = ys[i] - deckNom(q[i][2]); if (l > lift) lift = l; }
+    }
+    // 局部纵坡统计（P0-1 R6）：相邻加密点（≤4 m）高差 / 弧长
+    let maxGrade = 0, maxGradeAtS = 0;
+    for (let i = 1; i < ys.length; i++) { const g = Math.abs(ys[i] - ys[i - 1]) / Math.max(0.01, q[i][2] - q[i - 1][2]); if (g > maxGrade) { maxGrade = g; maxGradeAtS = q[i][2]; } }
     const deckY = (s) => {   // 沿 q 对 ys 线性插值（桥墩等中间 s 取值用）
       let j = 0; while (j < q.length - 2 && q[j + 1][2] < s) j++;
       const segL = q[j + 1][2] - q[j][2] || 1, t = Math.max(0, Math.min(1, (s - q[j][2]) / segL));
@@ -4074,7 +4082,7 @@ function buildBridges() {
     {
       const midS = L / 2;
       // 「主跨段」= s ∈ [ramp, L-ramp]（桥面纵断面平台段；L ≤ 2·ramp 时整条都算）；引道两端贴地（deckY≈0.12）属设计，不计入净空口径
-      const s0 = L > 2 * ramp ? ramp : 0, s1 = L > 2 * ramp ? L - ramp : L;
+      const s0 = L > 2 * ramp ? ramp : Math.max(0, L / 2 - 2), s1 = L > 2 * ramp ? L - ramp : Math.min(L, L / 2 + 2);   // 短桥 ramp=L/2：主跨取坡顶 ±2 m，避免端点 0.05 m 贴地计入主跨净空
       let minCl = 1e9, maxBury = -1e9, zeroPts = 0, buriedPts = 0;
       let spanMinCl = 1e9, spanMaxBury = -1e9, spanN = 0;
       let midCl = 1e9, midTy = 0, midDy = 0, midD = 1e9;
@@ -4097,6 +4105,13 @@ function buildBridges() {
         brStat.humpSuspect++;
         brStat.humpSuspects.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), eA: +eA.toFixed(2), eB: +eB.toFixed(2), needLift: +needLift.toFixed(2), spanMinCl: +spanMinCl.toFixed(2) });
       }
+      if (maxGrade > 0.30) {
+        brStat.gradeOver30++;
+        const gRec = { n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), L: +L.toFixed(0), maxGradePct: +(maxGrade * 100).toFixed(1), atS: +maxGradeAtS.toFixed(0), hump: humpSuspect };
+        if (humpSuspect) brStat.gradeWarnList.push(gRec);
+        else { brStat.gradeOver30NonHump++; brStat.gradeList.push(gRec); }
+      }
+      if (!humpSuspect && maxGrade * 100 > brStat.maxGradeNonHumpPct) { brStat.maxGradeNonHumpPct = +(maxGrade * 100).toFixed(1); brStat.maxGradeNonHumpName = nm; }
       if (midCl < 0) {
         brStat.midBuried++;
         brStat.midBuriedList.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), midCl: +midCl.toFixed(2), midTy: +midTy.toFixed(2), midDy: +midDy.toFixed(2), maxBury: +Math.max(0, maxBury).toFixed(2), spanMinCl: +spanMinCl.toFixed(2) });

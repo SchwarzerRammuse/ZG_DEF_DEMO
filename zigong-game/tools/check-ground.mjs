@@ -224,6 +224,9 @@ if (res.bridges) {
   brGate = { humps, unlisted, stale, hard, soft, whitelisted: used.size, wlTotal: bridgeWL.length };
   console.log('== 桥面净空 / 被埋（P0-1③：桥面相对地形；净空 = 桥面 − 地形，负 = 被埋；主跨段 = s∈[ramp, L−ramp]）==');
   console.log(`可建桥 ${B.ways} 条（跳过过短 ${B.skippedShort} 条，采样 ${B.samples} 点，mode=${B.mode || 'absolute'}）：相对地形抬升 ${B.liftedWays} 条（最大 ${B.maxLiftM} m）；跨山脊疑似误标（needLift>5 m，未抬升）${B.humpSuspect} 条（白名单登记 ${used.size}/${bridgeWL.length}）；主跨段被埋 ${B.spanBuried} 条（其中非 hump ${brGate.hard.length} 条 = 硬门禁）/ 主跨净空 <0.5 m ${B.spanLow} 条（其中非 hump ${brGate.soft.length} 条 = WARN）；主跨最小净空 ${B.spanMinClearM} m @ ${B.spanMinClearName}；主跨最大被埋 ${B.spanMaxBuryM} m @ ${B.spanMaxBuryName}；中跨点被埋 ${B.midBuried} 条 / 中跨净空 <0.5 m ${B.midLow} 条`);
+  console.log(`桥面局部纵坡（R6 P0-1，相邻 ≤4 m 采样）：>30% ${B.gradeOver30 || 0} 条（其中非 hump ${B.gradeOver30NonHump || 0} 条 = 硬门禁）；非 hump 最大纵坡 ${B.maxGradeNonHumpPct ?? '-'}% @ ${B.maxGradeNonHumpName || '-'}`);
+  for (const b of (B.gradeList || [])) console.log(`  硬门禁·纵坡>30%  ${b.n}（${b.x},${b.z}）L=${b.L} m：最大 ${b.maxGradePct}% @ s=${b.atS} m`);
+  for (const b of (B.gradeWarnList || [])) console.log(`  WARN·hump 桥纵坡>30%  ${b.n}（${b.x},${b.z}）L=${b.L} m：最大 ${b.maxGradePct}% @ s=${b.atS} m（白名单挂账）`);
   for (const b of hard) console.log(`  硬门禁·主跨被埋  ${b.n}（${b.x},${b.z}）L=${b.L} m c=${b.c} w=${b.w}：主跨最小净空 ${b.spanMinCl} m，needLift ${b.needLift} m，抬升 ${b.lift} m`);
   for (const b of soft) console.log(`  WARN·主跨净空<0.5  ${b.n}（${b.x},${b.z}）L=${b.L} m c=${b.c} w=${b.w}：主跨最小净空 ${b.spanMinCl} m`);
   for (const h of humps) console.log(`  跨山脊疑似  ${h.n}（${h.x},${h.z}）L=${h.L} m c=${h.c} w=${h.w}：两端地形 ${h.eA}/${h.eB} m，需抬升 ${h.needLift} m，主跨最小净空 ${h.spanMinCl} m`);
@@ -259,10 +262,13 @@ if (GATE) {
   }
   if (warn.length) console.log('GATE WARN: ' + warn.join('；'));
   if (brGate) {
+    const B = res.bridges;   // P0-1 R6：桥面纵坡统计（game.js brStat）
     // P0-1③ 硬门禁：非 hump 桥主跨被埋 = FAIL；humpSuspect 未登记白名单 = FAIL；其余为 WARN
     if (brGate.hard.length) fail.push(`桥面被埋（非 hump，主跨最小净空 <0）${brGate.hard.length} 条：` + brGate.hard.map((b) => `${b.n}（${b.x},${b.z}）${b.spanMinCl} m`).join('、'));
     if (brGate.unlisted.length) fail.push(`跨山脊疑似误标未登记白名单 ${brGate.unlisted.length} 条：` + brGate.unlisted.map((h) => `${h.n}（${h.x},${h.z}）needLift ${h.needLift} m`).join('、') + '（请在 tools/bridge-whitelist.json 登记并注明销账路径，或改桥）');
     const bw = [];
+    if (B.gradeOver30NonHump) fail.push(`桥面局部纵坡 >30%（非 hump）${B.gradeOver30NonHump} 条：` + (B.gradeList || []).map((b) => `${b.n}（${b.x},${b.z}）${b.maxGradePct}%`).join('、'));
+    if ((B.gradeWarnList || []).length) bw.push(`hump 桥纵坡 >30% ${B.gradeWarnList.length} 条（白名单挂账）：` + B.gradeWarnList.map((b) => `${b.n} ${b.maxGradePct}%`).join('、'));
     if (brGate.soft.length) bw.push(`非 hump 桥主跨净空 <0.5 m ${brGate.soft.length} 条（最小 ${res.bridges.spanMinClearNonHumpM} m @ ${res.bridges.spanMinClearNonHumpName}）`);
     if (res.bridges.midBuried > 0) bw.push(`中跨点被埋 ${res.bridges.midBuried} 条（含 hump）`);
     if (brGate.stale.length) bw.push(`白名单失效 ${brGate.stale.length} 条（已不再是跨山脊疑似，请销账）：` + brGate.stale.map(({ w }) => `（${w.x},${w.z}）`).join(''));

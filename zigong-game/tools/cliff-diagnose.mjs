@@ -139,15 +139,22 @@ for (const r of D.roads || []) {
   }
   q.push([p[(n - 1) * 2], p[(n - 1) * 2 + 1], L]);
   const Hb = r.c === 0 ? (r.w >= 14 ? 3.0 : 2.4) : r.c === 1 ? 2.0 : 1.4;
-  const ramp = Math.min(22, L * 0.3);
+  const ramp = Math.min(22, L * 0.5);   // R6 P0-1：与 game.js 同口径（短桥 0.5L）
   const eA = terr(q[0][0], q[0][1]), eB = terr(q[q.length - 1][0], q[q.length - 1][1]);
   const deckNom = (s) => eA + (eB - eA) * (s / L) + 0.12 + Hb * Math.min(1, s / ramp, (L - s) / ramp);
   let needLift = 0;
   for (const [x, z, s] of q) { const d = terr(x, z) - deckNom(s); if (d > needLift) needLift = d; }
   const hump = needLift > HUMP_LIFT_MAX;
-  const ys = q.map(([x, z, s]) => { const nom = deckNom(s); return hump ? nom : Math.max(nom, terr(x, z) + 0.05); });
+  let ys;
+  if (hump) ys = q.map(([x, z, s]) => deckNom(s));
+  else {
+    const G = 0.28, ds = (i) => Math.max(0.01, q[i][2] - q[i - 1][2]);
+    ys = q.map(([x, z, s]) => Math.max(deckNom(s), terr(x, z) + 0.05));
+    for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] - G * ds(i));
+    for (let i = ys.length - 2; i >= 0; i--) ys[i] = Math.max(ys[i], ys[i + 1] - G * ds(i + 1));
+  }
   // 主跨段净空
-  const s0 = L > 2 * ramp ? ramp : 0, s1 = L > 2 * ramp ? L - ramp : L;
+  const s0 = L > 2 * ramp ? ramp : Math.max(0, L / 2 - 2), s1 = L > 2 * ramp ? L - ramp : Math.min(L, L / 2 + 2);
   let spanMinCl = 1e9, spanMaxBury = 0;
   for (let i = 0; i < q.length; i++) {
     const s = q[i][2]; if (s < s0 || s > s1) continue;
@@ -158,7 +165,7 @@ for (const r of D.roads || []) {
   for (let i = 1; i < q.length; i++) { const g = Math.abs(ys[i] - ys[i - 1]) / Math.max(0.01, q[i][2] - q[i - 1][2]); if (g > maxGrade) { maxGrade = g; atS = q[i][2]; } }
   const cx = Math.round(q[0][0]), cz = Math.round(q[0][1]);   // 与 game.js humpSuspects 记录口径一致（起点）
   const near = nearestClusterEdge(cx, cz, 150);
-  const rec = { name: r.n || '(未命名)', x: cx, z: cz, L: +L.toFixed(0), c: r.c, w: r.w, eA: +eA.toFixed(2), eB: +eB.toFixed(2), baseGradePct: +(Math.abs(eB - eA) / L * 100).toFixed(1), needLift: +needLift.toFixed(2), spanMinCl: +spanMinCl.toFixed(2), spanMaxBury: +spanMaxBury.toFixed(2), maxGradePct: +(maxGrade * 100).toFixed(1), maxGradeAtS: +atS.toFixed(0), cid: near ? near.cid : null, cliffDistM: near ? near.d : null };
+  const rec = { name: r.n || '(未命名)', x: cx, z: cz, L: +L.toFixed(0), c: r.c, w: r.w, eA: +eA.toFixed(2), eB: +eB.toFixed(2), baseGradePct: +(Math.abs(eB - eA) / L * 100).toFixed(1), needLift: +needLift.toFixed(2), spanMinCl: +spanMinCl.toFixed(2), spanMaxBury: +spanMaxBury.toFixed(2), maxGradePct: +(maxGrade * 100).toFixed(1), maxGradeAtS: +atS.toFixed(0), hump, cid: near ? near.cid : null, cliffDistM: near ? near.d : null };
   if (hump) humps.push({ ...rec, hump: true });
   if (maxGrade > 0.3) bridgeGradeTop.push(rec);
 }

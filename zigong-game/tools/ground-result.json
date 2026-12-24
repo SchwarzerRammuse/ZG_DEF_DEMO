@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T06:40:38.838Z",
+  "date": "2026-12-24T06:54:39.231Z",
   "layers": [
     {
       "layer": 1,
@@ -492,7 +492,7 @@
     "spanLow": 6,
     "buriedWays": 3,
     "zeroWays": 186,
-    "liftedWays": 3,
+    "liftedWays": 4,
     "maxLiftM": 3.34,
     "humpSuspect": 3,
     "humpSuspects": [
@@ -590,6 +590,31 @@
         "spanMinCl": -9.02
       }
     ],
-    "mode": "relative"
+    "mode": "relative",
+    "gradeOver30": 2,
+    "gradeOver30NonHump": 0,
+    "gradeList": [],
+    "gradeWarnList": [
+      {
+        "n": "燊海井路",
+        "x": -42,
+        "z": -2915,
+        "L": 172,
+        "maxGradePct": 49.2,
+        "atS": 12,
+        "hump": true
+      },
+      {
+        "n": "燊海井路",
+        "x": -196,
+        "z": -2839,
+        "L": 171,
+        "maxGradePct": 56.4,
+        "atS": 159,
+        "hump": true
+      }
+    ],
+    "maxGradeNonHumpPct": 28,
+    "maxGradeNonHumpName": "迎宾大道"
   }
 }
