@@ -15,7 +15,8 @@
 3. 用户说"写入" → 写入 + 提交 + 推送 + 同步在线资料库（一次做完，不分步等确认）
 
 ### 同步在线资料库
-- 主文件节点 `R19F732FxRdJVdojhEwuWg`（个人空间 `yLX7B8BQY18UfTrvwLD6AX`）
+- **主文件节点 `JWRpxzTTWGeULRnUqiA5sL`**（2026-12-24 22:20 起，当前账号 Nacht 个人空间 `yYr47YOYYV0s6g5RB5p9fn`，链接 https://www.workbuddy.cn/space/d/JWRpxzTTWGeULRnUqiA5sL ，已含 R10）
+- 旧节点 `R19F732FxRdJVdojhEwuWg`（个人空间 `yLX7B8BQY18UfTrvwLD6AX`）属账号 **deck**（uid `eb1912a2-7b57-4e73-aeae-711694219960`），当前账号 myRole=`invalid`，读写均 `12607 permission denied`，自己也改不了协作者；除非用户在 deck 账号下授权，否则不再同步旧节点
 - 先比对在线 `contentVersion` 与本地文件时间，**条目双向核对**（防单边缺失），以较新者为基底整篇覆盖上传
 - **不要整篇回写覆盖本地**：从在线取回的内容会带入 `****` 转义残留与列表项多余空行。正确做法是以 `git show main:workbuddy/进度主文件.md` 为基底、只追加本轮段落
 
