@@ -12,5 +12,8 @@ zigong-game/dist/
 .DS_Store
 Thumbs.db
 
-# 本地工作记忆（Reviewer 内部日志；对外产出在 workbuddy/）
-.workbuddy/
+# 本地工作记忆
+# .workbuddy/memory/ 入库（跨设备接续用：换电脑后读日志即可接上进度）
+# .workbuddy/tmp/ 不入库（取证临时产物，约 52 MB：解码的地形 JSON、截图、复算脚本副本）
+.workbuddy/*
+!.workbuddy/memory/
