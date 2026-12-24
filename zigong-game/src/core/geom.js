@@ -47,3 +47,13 @@ export function clipDiag(poly, sign) {   // 归一化格坐标下保留 sign*(u+
   }
   return out;
 }
+
+// 追加一个四边形到可变顶点数组（pos/nor/col/uv/idx），绕序与法线/颜色/UV 布局与原 game.js 实现一致。
+export function pushQuad(pos, nor, col, uv, idx, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, nx, ny, nz, r, g, b, u0, v0, u1, v1) {
+  const base = pos.length / 3;
+  pos.push(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz);
+  nor.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
+  col.push(r, g, b, r, g, b, r, g, b, r, g, b);
+  if (uv) uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
+  idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
+}
