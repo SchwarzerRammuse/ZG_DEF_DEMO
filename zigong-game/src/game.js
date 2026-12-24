@@ -1450,8 +1450,9 @@ function buildBridges() {
   // V4.0 P0-1 指标（只量化、不改行为）：deckY 目前是绝对高程（0.12..H），与地形无关联——
   // 记录每条桥「桥面 − 地形」的净空（负 = 地形高于桥面 = 被埋），供 check-ground 打印 / WARN。
   const brStat = { ways: 0, samples: 0, skippedShort: 0, midBuried: 0, midLow: 0, spanBuried: 0, spanLow: 0, buriedWays: 0, zeroWays: 0,
+    liftedWays: 0, maxLiftM: 0, humpSuspect: 0, humpSuspects: [],
     spanMinClearM: 1e9, spanMinClearName: '', spanMaxBuryM: 0, spanMaxBuryName: '',
-    minClearM: 1e9, minClearName: '', maxBuryM: 0, maxBuryName: '', midBuriedList: [] };
+    minClearM: 1e9, minClearName: '', maxBuryM: 0, maxBuryName: '', midBuriedList: [], mode: 'relative' };
   for (const r of DATA.roads) {
     if (!r.b || r.c > 2 || r.w < 6 || r.tn) continue;
     const p = r.p, n = p.length >> 1;
@@ -1471,9 +1472,32 @@ function buildBridges() {
     q.push([p[(n - 1) * 2], p[(n - 1) * 2 + 1], L]);
     const H = r.c === 0 ? (r.w >= 14 ? 3.0 : 2.4) : r.c === 1 ? 2.0 : 1.4;
     const ramp = Math.min(22, L * 0.3);
-    const deckY = (s) => 0.12 + H * Math.min(1, s / ramp, (L - s) / ramp);
+    // V4.0 P0-1②：桥面改相对地形——基线 = 两端地形线性插值（桥头各按自身地面落位，沿用 +0.12 铺装），
+    //   纵断面沿用 0.12 + H·prof(s)；按全线采样点求「桥面低于地形」的最大欠量 needLift：
+    //   needLift ≤ 5 m → 非跨山脊桥：桥面 = max(端点插值基线 + 纵断面, 地形 + 0.05)，地形局部凸起处桥面跟随抬升（引道端点仍贴地，不悬空）；
+    //   needLift > 5 m → 跨山脊疑似误标（humpSuspect）：不抬升（否则会成 15–21 m 悬崖高架），保持基线纵断面、单独判定。
+    const HUMP_LIFT_MAX = 5.0;
+    const eA = terrSample(q[0][0], q[0][1]), eB = terrSample(q[q.length - 1][0], q[q.length - 1][1]);
+    const prof = (s) => Math.min(1, s / ramp, (L - s) / ramp);
+    const deckNom = (s) => eA + (eB - eA) * (s / L) + 0.12 + H * prof(s);
+    let needLift = 0;
+    for (let i = 0; i < q.length; i++) { const d = terrSample(q[i][0], q[i][1]) - deckNom(q[i][2]); if (d > needLift) needLift = d; }
+    const humpSuspect = needLift > HUMP_LIFT_MAX;
+    let lift = 0;   // 本桥最大抬升量（桥面超出基线纵断面的幅度，仅统计用）
+    const ys = q.map(([x, z, s]) => {
+      const nom = deckNom(s);
+      if (humpSuspect) return nom;
+      const v = Math.max(nom, terrSample(x, z) + 0.05);
+      if (v - nom > lift) lift = v - nom;
+      return v;
+    });
+    const deckY = (s) => {   // 沿 q 对 ys 线性插值（桥墩等中间 s 取值用）
+      let j = 0; while (j < q.length - 2 && q[j + 1][2] < s) j++;
+      const segL = q[j + 1][2] - q[j][2] || 1, t = Math.max(0, Math.min(1, (s - q[j][2]) / segL));
+      return ys[j] + (ys[j + 1] - ys[j]) * t;
+    };
     const hw = r.w / 2;
-    // --- V4.0 P0-1 指标：桥面净空 / 被埋（沿加密采样点，桥面中线；只量化，不改行为）---
+    // --- V4.0 P0-1 指标：桥面净空 / 被埋（沿加密采样点，桥面中线；P0-1② 起桥面已相对地形，用于验证）---
     {
       const midS = L / 2;
       // 「主跨段」= s ∈ [ramp, L-ramp]（桥面纵断面平台段；L ≤ 2·ramp 时整条都算）；引道两端贴地（deckY≈0.12）属设计，不计入净空口径
@@ -1495,6 +1519,11 @@ function buildBridges() {
       if (!spanN) { spanMinCl = minCl; spanMaxBury = maxBury; }
       const nm = r.n || '(未命名)';
       brStat.ways++; brStat.samples += q.length;
+      if (lift > 0.01) { brStat.liftedWays++; if (lift > brStat.maxLiftM) brStat.maxLiftM = lift; }
+      if (humpSuspect) {
+        brStat.humpSuspect++;
+        brStat.humpSuspects.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), eA: +eA.toFixed(2), eB: +eB.toFixed(2), needLift: +needLift.toFixed(2), spanMinCl: +spanMinCl.toFixed(2) });
+      }
       if (midCl < 0) {
         brStat.midBuried++;
         brStat.midBuriedList.push({ n: nm, x: +q[0][0].toFixed(0), z: +q[0][1].toFixed(0), c: r.c, w: r.w, L: +L.toFixed(0), midCl: +midCl.toFixed(2), midTy: +midTy.toFixed(2), midDy: +midDy.toFixed(2), maxBury: +Math.max(0, maxBury).toFixed(2), spanMinCl: +spanMinCl.toFixed(2) });
@@ -1562,7 +1591,8 @@ function buildBridges() {
         let tx = q[j + 1][0] - q[j][0], tz = q[j + 1][1] - q[j][1];
         const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
         const px = q[j][0] + (q[j + 1][0] - q[j][0]) * tt, pz = q[j][1] + (q[j + 1][1] - q[j][1]) * tt;
-        const top = deckY(s) - 1.05, bot = -2.4;
+        // 桥墩底：V4.0 P0-1② 改随桥位地形（原来固定 -2.4 绝对高程，桥面改相对地形后会把桥墩悬在半空）
+        const top = deckY(s) - 1.05, bot = Math.min(-2.4, terrSample(px, pz) - 1.5);
         if (top - bot < 1.2) continue;
         obox(px, (top + bot) / 2, pz, tx, tz, 0.75, (top - bot) / 2, hw * 0.62, 170, 166, 158);
       }
@@ -1592,6 +1622,8 @@ function buildBridges() {
   BR_COUNT = nBridge;
   brStat.minClearM = +brStat.minClearM.toFixed(2); brStat.maxBuryM = +brStat.maxBuryM.toFixed(2);
   brStat.spanMinClearM = +brStat.spanMinClearM.toFixed(2); brStat.spanMaxBuryM = +brStat.spanMaxBuryM.toFixed(2);
+  brStat.maxLiftM = +brStat.maxLiftM.toFixed(2);
+  brStat.humpSuspects.sort((a, b) => b.needLift - a.needLift);
   brStat.midBuriedList.sort((a, b) => a.midCl - b.midCl);
   window.__zgBridges = { ways: nBridge, segs: BR_SEGS.length, stat: brStat };
 }
