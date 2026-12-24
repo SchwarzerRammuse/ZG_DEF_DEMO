@@ -117,3 +117,5 @@ await page.screenshot({ path: name });
 - **探针「卡住」先怀疑启动异常，而不是等超时**：`waitForFunction('window.__zgBooted === true')` 在启动抛异常时不会立刻失败，页面 CPU 接近 0 就是征兆；此时应先在页面里抓 console error（或直接看 `node --check` 之外的运行时错误），别盲目重跑。
 - **本机内存紧张时探针极慢**：free 内存 ~1 GB 时，一次 `check-ground` 要 5–10 分钟，perf 数字不可信；**不要并行跑两个浏览器探针**，会互相拖死。
 - 截图是白天 `time=1` 时阴影/颜色最稳定，对比实景照片统一用 `time=1`。
+
+- **进度 47（2026-12-24）**：高处小塘 noMask 后 `bridge-whitelist.json` v5 清空（`allow: []`，hump 3→0 全部销账）；`check-ground --gate` 主跨被埋 0、>30% 纵坡 0（非 hump 最大 28%），仅 3 条主跨净空 <0.5 m WARN（最小 0.05）；水域多边形被埋 0.4%（dinomuseum 0%），perf PASSED 38/42.7/45.1/51.8 fps。

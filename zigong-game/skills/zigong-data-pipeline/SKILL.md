@@ -55,3 +55,5 @@ const polyArea = p => { let a = 0; for (let i=0,j=p.length-2;i<p.length;j=i,i+=2
 2. 新地标要同时登记到：`tools/landmarks.mjs`（单一数据源，先改这里）；`src/game.js` 的 `LM` 数组 + 调度行 + builder；`tools/build-data.mjs` 的 `NOBUILD`（尚未 import landmarks，注意同步）。
 3. 改完 buildings：同步 `meta.counts.buildings`；重跑 `process-terrain.mjs`；`build:all` + `smoke`。
 4. 新加/修改的脚本写完先 `node --check`，能重跑两次验证幂等再入库。
+
+- **进度 47 地形/水面口径（2026-12-24）**：`process-terrain.mjs` 对 <80,000 m² 且自然高程极差 ≤2 m、最低点 >2 m 的高处小塘（34 片）跳过 `waterMask`（不再被 cell 模式削成 ~150 m 的 0.1 m 假坑）；`game.js waterYFor` ② 极差阈值同步 2.0 m，`buildNature` 贴地条件为 `mx-mn>4 || mn>WATER_Y+1.5`。结果：路廊陡坡 8,920→8,417、圈内陡坡 298→141、hump 3→0、主跨被埋 0、水域被埋 0.4%。

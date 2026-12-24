@@ -1,10 +1,6 @@
 {
-  "version": 4,
+  "version": 5,
   "updated": "2026-12-24",
-  "note": "V4.0 P0-1③ 桥面净空硬门禁白名单：仅允许『跨山脊疑似误标』(needLift > 5 m，桥面按基线纵断面未抬升) 的桥在此登记；按 (x,z) ±5 m 与运行时 stat.humpSuspects 匹配。未登记的 humpSuspect 使 --gate FAIL；登记项不再出现在 humpSuspects 时 GATE WARN 提示销账。v4（2026-12-24，R6 核对后改写 reason）：白名单=挂账不是修复——这 3 条在游戏里主跨仍被埋 −9.13/−9.02/−7.83 m，GATE OK 只因已登记。地形实测为 55 m 网格上 60–74 m 深沟/陡坎（燊海井路两条基线纵坡 35.5%/42.8%，桥头落在沟底），bridge=yes layer=1 标签与地形剖面矛盾；pending 阶段 B/C 道路断面（高架单列/沿崖分段）验收标准：humpSuspects=0、白名单空、主跨净空 ≥0.5 m。",
-  "allow": [
-    { "x": -42, "z": -2915, "ticket": "overpass-layer1", "reason": "燊海井路（way 1215715410，bridge=yes layer=1 primary）：疑似 DEM 深沟/悬崖段被标成 bridge，基线纵坡 35.5%，游戏内主跨仍被埋 −9.13 m；挂账，非已修复。销账：阶段 B/C 沿崖/跨谷分段或桥面抬升方案，验收 humpSuspects=0 + 主跨净空 ≥0.5 m" },
-    { "x": -196, "z": -2839, "ticket": "overpass-layer1", "reason": "燊海井路（way 1215715411，bridge=yes layer=1 primary）：同片深沟/悬崖段，基线纵坡 42.8%，游戏内主跨仍被埋 −7.83 m；挂账，非已修复。销账同上" },
-    { "x": -2216, "z": 5733, "ticket": "overpass-layer1", "reason": "迎宾大道（way 1161614753，bridge=yes layer=1 primary）：邻近 40.8 m 落差陡坎/悬崖，游戏内主跨仍被埋 −9.02 m；挂账，非已修复。销账同上" }
-  ]
+  "note": "V4.0 P0-1③ 桥面净空硬门禁白名单：仅允许『跨山脊疑似误标』(needLift > 5 m，桥面按基线纵断面未抬升) 的桥在此登记；按 (x,z) ±5 m 与运行时 stat.humpSuspects 匹配。未登记的 humpSuspect 使 --gate FAIL；登记项不再出现在 humpSuspects 时 GATE WARN 提示销账。v5（2026-12-24，进度 47 销账）：高处小塘不再被水掩膜挖成 0.1 m 深坑后，humpSuspect 3→0，三条白名单全部销账清空；当前主跨被埋 0 条、主跨净空<0.5m 3 条 WARN（最小 0.05 m），非 hump 最大纵坡 28%。后续若再现 hump 需重新登记。",
+  "allow": []
 }

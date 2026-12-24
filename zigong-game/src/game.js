@@ -169,9 +169,9 @@ function waterYFor(poly) {
     const y = best.c.base + 0.15;
     if (ts.filter((t) => t < y - 0.5).length / m <= 0.25) return y;
   }
-  // ② 整片基本同高（极差 ≤1.5 m）且明显高于河道水位：水面贴到最高地面之上 0.12 m，
-  //    既不被埋也不会悬空（实测 lanternworld 湖 55.8% 被埋属此类）。
-  if (tMax - tMin <= 1.5 && tMax > WATER_Y + 0.3) return tMax + 0.12;
+  // ② 整片基本同高（极差 ≤2.0 m，与 process-terrain noMask 同口径）且明显高于河道水位：水面贴到最高地面之上 0.12 m，
+  //    既不被埋也不会悬空（实测 elevated 小塘；lanternworld 湖 55.8% 被埋属此类）。
+  if (tMax - tMin <= 2.0 && tMax > WATER_Y + 0.3) return tMax + 0.12;
   // ③ 其余水域：只有 ≥85% 采样点与中位数相差 ≤1 m 才抬到中位数 + 0.12 m；
   //    否则保持河道水位，避免把跨河岸的水面抬成悬空水片。
   if (med <= WATER_Y + 0.3) return WATER_Y;
@@ -1870,7 +1870,8 @@ function buildNature() {
         area = Math.abs(area) / 2;
         if (area < 80000) {
           for (let i = 0; i < p.length; i += 2) { const t = terrSample(p[i], p[i + 1]); if (t < mn) mn = t; if (t > mx) mx = t; }
-          if (mx - mn > 4) steep = true;
+          // 进度 47：即使坡度不大，若回落河道水位时整片地形都远高于水面（mn > WATER_Y+1.5），平面水片会被 100% 被埋 → 改贴地
+          if (mx - mn > 4 || mn > WATER_Y + 1.5) steep = true;
         }
       }
       (steep ? drapeW : flatW).push(w);

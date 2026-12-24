@@ -138,6 +138,20 @@ function pointInPoly(x, z, p) {
 }
 const smoothstep = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const inWaterPoly = (x, z) => { for (const wp of waterPolys) { if (x < wp.bb[0] || x > wp.bb[2] || z < wp.bb[1] || z > wp.bb[3]) continue; if (pointInPoly(x, z, wp.p)) return true; } return false; };
+// V4.0 A3（进度 47）：高处小水面（<80,000 m²）若自然高程基本同高（极差 ≤2 m）且明显高于河面（min >2 m），
+//   不做水掩膜 —— 否则 cell 模式会把 ~40 m 小塘周围 3×3 格点全削成 0.1 m，形成 15–20 m 假坑与断崖（dinomuseum/shenhai/fangte 实测）。
+//   水面由 game.js waterYFor ②/③ 抬到本地高程（或贴地），与地形同高不悬空。
+for (const wp of waterPolys) {
+  const p = wp.p; let ar = 0;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) ar += p[j] * p[i + 1] - p[i] * p[j + 1];
+  const area = Math.abs(ar) / 2; if (area >= 80000) continue;
+  const [bx0, bz0, bx1, bz1] = wp.bb; const pts = [];
+  for (let i = 0; i < p.length; i += 2) pts.push([p[i], p[i + 1]]);
+  const step = Math.max(12, Math.sqrt(area) / 8);
+  for (let z = bz0 + step / 2; z < bz1; z += step) for (let x = bx0 + step / 2; x < bx1; x += step) if (pointInPoly(x, z, p)) pts.push([x, z]);
+  let mn = 1e9, mx = -1e9; for (const [x, z] of pts) { const t = natAt(x, z); if (t < mn) mn = t; if (t > mx) mx = t; }
+  if (mx - mn <= 2.0 && mn > 2.0) { wp.noMask = true; console.log('water noMask (高处小塘不动地形):', wp.bb.map(v => Math.round(v)).join(','), 'area', Math.round(area), 'nat', mn.toFixed(1), '-', mx.toFixed(1)); }
+}
 // V3.8.1 水面掩膜（修 R3 P0）：只对水域多边形本身清零，不做 w/2+40 m 水平走廊、不削沿岸山体
 //   ZG_T_WATMASK=cell（默认）：与 water 多边形相交的网格单元 4 角节点清零（膨胀半格）
 //   ZG_T_WATMASK=poly：只把落在 water 多边形内的节点清零
@@ -147,6 +161,7 @@ const waterCore = new Uint8Array(N);   // 节点落在 water 多边形内部（�
 {
   const mark = (ix, iz) => { if (ix >= 0 && ix < nx && iz >= 0 && iz < nz) waterMask[iz * nx + ix] = 1; };
   for (const wp of waterPolys) {
+    if (wp.noMask) continue;
     const [bx0, bz0, bx1, bz1] = wp.bb;
     const i0 = Math.max(0, Math.floor((bx0 - x0) / dx) - 1), i1 = Math.min(nx - 2, Math.floor((bx1 - x0) / dx) + 1);
     const j0 = Math.max(0, Math.floor((bz0 - z0) / dz) - 1), j1 = Math.min(nz - 2, Math.floor((bz1 - z0) / dz) + 1);

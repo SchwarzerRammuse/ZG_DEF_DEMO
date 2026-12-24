@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T07:54:17.455Z",
+  "date": "2026-12-24T08:31:01.861Z",
   "layers": [
     {
       "layer": 1,
@@ -63,7 +63,7 @@
       "deepAreaPct": 0,
       "rangeMean": 0,
       "rangeMax": 0.001,
-      "gapMin": 0.052,
+      "gapMin": 0.051,
       "gapMax": 0.052
     },
     {
@@ -133,27 +133,27 @@
     },
     {
       "layer": 6,
-      "tris": 7614,
-      "areaKm2": 6.68,
-      "penTris": 37,
-      "penAreaPct": 0.197,
+      "tris": 7312,
+      "areaKm2": 6.633,
+      "penTris": 44,
+      "penAreaPct": 0.223,
       "deepTris": 64,
-      "deepAreaPct": 0.522,
-      "rangeMean": 0.1266,
+      "deepAreaPct": 0.526,
+      "rangeMean": 0.1395,
       "rangeMax": 26.033,
       "gapMin": -2.964,
       "gapMax": 26.628
     },
     {
       "layer": 6,
-      "tris": 132,
-      "areaKm2": 0.004,
+      "tris": 1229,
+      "areaKm2": 0.05,
       "penTris": 0,
       "penAreaPct": 0,
       "deepTris": 0,
       "deepAreaPct": 0,
-      "rangeMean": 0,
-      "rangeMax": 0,
+      "rangeMean": 0.0001,
+      "rangeMax": 0.001,
       "gapMin": 0.06,
       "gapMax": 0.06
     },
@@ -161,11 +161,11 @@
       "layer": 6,
       "tris": 24766,
       "areaKm2": 1.972,
-      "penTris": 8235,
-      "penAreaPct": 36.913,
-      "deepTris": 16271,
-      "deepAreaPct": 62.53,
-      "rangeMean": 0.4189,
+      "penTris": 8233,
+      "penAreaPct": 36.91,
+      "deepTris": 16287,
+      "deepAreaPct": 62.55,
+      "rangeMean": 0.4195,
       "rangeMax": 2.854,
       "gapMin": -2.999,
       "gapMax": 0.148
@@ -218,15 +218,15 @@
         {
           "id": "shenhai",
           "baseY": 55.83,
-          "terrMin": 19.89,
+          "terrMin": 52.33,
           "terrMax": 57.14,
-          "worstGapM": 11.27,
+          "worstGapM": 2.32,
           "plinth": {
             "top": 55.83,
-            "bottom": 49.97,
+            "bottom": 53.09,
             "w": 66.5,
             "d": 64.5,
-            "terrMin": 50.77,
+            "terrMin": 53.89,
             "terrMax": 55.78
           },
           "manual": false,
@@ -236,15 +236,15 @@
         {
           "id": "dinomuseum",
           "baseY": 24.32,
-          "terrMin": 3.3,
-          "terrMax": 24.15,
-          "worstGapM": 8.03,
+          "terrMin": 20.94,
+          "terrMax": 24.31,
+          "worstGapM": 2.09,
           "plinth": {
             "top": 24.32,
-            "bottom": 13.7,
+            "bottom": 21.44,
             "w": 140.7,
             "d": 82.4,
-            "terrMin": 14.5,
+            "terrMin": 22.24,
             "terrMax": 24.27
           },
           "manual": false,
@@ -254,7 +254,7 @@
         {
           "id": "fangte",
           "baseY": 13.5,
-          "terrMin": 6.14,
+          "terrMin": 12.64,
           "terrMax": 14.2,
           "worstGapM": 1.19,
           "plinth": {
@@ -449,7 +449,7 @@
   },
   "water": {
     "total": {
-      "areaM2": 6683448,
+      "areaM2": 6683442,
       "buriedPct": 0.4
     },
     "river": {
@@ -462,7 +462,7 @@
         "buriedPct": 0
       },
       "shenhai": {
-        "areaM2": 2548,
+        "areaM2": 2549,
         "buriedPct": 0
       },
       "dinomuseum": {
@@ -499,53 +499,16 @@
     "ways": 186,
     "samples": 8270,
     "skippedShort": 5,
-    "midBuried": 1,
-    "midLow": 4,
-    "spanBuried": 3,
-    "spanLow": 6,
-    "buriedWays": 3,
+    "midBuried": 0,
+    "midLow": 2,
+    "spanBuried": 0,
+    "spanLow": 3,
+    "buriedWays": 0,
     "zeroWays": 186,
     "liftedWays": 4,
-    "maxLiftM": 3.34,
-    "humpSuspect": 3,
-    "humpSuspects": [
-      {
-        "n": "燊海井路",
-        "x": -42,
-        "z": -2915,
-        "c": 0,
-        "w": 14,
-        "L": 172,
-        "eA": 11.64,
-        "eB": 72.73,
-        "needLift": 9.13,
-        "spanMinCl": -9.13
-      },
-      {
-        "n": "迎宾大道",
-        "x": -2216,
-        "z": 5733,
-        "c": 0,
-        "w": 14,
-        "L": 574,
-        "eA": 21.39,
-        "eB": 47.98,
-        "needLift": 9.02,
-        "spanMinCl": -9.02
-      },
-      {
-        "n": "燊海井路",
-        "x": -196,
-        "z": -2839,
-        "c": 0,
-        "w": 14,
-        "L": 171,
-        "eA": 73.12,
-        "eB": 0.09,
-        "needLift": 7.83,
-        "spanMinCl": -7.83
-      }
-    ],
+    "maxLiftM": 2.89,
+    "humpSuspect": 0,
+    "humpSuspects": [],
     "spanBuriedNonHump": 0,
     "spanLowNonHump": 3,
     "spanBuriedList": [],
@@ -569,65 +532,32 @@
         "spanMinCl": 0.05
       },
       {
-        "n": "迎宾大道",
-        "x": -2752,
-        "z": 5528,
+        "n": "燊海井路",
+        "x": -196,
+        "z": -2839,
         "c": 0,
         "w": 14,
-        "L": 572,
+        "L": 171,
         "spanMinCl": 0.05
       }
     ],
     "spanMinClearNonHumpM": 0.05,
-    "spanMinClearNonHumpName": "迎宾大道",
-    "spanMinClearM": -9.13,
+    "spanMinClearNonHumpName": "燊海井路",
+    "spanMinClearM": 0.05,
     "spanMinClearName": "燊海井路",
-    "spanMaxBuryM": 9.13,
-    "spanMaxBuryName": "燊海井路",
-    "minClearM": -9.13,
+    "spanMaxBuryM": 0,
+    "spanMaxBuryName": "",
+    "minClearM": 0.05,
     "minClearName": "燊海井路",
-    "maxBuryM": 9.13,
-    "maxBuryName": "燊海井路",
-    "midBuriedList": [
-      {
-        "n": "迎宾大道",
-        "x": -2216,
-        "z": 5733,
-        "c": 0,
-        "w": 14,
-        "L": 574,
-        "midCl": -5.27,
-        "midTy": 43.06,
-        "midDy": 37.79,
-        "maxBury": 9.02,
-        "spanMinCl": -9.02
-      }
-    ],
+    "maxBuryM": 0,
+    "maxBuryName": "",
+    "midBuriedList": [],
     "mode": "relative",
-    "gradeOver30": 2,
+    "gradeOver30": 0,
     "gradeOver30NonHump": 0,
     "gradeList": [],
-    "gradeWarnList": [
-      {
-        "n": "燊海井路",
-        "x": -42,
-        "z": -2915,
-        "L": 172,
-        "maxGradePct": 49.2,
-        "atS": 12,
-        "hump": true
-      },
-      {
-        "n": "燊海井路",
-        "x": -196,
-        "z": -2839,
-        "L": 171,
-        "maxGradePct": 56.4,
-        "atS": 159,
-        "hump": true
-      }
-    ],
+    "gradeWarnList": [],
     "maxGradeNonHumpPct": 28,
-    "maxGradeNonHumpName": "迎宾大道"
+    "maxGradeNonHumpName": "大太路"
   }
 }

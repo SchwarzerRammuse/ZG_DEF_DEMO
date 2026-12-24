@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T05:23:37.605Z",
+  "date": "2026-12-24T08:32:40.043Z",
   "thrM": 80,
   "method": "桥候选口径同 buildBridges（b&&c<=2&&w>=6&&!tn&&L>=14）；每 ≤4 m 采样点；水体 = DATA.water 多边形 + DATA.waters 河道中线±w/2；dWaterM = 采样点到水体最小距离（0=压在水面）",
   "summary": {
@@ -635,51 +635,5 @@
       "L": 606
     }
   ],
-  "humpSuspects": [
-    {
-      "n": "燊海井路",
-      "x": -42,
-      "z": -2915,
-      "c": 0,
-      "w": 14,
-      "L": 172,
-      "eA": 11.64,
-      "eB": 72.73,
-      "needLift": 9.13,
-      "spanMinCl": -9.13,
-      "dWaterM": 24.5,
-      "beyondThr": false,
-      "crossesWater": false
-    },
-    {
-      "n": "迎宾大道",
-      "x": -2216,
-      "z": 5733,
-      "c": 0,
-      "w": 14,
-      "L": 574,
-      "eA": 21.39,
-      "eB": 47.98,
-      "needLift": 9.02,
-      "spanMinCl": -9.02,
-      "dWaterM": 53,
-      "beyondThr": false,
-      "crossesWater": false
-    },
-    {
-      "n": "燊海井路",
-      "x": -196,
-      "z": -2839,
-      "c": 0,
-      "w": 14,
-      "L": 171,
-      "eA": 73.12,
-      "eB": 0.09,
-      "needLift": 7.83,
-      "spanMinCl": -7.83,
-      "dWaterM": 10,
-      "beyondThr": false,
-      "crossesWater": false
-    }
-  ]
+  "humpSuspects": []
 }

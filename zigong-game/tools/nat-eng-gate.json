@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T08:18:54.130Z",
+  "date": "2026-12-24T08:27:49.197Z",
   "grid": {
     "nx": 397,
     "nz": 353,
@@ -273,17 +273,17 @@
       "downOver2": 6,
       "maxAbsM": 2.9,
       "maxAtWay": 1096170380,
-      "withBaseY": 928,
+      "withBaseY": 827,
       "buckets": {
         "hasBY": {
-          "n": 928,
+          "n": 827,
           "fail": 0,
           "up": 0,
           "down": 0,
           "maxAbsM": 0
         },
         "noBY": {
-          "n": 8807,
+          "n": 8908,
           "fail": 9,
           "up": 3,
           "down": 6,
@@ -368,12 +368,12 @@
     },
     "road": {
       "samples": 118235,
-      "steepStepsOver8pct": 8920,
-      "steepSegments": 772,
-      "steepMaxPct": 145.5,
+      "steepStepsOver8pct": 8417,
+      "steepSegments": 744,
+      "steepMaxPct": 140.4,
       "steepMaxAt": [
-        7,
-        -2918
+        -5244,
+        5930
       ],
       "coreNodes": 6739,
       "natAdjFailOver2m": 1165,
@@ -387,15 +387,15 @@
         "cliffMinM": 15,
         "distThresholdM": 120,
         "steepSteps": {
-          "nearCliff": 2862,
-          "farFromCliff": 6058,
-          "nearCliffInLandmarkRange": 298,
-          "nearCliffOutsideLandmarkRange": 2564
+          "nearCliff": 2432,
+          "farFromCliff": 5985,
+          "nearCliffInLandmarkRange": 141,
+          "nearCliffOutsideLandmarkRange": 2291
         },
         "steepWays": {
-          "nearCliff": 224,
-          "farFromCliff": 548,
-          "nearCliffBridgeTag": 5,
+          "nearCliff": 197,
+          "farFromCliff": 547,
+          "nearCliffBridgeTag": 3,
           "nearCliffTunnel": 4
         },
         "coreFailNodes": {
