@@ -313,6 +313,8 @@ const gateBld = { n: bN, failOver2: bFail, upOver2: bUp2, downOver2: bDn2, maxAb
 // 路廊：纵坡 ≤ 8%（沿 w≥5 道路每 ≤10 m 采样）；路廊核心节点 vs 相邻 NAT 节点高差 ≤ 2 m
 let rSamp = 0, rSteepSteps = 0, rSteepSegs = 0, rSteepMax = 0, rMaxAt = null;
 let rStepNear = 0, rStepFar = 0, rWayNear = 0, rWayFar = 0;
+let rStepInLm = 0, rStepOutLm = 0, rNearWayBridgeTag = 0, rNearWayTunnel = 0;
+const inLmRange = (x, z) => { for (const l of LANDMARKS) if (Math.hypot(x - l.x, z - l.z) <= l.r + 150) return true; return false; };
 for (const r of D.roads || []) {
   if (r.w < 5) continue;
   let segBad = false, segMinCliff = 1e9;
@@ -328,12 +330,15 @@ for (const r of D.roads || []) {
         rSteepSteps++; segBad = true;
         if (sl > rSteepMax) { rSteepMax = sl; rMaxAt = [Math.round(X), Math.round(Z)]; }
         const cd = distToCliff(X, Z); if (cd < segMinCliff) segMinCliff = cd;
-        if (cd <= 120) rStepNear++; else rStepFar++;
+        if (cd <= 120) {
+          rStepNear++;
+          if (inLmRange(X, Z)) rStepInLm++; else rStepOutLm++;
+        } else rStepFar++;
       }
       prev = cur;
     }
   }
-  if (segBad) { rSteepSegs++; if (segMinCliff <= 120) rWayNear++; else rWayFar++; }
+  if (segBad) { rSteepSegs++; if (segMinCliff <= 120) { rWayNear++; if (r.b) rNearWayBridgeTag++; if (r.tn || /隧道/.test(r.n || '')) rNearWayTunnel++; } else rWayFar++; }
 }
 let roadN = 0, roadNbFail = 0, roadNbMax = 0, roadNbAt = null, roadNoNb = 0, roadNbNear = 0, roadNbFar = 0;
 for (let iz = 1; iz < nz - 1; iz++) for (let ix = 1; ix < nx - 1; ix++) {
@@ -356,10 +361,11 @@ const gateRoad = {
   coreNodes: roadN, natAdjFailOver2m: roadNbFail, natAdjMaxM: +roadNbMax.toFixed(1), natAdjMaxAt: roadNbAt, noNatNeighbor: roadNoNb,
   cliffAttr: {
     cliffMinM: 15, distThresholdM: 120,
-    steepSteps: { nearCliff: rStepNear, farFromCliff: rStepFar },
-    steepWays: { nearCliff: rWayNear, farFromCliff: rWayFar },
+    steepSteps: { nearCliff: rStepNear, farFromCliff: rStepFar, nearCliffInLandmarkRange: rStepInLm, nearCliffOutsideLandmarkRange: rStepOutLm },
+    steepWays: { nearCliff: rWayNear, farFromCliff: rWayFar, nearCliffBridgeTag: rNearWayBridgeTag, nearCliffTunnel: rNearWayTunnel },
     coreFailNodes: { nearCliff: roadNbNear, farFromCliff: roadNbFar },
-    handoffNote: '≤120 m 陡坎同源留 A3 处理；>120 m 天然坡/中线切换显式移交 C5（移交非销账）',
+    landmarkRangeNote: '地标影响圈 = 距地标中心 ≤ r+150 m；近陡坎陡坡大部分在圈外（普通山路），需 C5 道路工程（高架/隧道/挡墙/路堑）承接',
+    handoffNote: '≤120 m 陡坎同源留 A3 处理；>120 m 天然坡/中线切换显式移交 C5（移交非销账）；圈外普通山路同属 C5 道路工程，待 WB 复核口径',
   },
   pass: rSteepSteps === 0 && roadNbFail === 0,
 };

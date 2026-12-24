@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T08:05:56.652Z",
+  "date": "2026-12-24T08:18:54.130Z",
   "grid": {
     "nx": 397,
     "nz": 353,
@@ -388,17 +388,22 @@
         "distThresholdM": 120,
         "steepSteps": {
           "nearCliff": 2862,
-          "farFromCliff": 6058
+          "farFromCliff": 6058,
+          "nearCliffInLandmarkRange": 298,
+          "nearCliffOutsideLandmarkRange": 2564
         },
         "steepWays": {
           "nearCliff": 224,
-          "farFromCliff": 548
+          "farFromCliff": 548,
+          "nearCliffBridgeTag": 5,
+          "nearCliffTunnel": 4
         },
         "coreFailNodes": {
           "nearCliff": 62,
           "farFromCliff": 1103
         },
-        "handoffNote": "≤120 m 陡坎同源留 A3 处理；>120 m 天然坡/中线切换显式移交 C5（移交非销账）"
+        "landmarkRangeNote": "地标影响圈 = 距地标中心 ≤ r+150 m；近陡坎陡坡大部分在圈外（普通山路），需 C5 道路工程（高架/隧道/挡墙/路堑）承接",
+        "handoffNote": "≤120 m 陡坎同源留 A3 处理；>120 m 天然坡/中线切换显式移交 C5（移交非销账）；圈外普通山路同属 C5 道路工程，待 WB 复核口径"
       },
       "pass": false
     }
