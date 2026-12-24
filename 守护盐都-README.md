@@ -563,3 +563,4 @@ node tools/build-data.mjs      # 仅在改了原始数据时需要
 - 数据侧台地为**实验路径**（默认关，`ZG_T_PAD=1` 开启），是否可行待 NAT/ENG 分类（R5 口径）落地后重判；当前数据与冻结基线逐字节一致。
 - 门禁：`check-ground --gate` 对带台基地标改为"台基覆盖校验"，`manual` / `bboxOutlier` 走 WARN；`check-stats` 标头改读 `package.json` version。
 - 详见 `重构整改计划_V4.0_2026-12-24.md`（A3 节 V4.2 修订）与 `下一步开发计划.md`「进度更新 27」。
+- 线性地标（自流井老街 / 贡井老街 / 艾叶古镇）范围远超台地与门禁口径，A/B 证明是 V3.8.2 就存在的沿线失配（最大被埋 19–35 m）；现由 `tools/landmark-probe.mjs` 与 `check-ground` 量化并 WARN，修复见任务卡 #24（建议放阶段 C）。

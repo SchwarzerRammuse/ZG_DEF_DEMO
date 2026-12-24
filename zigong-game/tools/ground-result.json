@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T03:42:16.675Z",
+  "date": "2026-12-24T03:48:25.215Z",
   "layers": [
     {
       "layer": 1,
@@ -181,7 +181,8 @@
             "terrMax": 6.4
           },
           "manual": false,
-          "bboxOutlier": false
+          "bboxOutlier": false,
+          "fullRange": null
         },
         {
           "id": "salt",
@@ -191,14 +192,15 @@
           "worstGapM": 1.93,
           "plinth": {
             "top": 11.05,
-            "bottom": 7.68,
-            "w": 104,
-            "d": 87,
-            "terrMin": 8.48,
+            "bottom": 6.63,
+            "w": 119,
+            "d": 105.5,
+            "terrMin": 7.43,
             "terrMax": 11
           },
           "manual": false,
-          "bboxOutlier": false
+          "bboxOutlier": false,
+          "fullRange": null
         },
         {
           "id": "shenhai",
@@ -215,7 +217,8 @@
             "terrMax": 10.9
           },
           "manual": false,
-          "bboxOutlier": false
+          "bboxOutlier": false,
+          "fullRange": null
         },
         {
           "id": "dinomuseum",
@@ -232,7 +235,8 @@
             "terrMax": 11
           },
           "manual": false,
-          "bboxOutlier": false
+          "bboxOutlier": false,
+          "fullRange": null
         },
         {
           "id": "fangte",
@@ -249,7 +253,8 @@
             "terrMax": 0.7
           },
           "manual": false,
-          "bboxOutlier": false
+          "bboxOutlier": false,
+          "fullRange": null
         },
         {
           "id": "lanternworld",
@@ -259,14 +264,15 @@
           "worstGapM": 6.55,
           "plinth": {
             "top": 6.65,
-            "bottom": 0.72,
-            "w": 133.4,
+            "bottom": 0.64,
+            "w": 134.1,
             "d": 78.3,
-            "terrMin": 1.52,
+            "terrMin": 1.44,
             "terrMax": 6.6
           },
           "manual": false,
-          "bboxOutlier": false
+          "bboxOutlier": false,
+          "fullRange": null
         },
         {
           "id": "nanhu",
@@ -283,7 +289,8 @@
             "terrMax": 1.91
           },
           "manual": false,
-          "bboxOutlier": false
+          "bboxOutlier": false,
+          "fullRange": null
         },
         {
           "id": "laoyan",
@@ -300,7 +307,8 @@
             "terrMax": 1.18
           },
           "manual": false,
-          "bboxOutlier": false
+          "bboxOutlier": false,
+          "fullRange": null
         },
         {
           "id": "ziliujing",
@@ -310,7 +318,8 @@
           "worstGapM": 0.4,
           "plinth": null,
           "manual": false,
-          "bboxOutlier": false
+          "bboxOutlier": false,
+          "fullRange": null
         },
         {
           "id": "gongjing",
@@ -320,7 +329,15 @@
           "worstGapM": 0.06,
           "plinth": null,
           "manual": true,
-          "bboxOutlier": true
+          "bboxOutlier": true,
+          "fullRange": {
+            "terrMin": 0,
+            "terrMax": 34.98,
+            "placeY": 0,
+            "floatMaxM": 0,
+            "buryMaxM": 34.98,
+            "outsideCapPct": 84.7
+          }
         },
         {
           "id": "zhangboqing",
@@ -337,7 +354,8 @@
             "terrMax": 2.06
           },
           "manual": false,
-          "bboxOutlier": false
+          "bboxOutlier": false,
+          "fullRange": null
         },
         {
           "id": "aiye",
@@ -347,7 +365,15 @@
           "worstGapM": 0.05,
           "plinth": null,
           "manual": true,
-          "bboxOutlier": true
+          "bboxOutlier": true,
+          "fullRange": {
+            "terrMin": 0,
+            "terrMax": 21.07,
+            "placeY": 0,
+            "floatMaxM": 0,
+            "buryMaxM": 21.07,
+            "outsideCapPct": 85.8
+          }
         },
         {
           "id": "wangyemiao",
@@ -357,7 +383,8 @@
           "worstGapM": 0.06,
           "plinth": null,
           "manual": false,
-          "bboxOutlier": false
+          "bboxOutlier": false,
+          "fullRange": null
         },
         {
           "id": "cldmuseum",
@@ -374,7 +401,8 @@
             "terrMax": 11
           },
           "manual": false,
-          "bboxOutlier": false
+          "bboxOutlier": false,
+          "fullRange": null
         },
         {
           "id": "zilaostreet",
@@ -391,7 +419,15 @@
             "terrMax": 11
           },
           "manual": false,
-          "bboxOutlier": true
+          "bboxOutlier": true,
+          "fullRange": {
+            "terrMin": 0,
+            "terrMax": 30.06,
+            "placeY": 11.05,
+            "floatMaxM": 11.05,
+            "buryMaxM": 19.01,
+            "outsideCapPct": 98.6
+          }
         }
       ]
     },

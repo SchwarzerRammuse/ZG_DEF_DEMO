@@ -46,10 +46,10 @@ npm run perf               # V3.8.1 新增：4 机位真实 rAF 基准（Iris Xe
 | `nolock=1` | **V3.8.2 C① 新增**：不调用 `requestPointerLock()`、直接走自由视角。无头/自动化环境必须带（见下方「鼠标被锁」坑）。`navigator.webdriver === true` 或 UA 含 `HeadlessChrome` 时也会自动豁免 |
 | `freeze=1` | **V3.8.2 S1 新增**：冻结全部动态内容（车流/行人/水面/云/时间/环境光），仅用于闪烁探针 `tools/check-flicker.mjs` |
 | `conform=0` | **V3.8.2 S2 新增**：关闭贴地 ribbon（道路/人行道/铁轨）的裁剪式共形，用于 A/B 对比三角面与穿插 |
-| `pad=0` | **V3.8.2 S2 新增**：关闭运行时「地标局部台地」（`applyLandmarkPads`），用于对比地标落地高差 |
+| `pad=0` | **V4.0 A3 起语义变更**：`pad` 现在是三态——缺省 = `data`（读数据侧 `DATA.landmarkPads`，运行时**不改地形**）、`pad=runtime` = 旧的运行时台地（**仅负向验证用**，实测 `__zgPads=446`）、`pad=0` = 完全不处理（与旧数据做 A/B）。数据侧台地默认关闭（`ZG_T_PAD` 未设时 `data/landmarkPads` 不存在） |
 | `carve=1` | **V3.8.2 S2 新增（实验，默认关）**：把小水面（湖/塘）湖床压到水面以下。55 m 格距下会连带压低地标台地，仅做 A/B 用 |
 
-运行时控制句柄：`window.__zgCtl`（`state, keys, player, yaw, pitch, dist, t, gh(x,z), mapView, clickablePOIs, zoomMapAt, resetMapView, setQuality(q), gpu(), perf()`，**V3.8.2 S1 新增** `jitter(x,y,z)` 相机微抖动（传 `null` 关闭）、`layers(on)` 地表分层 polygonOffset/renderOrder 开关、`clip(near,far)` 相机裁剪面切换——后三个是闪烁探针的 A/B 开关；**V3.8.2 S2 新增** `terr(x,z)` 纯地形采样、`drape(x,z,base)` 绿地贴地参照（含桥下让位））；`perf()` 返回 `{fps,calls,shadow,directMeshes,childGroups,inst,caster,carMeshes,grpMeshes,tris,meshes,geo,tex,pr,post,quality,mergeRemoved}`，用于 `tools/perf.mjs` 与人工核查；`window.__zgGPU` / `window.__zgBooted` / `window.__zgMergeStat` 可查。`t` 是游戏内已运行秒数，截图脚本用它判断已加载；`window.__zgOldStreet` 是自流井老街运行时摆放的穿斗铺面数量。**S2 另暴露**：`window.__zgSceneRef`（scene 对象，探针遍历网格用）、`window.__zgPads`（台地改动节点数）、`window.__zgPadClusters`（地标台地簇 `{x,z,r,base,ids}`）；网格 `userData` 标记 `zgLayer`（1 铺装/2 绿地/3 人行道/4 道路/5 铁轨/6 水域）、`zgGround`（贴地实例）、`zgLandmark`（地标组 `{id,name,x,z,r}`）、`zgWater`（`poly` 水域多边形 / `river` 河道 ribbon）。
+运行时控制句柄：`window.__zgCtl`（`state, keys, player, yaw, pitch, dist, t, gh(x,z), mapView, clickablePOIs, zoomMapAt, resetMapView, setQuality(q), gpu(), perf()`，**V3.8.2 S1 新增** `jitter(x,y,z)` 相机微抖动（传 `null` 关闭）、`layers(on)` 地表分层 polygonOffset/renderOrder 开关、`clip(near,far)` 相机裁剪面切换——后三个是闪烁探针的 A/B 开关；**V3.8.2 S2 新增** `terr(x,z)` 纯地形采样、`drape(x,z,base)` 绿地贴地参照（含桥下让位））；`perf()` 返回 `{fps,calls,shadow,directMeshes,childGroups,inst,caster,carMeshes,grpMeshes,tris,meshes,geo,tex,pr,post,quality,mergeRemoved}`，用于 `tools/perf.mjs` 与人工核查；`window.__zgGPU` / `window.__zgBooted` / `window.__zgMergeStat` 可查。`t` 是游戏内已运行秒数，截图脚本用它判断已加载；`window.__zgOldStreet` 是自流井老街运行时摆放的穿斗铺面数量。**S2 另暴露**：`window.__zgSceneRef`（scene 对象，探针遍历网格用）、`window.__zgPads`（**V4.0 A3 起返回对象**：`{changed, pads, noPad}`，`changed === 0` 即"运行时不改地形"的证据）、`window.__zgPadMode`（`data` / `runtime` / `off`）、`window.__zgPadClusters`（地标台地簇 `{x,z,r,base,ids}`）、`window.__zgPlinthStat`（每个地标的台基统计：`rawW/rawD/cap/w/d/terrMin/terrMax/top/bottom/hgt/placeY/plinth/manual/bboxOutlier/fullRange/offenders`）；网格 `userData` 标记 `zgLayer`（1 铺装/2 绿地/3 人行道/4 道路/5 铁轨/6 水域）、`zgGround`（贴地实例）、`zgLandmark`（地标组 `{id,name,x,z,r,padBase,plinth,manual,bboxOutlier,fullRange}`；`plinth` = 台基 `{top,bottom,w,d,terrMin,terrMax}`，`manual` = 台基超 12 m 上限被生成时拒绝，`fullRange` = 线性地标全范围地形与悬空/被埋量化）、`zgWater`（`poly` 水域多边形 / `river` 河道 ribbon）。
 
 ## 常驻工具脚本（V3.8.2 起，勿再写临时截图脚本）
 
@@ -59,6 +59,15 @@ npm run perf               # V3.8.1 新增：4 机位真实 rAF 基准（Iris Xe
 - 探针支持 `--extra <query>`（**V3.8.2 S2 新增**）追加任意调试参数做归因，例如 `--extra pad=0`、`--extra conform=0`；配合 `--only a,b --passes on` 可把单次耗时压到 3–5 分钟。
 - **S2 后的闪烁结论（别再重复踩）**：层间几何穿插已降到 0%，但近景平坦区闪烁没有随之下降（oldstreet 0.081% → 0.1784%、wangyemiao 0.040% → 0.069%），只有远景 far_city 保持 S1 的 −89%。剩余嫌疑是共形网格的 T-junction 缝隙与近景掠射角下的 `polygonOffset`，下一步 S2b 处理。
 - `node tools/check-ground.mjs [--out tools/ground-result.json] [--gate]`：**V3.8.2 S2 新增**，地表层共形度 + 模型落地体检。① 逐三角形 7 点采样比较「层平面高度 − 地形高度」，统计各贴地层的穿插面积与起伏幅度（绿地层用 `drapeCut` 作参照；gap < −3 m 的三角形单列为「非贴地要素」）；② 地标组在 0.6r 处与地形的高差；③ 行道树/路灯实例底面与 `groundH`（地形或桥面取大）的高差，并单列「站在桥面上」的数量；④ 水域被埋面积占比（**水域多边形与河道 ribbon 分开统计**，河道固定水位属设计）。`--gate` 在「铺装穿插 >0.5% / 地标高差 >1.5 m / 实例高差 >1.5 m / 水域多边形被埋 >1%」时退出 1。单次约 5–10 分钟（遍历约 90 万三角形），**必须后台跑 + `TaskOutput` 取结果**。
+
+## V4.0 A3 相关工具（2026-12-24 新增）
+
+- `node tools/pad-probe.mjs`：**纯数据**（不起浏览器），打印 `data/game-data.json` 里 `landmarkPads` 的 `pad / r / base / maxDelta / 中心高程 / 水占比 / 陆地高程范围`。用于验证数据侧台地（`ZG_T_PAD=1 node tools/process-terrain.mjs` 生成；默认关闭，此时 `landmarkPads` 不存在）。
+- `node tools/landmark-probe.mjs [--only id1,id2] [--q pad=runtime] [--json]`：**无头启动**游戏并打印 `window.__zgPlinthStat`（台基统计 + 线性地标的全范围地形/悬空/被埋/口径外面积 + 合并前的 offender 构件清单）。`--q pad=runtime` 可做旧口径 A/B（**已用它证明线性地标失配是 V3.8.2 就存在的**）。
+- `node tools/district-map.mjs [--cx --cz --r --out]`：模范街区边界确认图（红圈 R=520 m + 地标 + 建筑/道路/水/公园），输出 `zigong-game/district_v40_proposed.png`。
+- **线性地标已知失配**：zilaostreet / gongjing / aiye 是沿街/沿河模型，范围远超台地与门禁口径（口径外面积 84.7%–98.6%，最大被埋 19–35 m）。门禁只 WARN 不 FAIL，修复见任务卡 #24（建议阶段 C）。
+- **冻结基线**：`zigong-game/baseline/v382/`（干净 worktree 重采，含 `README.md`：commit hash、dist 构建时间戳、干净声明）；旧采集保留在 `baseline/v382_1112_suspect/`。重采方法：`git worktree add <仓库外目录> v3.8.2-legacy` → 在 worktree 里 `build:all / check / smoke / check-ground --gate / shots / perf / check-flicker` → 拷回 `baseline/v382/`。
+  **坑（已踩）**：**不要用 junction 把主仓库 `node_modules` 链进 worktree**——`git worktree remove --force` 会沿 junction 删掉主仓库 `node_modules` 内容（`npm ci` 可按 lockfile 恢复）。
 
 ## 无头截图（临时脚本，用完删除）
 

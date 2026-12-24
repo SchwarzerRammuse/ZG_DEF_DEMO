@@ -2310,18 +2310,39 @@ function mergeStaticGroup(root) {
 const PLINTH_MAT = new THREE.MeshLambertMaterial({ color: 0x8b8882 });
 const PLINTH_MAX_H = 12;
 function addLandmarkBase(lm, group) {
+  const cap = (LM_R[lm.id] || 60) * 1.2;   // 落地范围半径上限
+  // 诊断：包围盒异常时，在**合并前**找出把包围盒拉大的原始构件（合并后就只剩按材质归并的网格，查不出来了）
+  group.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(group);
+  const rawW = Math.max(0, box.max.x - box.min.x), rawD = Math.max(0, box.max.z - box.min.z);
+  const outlier = rawW > cap * 2 || rawD > cap * 2;
+  let offenders = [];
+  if (outlier) {
+    group.traverse((o) => {
+      if (!o.isMesh) return;
+      const b = new THREE.Box3().setFromObject(o);
+      const ext = Math.max(b.max.x - b.min.x, b.max.z - b.min.z);
+      const mx = (b.min.x + b.max.x) / 2, mz = (b.min.z + b.max.z) / 2;
+      if (ext > cap * 2 || Math.hypot(mx, mz) > cap) {
+        offenders.push({
+          name: o.name || '', type: o.type, instanced: !!o.isInstancedMesh,
+          mat: o.material && o.material.type, ext: +ext.toFixed(1),
+          cx: +mx.toFixed(1), cz: +mz.toFixed(1),
+          pos: [+o.position.x.toFixed(1), +o.position.y.toFixed(1), +o.position.z.toFixed(1)],
+          parent: o.parent ? (o.parent.name || o.parent.type) : '',
+        });
+      }
+    });
+    offenders.sort((a, b) => b.ext - a.ext);
+    offenders = offenders.slice(0, 10);
+  }
   const ms = mergeStaticGroup(group);
   if (ms.removed) window.__zgMergeStat = (window.__zgMergeStat || 0) + ms.removed;
   const pad = PAD_INFO[lm.id] || null;
   const baseY = (pad && pad.pad) ? pad.base : terrSample(lm.x, lm.z);
-  group.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(group);
-  const rawW = Math.max(0, box.max.x - box.min.x), rawD = Math.max(0, box.max.z - box.min.z);
-  const cap = (LM_R[lm.id] || 60) * 1.2;   // 落地范围半径上限
   const clampC = (v) => Math.max(-cap, Math.min(cap, v));
   const cx = clampC((box.min.x + box.max.x) / 2), cz = clampC((box.min.z + box.max.z) / 2);
   const w = Math.min(Math.max(4, rawW), cap * 2), d = Math.min(Math.max(4, rawD), cap * 2);
-  const outlier = rawW > cap * 2 || rawD > cap * 2;   // 包围盒异常（group 内有世界坐标构件），记录供排查
   const fr = Math.max(w, d) / 2;
   let tMin = 1e9, tMax = -1e9;
   for (let k = 0; k < 24; k++) {
@@ -2347,16 +2368,34 @@ function addLandmarkBase(lm, group) {
     }
   }
   group.position.set(lm.x, plinth ? top : baseY, lm.z);
+  const placeY = plinth ? top : baseY;
+  // 线性地标（沿街 / 沿河，模型范围远超台地与门禁半径）：量化「模型全范围」相对地形的悬空 / 被埋幅度。
+  // 这类地标在 V3.8.2 就已存在同样错配（当时台地同样只覆盖中心一带），A3 不引入新问题，但必须量化出来。
+  let fullRange = null;
+  if (outlier) {
+    let fMin = 1e9, fMax = -1e9;
+    const NS = 12;
+    for (let i = 0; i <= NS; i++) for (let j = 0; j <= NS; j++) {
+      const t = terrSample(lm.x + box.min.x + rawW * i / NS, lm.z + box.min.z + rawD * j / NS);
+      if (t < fMin) fMin = t; if (t > fMax) fMax = t;
+    }
+    fullRange = {
+      terrMin: +fMin.toFixed(2), terrMax: +fMax.toFixed(2), placeY: +placeY.toFixed(2),
+      floatMaxM: +Math.max(0, placeY - fMin).toFixed(2),   // 模型底面高于地形的最大幅度（悬空）
+      buryMaxM: +Math.max(0, fMax - placeY).toFixed(2),    // 地形高于模型底面的最大幅度（被埋）
+      outsideCapPct: +(100 * (1 - Math.min(1, (cap * 2) * (cap * 2) / Math.max(1, rawW * rawD)))).toFixed(1),
+    };
+  }
   window.__zgPlinthStat = (window.__zgPlinthStat || []).concat([{
     id: lm.id, rawW: +rawW.toFixed(1), rawD: +rawD.toFixed(1), cap: +cap.toFixed(1), w: +w.toFixed(1), d: +d.toFixed(1),
     bboxOutlier: outlier, terrMin: +tMin.toFixed(2), terrMax: +tMax.toFixed(2), top: +top.toFixed(2), bottom: +bottom.toFixed(2),
-    hgt: +hgt.toFixed(2), plinth: !!plinth, manual,
+    hgt: +hgt.toFixed(2), plinth: !!plinth, manual, placeY: +placeY.toFixed(2), fullRange, offenders,
   }]);
   group.traverse((o) => {
     if (o.isMesh && !o.userData.merged) { o.castShadow = false; o.receiveShadow = true; }
   });
   scene.add(group);
-  group.userData.zgLandmark = { id: lm.id, name: lm.name, x: lm.x, z: lm.z, r: LM_R[lm.id] || 60, padBase: baseY, plinth, manual, bboxOutlier: outlier };
+  group.userData.zgLandmark = { id: lm.id, name: lm.name, x: lm.x, z: lm.z, r: LM_R[lm.id] || 60, padBase: baseY, plinth, manual, bboxOutlier: outlier, fullRange };
   landmarkGroups.push({ lm, group });
 }
 
