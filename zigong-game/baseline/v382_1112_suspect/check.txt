@@ -1,0 +1,26 @@
+
+> zigong-guardians@3.8.2 check
+> node tools/check-landmarks.mjs && node tools/check-stats.mjs --strict
+
+ok   landmarks.mjs: 15 处地标字段合法
+ok   src/game.js LM：15 处地标 id / 名称 / 坐标一致
+ok   src/game.js LM_R：15 处地标半径与 landmarks.mjs 一致
+ok   tools/build-data.mjs 引用 landmarks.mjs
+ok   tools/infill-ziliujing.mjs 引用 landmarks.mjs
+ok   tools/infill-blocks.mjs 引用 landmarks.mjs
+ok   tools/process-terrain.mjs 引用 landmarks.mjs
+ok   game-data.json buildings=9735 与 meta.counts 一致
+ok   buildings 无「王爷庙」旧轮廓残留
+check-landmarks PASSED
+== check-stats (V3.8.1) ==
+buildings total 9735 (block-infill r>=2e9: 926)
+[覆盖] 原型区 1098 栋 0.260 km² → 25.97% | 自流井核心 3209 栋 1.007 km² → 11.70%
+[四不压] 压路 0 (最差侵入 0.00 m) / 压水 0 / 压绿 0 / 越界 0 / 违规合计 0
+[水域埋没] 采样 104520 点：h>0.15 0.1%  h>0.30 0.1%  最高 5.39 m  | 水域 0 片重度被埋 / 3 片部分 / 170 片正常
+[地形] 红圈节点 3116：h<0.05 3.8%  (全图 flat 3.4%)
+[地形硬闸] 陆地节点降幅>1m：隔离基线(同数据 V3.7 口径，水域外) 0 | 对比已提交 V3.7 hb 20（全量含水域 3840，最大 9.70 m @ [-4572,4519]）
+[地形硬闸] 零高度干地 7.98 km² / 水域 6.68 km² = 1.19× | 地标 r40 最大高差 0.00 m () | 建筑基底高程降幅>1m 0 栋（有堡坎基底 b.y 874 栋）| 原始地形采样降幅>1m 670 栋（水域单元内 437 / 外 233，已由 b.y+堡坎补偿；>2m 546）
+[压平率·新口径] 红圈陆地节点(排除水域) 2792: h<1.0 33.5%
+[地标 r40] caideng 6.4..6.4 | salt 11.0..11.0 | shenhai 10.9..10.9 | dinomuseum 11.0..11.0 | fangte 0.7..0.7 | lanternworld 6.6..6.6 | nanhu 0.0..0.0 | laoyan 0.0..0.0 | ziliujing 0.0..0.0 | gongjing 0.0..0.0 | zhangboqing 0.0..0.0 | aiye 0.0..0.0 | wangyemiao 0.0..0.0 | cldmuseum 11.0..11.0 | zilaostreet 8.6..8.6
+[硬地] 全图 153566 格 49.76 km² | 红圈 15043 格 4.87 km² / 9.43 km² = 51.7%
+STRICT OK

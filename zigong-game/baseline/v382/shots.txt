@@ -1,0 +1,7 @@
+shot baseline_v382_overview.png
+shot baseline_v382_river.png
+shot baseline_v382_oldstreet.png
+shot baseline_v382_caideng.png
+shot baseline_v382_gongjing.png
+shot baseline_v382_trench.png
+shot baseline_v382_far.png

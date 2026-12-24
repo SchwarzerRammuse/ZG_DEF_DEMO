@@ -223,7 +223,9 @@ for (const [k] of cells) {
 const cellKm2 = CS * CS / 1e6;
 const rzArea = ((ZILIUJING_ZONE.maxX - ZILIUJING_ZONE.minX) * (ZILIUJING_ZONE.maxZ - ZILIUJING_ZONE.minZ)) / 1e6;
 
-console.log('== check-stats (V3.8.1) ==');
+// 标头版本取 package.json（V4.0 A3：避免基线存档的口径标签与实际数据版本脱节）
+const PKG = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
+console.log(`== check-stats (${PKG.version || 'unknown'}) ==`);
 console.log(`buildings total ${D.buildings.length} (block-infill r>=2e9: ${newB.length})`);
 console.log(`[覆盖] 原型区 ${cvProto.n} 栋 ${cvProto.km2.toFixed(3)} km² → ${cvProto.pct.toFixed(2)}% | 自流井核心 ${cvCore.n} 栋 ${cvCore.km2.toFixed(3)} km² → ${cvCore.pct.toFixed(2)}%`);
 console.log(`[四不压] 压路 ${pressRoad} (最差侵入 ${(-worst).toFixed(2)} m) / 压水 ${pressWater} / 压绿 ${pressGreen} / 越界 ${outBox} / 违规合计 ${nonZero}`);

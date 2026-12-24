@@ -225,6 +225,8 @@ for (const b of data.buildings || []) {
 // ---------- 3) 逐格点 ----------
 const h = new Float32Array(N);
 const hPre = new Float32Array(N);   // 不参与水掩膜的陆地地形（建筑基底高程 b.y 取自此）
+const hpNoLm = new Float32Array(N); // V4.0 A3：不含地标压平影响的陆地地形（地标台地高程取此，避免 terraceAt=0 的 0 m 圆盘）
+const noPad = new Uint8Array(N);    // V4.0 A3：水域节点不参与台地（台地不许填水）
 let flatNodes = 0, raisedNodes = 0, terNodes = 0, maxH = 0, maxMasked = 0;
 let coreTot = 0, coreZero = 0, coreLow = 0;      // 红圈片区平面率
 const maskStat = new Float32Array(N);
@@ -256,6 +258,7 @@ for (let iz = 0; iz < nz; iz++) {
         if (dW < P.WAT_FLAT) m = 0; else if (dW < P.WAT_BLEND) m = Math.min(m, smoothstep(P.WAT_FLAT, P.WAT_BLEND, dW));
       }
     }
+    const mBase = m;   // V4.0 A3：地标影响前的自然保留权重（用于 hpNoLm）
     let lmFlat = false, lmT = 0, nearRim = 1, nearLmT = 0, lmD = 1e9;
     for (const l of lmInfo) {
       const d = Math.hypot(x - l.x, z - l.z);
@@ -279,11 +282,17 @@ for (let iz = 0; iz < nz; iz++) {
     if (!lmFlat && x > -6000 && hp < P.LAND_FLOOR) hp = P.LAND_FLOOR;
     hp = Math.round(hp * 10) / 10;
     hPre[idx] = hp;
+    {   // V4.0 A3：不含地标压平影响的陆地地形（地标台地高程取此）
+      let v = Math.max(natural * mBase, terraceAt(x, z));
+      if (x > -6000 && v < P.LAND_FLOOR) v = P.LAND_FLOOR;
+      hpNoLm[idx] = v;
+    }
     let hh;
     // 地标 r40 核心区最优先（r40 高差 ≤1 m）；r40 以外水域多边形优先（公园湖面不被台地埋掉）
     if (forcedWater && !(lmFlat && lmD < 40)) hh = waterCore[idx] ? 0 : P.WAT_EDGE;   // 水面内 0；仅网格相交的岸角节点给 0.1
     else hh = hp;
     h[idx] = hh;
+    noPad[idx] = (hh < 0.05 || forcedWater) ? 1 : 0;
     if (hh < 0.05) flatNodes++; else raisedNodes++;
     if (hh > maxH) maxH = hh;
     if (natural * m > maxMasked) maxMasked = natural * m;
@@ -291,6 +300,129 @@ for (let iz = 0; iz < nz; iz++) {
       coreTot++; if (hh < 0.05) coreZero++; if (hh < 1.0) coreLow++;
     }
   }
+}
+// ---------- 4) 地标台地（V4.0 A3：由运行时移到数据侧，运行时不再改地形）----------
+// 口径：
+//   · 台地高程 = 地标中心「不含地标压平」的陆地地形（hpNoLm：自然地形 × 道路/建筑/水系保留权重 与 河谷台地取大），
+//     既不是原始 DEM（会把河谷台地抬回 35–62 m），也不是 terraceAt（会得到 0 m 圆盘，R4）；
+//   · 相邻地标（中心距 < 260 m）并簇**共用高程**（避免两个台地互相压平、0.6r 处仍差 2.9 m）；
+//   · 平区半径按**每个地标**取 0.6r + PAD_MARGIN（55 m 格距下保证 0.6r 处采样全落在平区），
+//     不再用「簇半径 = 成员到簇中心距离 + 0.6r + 80」（R5 判运行时削山 444 节点 / 最大 −62.8 m）；
+//   · 节点落在多个平区时取**最近地标**；平区外 PAD_BLEND 米做 smoothstep 过渡，过渡以台地前地形为起点；
+//   · 同时改 h 与 hPre，避免建筑基底 b.y 因台地产生多余堡坎。
+// 开关：ZG_T_PAD=0 关闭（用于与旧数据对比）；ZG_T_LEGACY=1 时不处理。
+const PAD_BLEND = envN('ZG_T_PAD_BLEND', 45);
+const PAD_MARGIN = envN('ZG_T_PAD_MARGIN', 80);
+const PAD_ON = process.env.ZG_T_PAD !== '0';
+const lmPads = [];
+let padStats = { on: false, changed: 0, maxCut: 0, maxFill: 0, cutOver10m: 0, nodes: 0 };
+if (PAD_ON && !LEGACY) {
+  const bil = (arr, x, z) => {
+    let fx = (x - x0) / dx, fz = (z - z0) / dz;
+    fx = Math.max(0, Math.min(nx - 1.001, fx)); fz = Math.max(0, Math.min(nz - 1.001, fz));
+    const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i0 = iz * nx + ix, i1 = i0 + nx;
+    const a = arr[i0] + (arr[i0 + 1] - arr[i0]) * tx, b = arr[i1] + (arr[i1 + 1] - arr[i1]) * tx;
+    return a + (b - a) * tz;
+  };
+  // ① 每地标：台地高程 = **地标自身半径 r 内**、非水域节点的台地前实际地形 h 的中位数
+  //    （用实际地形而不是陆地值 hpNoLm：河畔/水中地标不会被周边山体拉高；用中位数而不是中心点：抗偏）
+  //    若 r 内非水域节点不足 30%（地标落在河道/湖面里）→ 不做台地，base 取中心实际高程（与 V3.8 行为一致）
+  const PAD_MAX_DELTA = envN('ZG_T_PAD_MAXDELTA', 12);   // 平区内允许的最大 |Δ|，超出则缩小平区
+  const vals = [];
+  const hAt = (x, z) => {
+    const ix = Math.max(0, Math.min(nx - 1, Math.round((x - x0) / dx)));
+    const iz = Math.max(0, Math.min(nz - 1, Math.round((z - z0) / dz)));
+    return h[iz * nx + ix];
+  };
+  for (const l of LANDMARKS) {
+    const R0 = l.r * 0.6 + PAD_MARGIN;
+    vals.length = 0; let tot = 0;
+    for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
+      const x = x0 + ix * dx, z = z0 + iz * dz;
+      if (Math.hypot(x - l.x, z - l.z) > l.r) continue;
+      tot++;
+      if (!noPad[iz * nx + ix]) vals.push(h[iz * nx + ix]);
+    }
+    const landFrac = tot ? vals.length / tot : 0;
+    vals.sort((a, b) => a - b);
+    const med = vals.length ? vals[vals.length >> 1] : hAt(l.x, l.z);
+    lmPads.push({ id: l.id, x: l.x, z: l.z, lmR: l.r, R: R0, R0, base: med, landFrac, cluster: [] });
+  }
+  // ② 并簇：中心距 <260 m 共用高程（成员中位数取平均，避免两个台地互相压平、0.6r 处仍差 2.9 m）
+  const clusters = [];
+  for (const p of lmPads) {
+    let c = clusters.find((k) => Math.hypot(k.x - p.x, k.z - p.z) < 260);
+    if (!c) { c = { x: p.x, z: p.z, members: [] }; clusters.push(c); }
+    c.members.push(p);
+  }
+  for (const c of clusters) {
+    const base = c.members.reduce((a, p) => a + p.base, 0) / c.members.length;
+    for (const p of c.members) { p.base = Math.round(base * 10) / 10; p.cluster = c.members.map((m) => m.id); }
+  }
+  // ③ 收缩：平区内 |h−base| 超过 PAD_MAX_DELTA 时按 20 m 步长缩小平区（不小于 0.6r + 20 m），
+  //    缩不下来的高差交给运行时地标台基（堡坎）承担，避免 R5 那种大削山 / 大填方
+  for (const p of lmPads) {
+    if (p.landFrac < 0.3) {   // 地标落在河道/湖面里：不做台地，保持中心实际高程（与 V3.8 一致），后续由运行时台基处理
+      p.base = Math.round(hAt(p.x, p.z) * 10) / 10; p.pad = false; p.R = 0; p.maxDelta = 0; p.flat06 = false;
+      continue;
+    }
+    let md = 0;
+    for (;;) {
+      md = 0;
+      for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
+        const x = x0 + ix * dx, z = z0 + iz * dz;
+        if (!noPad[iz * nx + ix] && Math.hypot(x - p.x, z - p.z) <= p.R) md = Math.max(md, Math.abs(h[iz * nx + ix] - p.base));
+      }
+      if (md <= PAD_MAX_DELTA || p.R <= p.lmR * 0.6 + 20) break;
+      p.R -= 20;
+    }
+    p.maxDelta = Math.round(md * 10) / 10;
+    p.pad = md <= PAD_MAX_DELTA;          // 缩到最小仍超限 → 不做台地，完全交给运行时台基（堡坎）
+    if (!p.pad) { p.R = 0; }
+    p.flat06 = p.pad && p.R >= p.lmR * 0.6 + PAD_MARGIN;
+  }
+  const h0 = Float32Array.from(h), hp0 = Float32Array.from(hPre);
+  const flat = new Uint8Array(N);
+  let changed = 0, changedPre = 0, maxCut = 0, maxFill = 0, maxBand = 0, cut10 = 0, nodes = 0;
+  for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
+    const x = x0 + ix * dx, z = z0 + iz * dz, k = iz * nx + ix;
+    let best = -1, bd = 1e9;
+    for (let i = 0; i < lmPads.length; i++) {
+      const p = lmPads[i]; if (!p.pad) continue;
+      const d = Math.hypot(x - p.x, z - p.z);
+      if (d <= p.R && d < bd) { bd = d; best = i; }
+    }
+    if (best >= 0) {
+      if (noPad[k]) continue;   // 水域节点不填
+      flat[k] = 1; nodes++;
+      const base = lmPads[best].base, before = h[k];
+      if (Math.abs(before - base) > 0.01) {
+        const dlt = before - base;
+        if (dlt > 0) { if (dlt > maxCut) maxCut = dlt; if (dlt > 10) cut10++; } else if (-dlt > maxFill) maxFill = -dlt;
+        h[k] = base; changed++;
+        if (Math.abs(hPre[k] - base) > 0.01) { hPre[k] = base; changedPre++; }
+      }
+      continue;
+    }
+    // 过渡带：最近地标优先；单节点改动同样受 PAD_MAX_DELTA 约束
+    // （否则 smoothstep 在陡坡上会产生远超平区口径的落差——实测 hb 最大差 14.5 m 就是这么来的）
+    let tb = -1, td = 1e9;
+    for (let i = 0; i < lmPads.length; i++) {
+      const p = lmPads[i]; if (!p.pad) continue;
+      const d = Math.hypot(x - p.x, z - p.z);
+      if (d > p.R && d <= p.R + PAD_BLEND && d < td) { td = d; tb = i; }
+    }
+    if (tb < 0) continue;
+    const p = lmPads[tb], t = (td - p.R) / PAD_BLEND, sm = t * t * (3 - 2 * t);
+    const clampD = (v, from) => { const dl = v - from; return dl > PAD_MAX_DELTA ? from + PAD_MAX_DELTA : dl < -PAD_MAX_DELTA ? from - PAD_MAX_DELTA : v; };
+    const nh = clampD(p.base + (h0[k] - p.base) * sm, h0[k]);
+    const nhp = clampD(p.base + (hp0[k] - p.base) * sm, hp0[k]);
+    if (Math.abs(nh - h[k]) > 0.01) { const dl = Math.abs(nh - h0[k]); if (dl > maxBand) maxBand = dl; h[k] = nh; changed++; }
+    if (Math.abs(nhp - hPre[k]) > 0.01) { hPre[k] = nhp; changedPre++; }
+  }
+  padStats = { on: true, changed, changedPre, maxCut: Math.round(maxCut * 10) / 10, maxFill: Math.round(maxFill * 10) / 10, maxBandDelta: Math.round(maxBand * 10) / 10, cutOver10m: cut10, nodes, maxDelta: Math.round(PAD_MAX_DELTA * 10) / 10 };
+  console.log(`地标台地：${lmPads.length} 处，平区节点 ${nodes}，h 改动 ${changed}（hPre 改动 ${changedPre}），最大削低 ${padStats.maxCut} m，最大抬升 ${padStats.maxFill} m，过渡带最大改动 ${padStats.maxBandDelta} m，削低 >10 m 的节点 ${cut10}`);
+  console.log('  ' + lmPads.map((p) => `${p.id}=${p.base}(${p.pad ? `R${Math.round(p.R)}/R0${Math.round(p.R0)},Δ${p.maxDelta}${p.flat06 ? '' : ',收缩'}` : `无台地,Δ${p.maxDelta}`})`).join(' '));
 }
 // 建筑基底高程 b.y：水掩膜前的地形（仅当水掩膜把建筑脚下削低 >0.3 m 时写入；游戏里配堡坎基座）
 const bilinear = (arr, x, z) => {
@@ -318,6 +450,11 @@ for (let iz = 0; iz < nz - 1; iz++) for (let ix = 0; ix < nx - 1; ix++) {
 const q = new Int16Array(N);
 for (let i = 0; i < N; i++) q[i] = Math.round(h[i] * 10);
 data.terrain = { x0, z0, dx: Math.round(dx * 100) / 100, dz: Math.round(dz * 100) / 100, nx, nz, hb: Buffer.from(q.buffer).toString('base64') };
+// V4.0 A3：地标台地随地形一起写回数据，运行时只读（不再改 TERR.h）
+if (lmPads.length) {
+  data.landmarkPads = lmPads.map((p) => ({ id: p.id, x: p.x, z: p.z, pad: !!p.pad, r: Math.round(p.R * 10) / 10, r0: Math.round(p.R0 * 10) / 10, lmR: p.lmR, base: p.base, maxDelta: p.maxDelta, flat06: !!p.flat06, cluster: p.cluster }));
+  data.padStats = padStats;
+} else { delete data.landmarkPads; delete data.padStats; }
 const outFile = process.env.ZG_T_OUT || 'game-data.json';
 fs.writeFileSync(path.join(dataDir, outFile), JSON.stringify(data));
 console.log(`terrain ${nx}x${nz}: flat(h<0.05) ${(flatNodes / N * 100).toFixed(1)}% / raised ${(raisedNodes / N * 100).toFixed(1)}% / terrace-only ${(terNodes / N * 100).toFixed(1)}% / max hill ${maxMasked.toFixed(1)} m / max H ${maxH.toFixed(1)} m / max slope ${(slopeMax * 100).toFixed(1)}%`);

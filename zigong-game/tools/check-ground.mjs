@@ -125,10 +125,13 @@ const res = await page.evaluate(() => {
       perLandmark: Object.fromEntries(Object.entries(per).filter(([, v]) => v.area > 0).map(([k, v]) => [k, f(v)])),
     };
   }
-  let lmWorst = 0, lmWorstId = '';
+  let lmWorst = 0, lmWorstId = '', lmWorstAll = 0, lmWorstAllId = '';
   const lmRows = [];
   for (const g of lm) {
     const p = g.position, r = g.userData.zgLandmark.r || 60;
+    const pl = g.userData.zgLandmark.plinth || null;   // V4.0 A3：台基（堡坎）承担高差的地标
+    const manual = !!g.userData.zgLandmark.manual;      // V4.0 A3：台基超上限被生成时拒绝 → 需人工处理
+    const bboxOutlier = !!g.userData.zgLandmark.bboxOutlier;   // group 包围盒异常（疑似世界坐标构件）
     let worst = 0, mn = 1e9, mx = -1e9;
     for (let k = 0; k < 16; k++) {
       const a = (k / 16) * Math.PI * 2;
@@ -139,10 +142,11 @@ const res = await page.evaluate(() => {
       const d = Math.abs(p.y - terr(p.x + Math.cos(a) * r * 0.6, p.z + Math.sin(a) * r * 0.6));
       if (d > worst) worst = d;
     }
-    if (worst > lmWorst) { lmWorst = worst; lmWorstId = g.userData.zgLandmark.id; }
-    lmRows.push({ id: g.userData.zgLandmark.id, baseY: +p.y.toFixed(2), terrMin: +mn.toFixed(2), terrMax: +mx.toFixed(2), worstGapM: +worst.toFixed(2) });
+    if (worst > lmWorstAll) { lmWorstAll = worst; lmWorstAllId = g.userData.zgLandmark.id; }
+    if (!pl && !manual && worst > lmWorst) { lmWorst = worst; lmWorstId = g.userData.zgLandmark.id; }
+    lmRows.push({ id: g.userData.zgLandmark.id, baseY: +p.y.toFixed(2), terrMin: +mn.toFixed(2), terrMax: +mx.toFixed(2), worstGapM: +worst.toFixed(2), plinth: pl, manual, bboxOutlier });
   }
-  out.models.landmarks = { count: lm.length, worstGapM: +lmWorst.toFixed(2), worstId: lmWorstId, list: lmRows };
+  out.models.landmarks = { count: lm.length, worstGapM: +lmWorst.toFixed(2), worstId: lmWorstId, worstGapAllM: +lmWorstAll.toFixed(2), worstAllId: lmWorstAllId, list: lmRows };
   // 行道树 / 路灯：实例矩阵底面与「地面」高差。地面取 groundH = max(地形, 桥面)：
   // 桥上的路灯/树本来就站在桥面上，用纯地形比较会把它们误判成悬空（实测 3.08 m 的最大高差即此类）。
   const gh = window.__zgCtl.gh || terr;
@@ -175,8 +179,12 @@ for (const L of res.layers.sort((a, b) => a.layer - b.layer)) {
   console.log(`${(LAYER_NAME[L.layer] || L.layer).padEnd(22)} 三角 ${String(L.tris).padStart(8)}  面积 ${String(L.areaKm2).padStart(7)} km²  穿插面积 ${String(L.penAreaPct).padStart(6)}%（${L.penTris}）  非贴地 ${String(L.deepAreaPct).padStart(6)}%（${L.deepTris}）  起伏均值 ${L.rangeMean} m / 最大 ${L.rangeMax} m  gap ${L.gapMin}..${L.gapMax}`);
 }
 console.log('== 模型落地 ==');
-console.log(`地标 ${res.models.landmarks.count} 组：最大高差 ${res.models.landmarks.worstGapM} m（${res.models.landmarks.worstId || '-'}）`);
-for (const r of (res.models.landmarks.list || [])) console.log(`  ${r.id.padEnd(13)} 基底 ${String(r.baseY).padStart(7)}  地形 ${String(r.terrMin).padStart(7)}..${String(r.terrMax).padStart(7)}  0.6r 处最大高差 ${r.worstGapM} m`);
+console.log(`地标 ${res.models.landmarks.count} 组：门禁口径最大高差 ${res.models.landmarks.worstGapM} m（${res.models.landmarks.worstId || '-'}）；含台基地标的全量最大高差 ${res.models.landmarks.worstGapAllM} m（${res.models.landmarks.worstAllId || '-'}）`);
+for (const r of (res.models.landmarks.list || [])) {
+  const pl = r.plinth ? `  台基 ${r.plinth.bottom}..${r.plinth.top}（${r.plinth.w}×${r.plinth.d} m，覆盖地形 ${r.plinth.terrMin}..${r.plinth.terrMax}）` : '';
+  const tag = r.manual ? '  【需人工处理：台基超上限已在生成时拒绝】' : (r.bboxOutlier ? '  【包围盒异常：group 内疑似有世界坐标构件】' : '');
+  console.log(`  ${r.id.padEnd(13)} 基底 ${String(r.baseY).padStart(7)}  地形 ${String(r.terrMin).padStart(7)}..${String(r.terrMax).padStart(7)}  0.6r 处最大高差 ${r.worstGapM} m${pl}${tag}`);
+}
 console.log(`行道树/路灯等实例 ${res.models.props.instances} 个（${res.models.props.instancedMeshes} 个 InstancedMesh）：平均 ${res.models.props.meanGapM} m，最大 ${res.models.props.worstGapM} m（对 groundH=地形/桥面取大），>0.5 m 的 ${res.models.props.over0_5m} 个；其中站在桥面上、对纯地形高差 >0.5 m 的 ${res.models.props.onBridgeDeck} 个（对纯地形最大 ${res.models.props.worstGapVsTerrainM} m）`);
 if (res.water) {
   console.log('== 水域被埋（地形高于水面 0.3 m 的面积占比）==');
@@ -192,6 +200,18 @@ if (GATE) {
   const fail = [];
   if (pave && pave.penAreaPct > 0.5) fail.push(`铺装层穿插面积 ${pave.penAreaPct}% > 0.5%`);
   if (res.models.landmarks.worstGapM > 1.5) fail.push(`地标最大高差 ${res.models.landmarks.worstGapM} m > 1.5 m`);
+  // V4.0 A3：带台基（堡坎）的地标不参与 1.5 m 口径，改为校验台基是否完整覆盖模型落地范围内的地形
+  const warn = [];
+  for (const r of (res.models.landmarks.list || [])) {
+    const pl = r.plinth;
+    if (r.manual) { warn.push(`地标 ${r.id} 需人工处理（台基超 12 m 上限，已在生成时拒绝；当前按中心高程落位）`); continue; }
+    if (r.bboxOutlier) warn.push(`地标 ${r.id} 包围盒异常（group 内疑似有按世界坐标摆放的构件，台基平面已按 LM_R×1.2 收敛）`);
+    if (!pl) continue;
+    if (pl.top < pl.terrMax - 0.05) fail.push(`地标 ${r.id} 台基顶 ${pl.top} 低于地形最高 ${pl.terrMax}（模型被埋）`);
+    if (pl.bottom > pl.terrMin + 0.05) fail.push(`地标 ${r.id} 台基底 ${pl.bottom} 高于地形最低 ${pl.terrMin}（模型悬空）`);
+    if (pl.top - pl.bottom > 20) fail.push(`地标 ${r.id} 台基高 ${(pl.top - pl.bottom).toFixed(1)} m > 20 m（需人工复核）`);
+  }
+  if (warn.length) console.log('GATE WARN: ' + warn.join('；'));
   if (res.models.props.worstGapM > 1.5) fail.push(`实例最大高差 ${res.models.props.worstGapM} m > 1.5 m`);
   if (res.water && res.water.total.buriedPct > 1) fail.push(`水域多边形被埋 ${res.water.total.buriedPct}% > 1%`);
   if (fail.length) { console.log('GATE FAIL: ' + fail.join('；')); process.exit(1); }

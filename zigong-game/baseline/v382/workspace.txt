@@ -1,0 +1,3 @@
+HEAD=7a5b0808d31219d50b26ddb59d9e2a454532053f
+tag =7a5b0808d31219d50b26ddb59d9e2a454532053f
+git status --porcelain 行数=0

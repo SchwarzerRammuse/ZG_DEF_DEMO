@@ -1,0 +1,7 @@
+spawn            fps=34.8 p50=27.8ms p95=41.7ms calls=818 meshes=1929 tris=3006908 boot=8236ms q=mid
+street           fps=33.1 p50=27.8ms p95=41.8ms calls=468 meshes=1929 tris=2934032 boot=10391ms q=mid
+cldmuseum_orbit  fps=42.6 p50=20.9ms p95=34.7ms calls=299 meshes=1929 tris=2624978 boot=9625ms q=mid
+top              fps=45.8 p50=20.9ms p95=28ms calls=303 meshes=1929 tris=2621135 boot=7506ms q=mid
+GPU: ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A6) Direct3D11 vs_5_0 ps_5_0, D3D11) | tier=mid
+FAIL bootMs 10391 > 10000
+perf FAILED (1)

@@ -1,0 +1,7 @@
+
+> zigong-guardians@3.8.2 smoke
+> node tools/smoke.mjs
+
+PASS  单文件离线版 · 启动  (15.5s)  shot=C:\Users\laiju\AppData\Local\Temp\zigong-smoke\单文件离线版_启动.png
+PASS  静态站点版 · 启动 + 爆炸  (13.1s)  shot=C:\Users\laiju\AppData\Local\Temp\zigong-smoke\静态站点版_启动_爆炸.png
+smoke passed: 2/2

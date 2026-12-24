@@ -555,3 +555,11 @@ node tools/build-data.mjs      # 仅在改了原始数据时需要
 - 计划：`重构整改计划_V4.0_2026-12-24.md`（阶段 0 冻结基线 → A 结构与数据模型 → B 渲染底座 → C 模范街区精修 → D 推广与引擎升级）。
 - 模范街区边界确认图：`zigong-game/district_v40_proposed.png`（工具 `zigong-game/tools/district-map.mjs`）。
 - 差异报告已按 WorkBuddy 复核修订：见文件内「修订记录」。
+
+## V4.0 阶段 0 / A3 实施（2026-12-24）
+
+- 冻结基线：`git tag v3.8.2-legacy`（`7a5b080`）；基线在**仓库外干净 worktree** 重新采集，产物在 `zigong-game/baseline/v382/`（含 `README.md`：commit hash、dist 构建时间戳、工作区干净声明），旧采集保留为 `baseline/v382_1112_suspect/`。
+- A3 地形单一数据源：运行时**不再改地形**（`__zgPads.changed === 0`）；地标高差由**台基（堡坎）**承担（顶 = 落地范围地形最高 + 0.05、底 = 地形最低 − 0.8、平面受 `LM_R×1.2` 约束、高度 >12 m 生成时拒绝并标 `manual`）。
+- 数据侧台地为**实验路径**（默认关，`ZG_T_PAD=1` 开启），是否可行待 NAT/ENG 分类（R5 口径）落地后重判；当前数据与冻结基线逐字节一致。
+- 门禁：`check-ground --gate` 对带台基地标改为"台基覆盖校验"，`manual` / `bboxOutlier` 走 WARN；`check-stats` 标头改读 `package.json` version。
+- 详见 `重构整改计划_V4.0_2026-12-24.md`（A3 节 V4.2 修订）与 `下一步开发计划.md`「进度更新 27」。
