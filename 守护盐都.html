@@ -8869,6 +8869,486 @@ vec3 winGlow = vec3(0.0);
     return { initAudio, tone, noise, sfx };
   }
 
+  // src/ui/hud.js
+  function createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer, cars, monsters, pickups, TIME_MODES, state, nearestCar, rideableDinos, closeMap, teleportTo, getCamYaw }) {
+    let bigMapCanvas;
+    const MAP_SIZE = 3e3;
+    const _MB = DATA.meta.bounds;
+    const MAP_CX = (_MB[0] + _MB[2]) / 2, MAP_CZ = (_MB[1] + _MB[3]) / 2;
+    const MAP_SCALE = Math.min(0.15, (MAP_SIZE - 130) / Math.max(_MB[2] - _MB[0], _MB[3] - _MB[1], 1));
+    function w2m(x, z) {
+      return [(x - MAP_CX) * MAP_SCALE + MAP_SIZE / 2, (z - MAP_CZ) * MAP_SCALE + MAP_SIZE / 2];
+    }
+    function renderBigMap() {
+      bigMapCanvas = makeCanvas(MAP_SIZE, MAP_SIZE);
+      const x = bigMapCanvas.getContext("2d");
+      x.fillStyle = "#0f1a26";
+      x.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
+      const path = (p) => {
+        x.beginPath();
+        for (let i = 0; i < p.length; i += 2) {
+          const [mx, mz] = w2m(p[i], p[i + 1]);
+          if (i === 0) x.moveTo(mx, mz);
+          else x.lineTo(mx, mz);
+        }
+      };
+      x.fillStyle = "#1c4d6b";
+      for (const poly of DATA.water) {
+        path(poly.p);
+        x.closePath();
+        x.fill();
+      }
+      x.strokeStyle = "#2a6c93";
+      x.lineCap = "round";
+      x.lineJoin = "round";
+      for (const w of DATA.waters) {
+        path(w.p);
+        x.lineWidth = w.w * MAP_SCALE * 0.8;
+        x.stroke();
+      }
+      for (const [arr, col] of [[DATA.parks, "#2c5a3c"], [DATA.greens, "#305c40"], [DATA.forests, "#244c34"]]) {
+        x.fillStyle = col;
+        for (const poly of arr) {
+          path(poly.p);
+          x.closePath();
+          x.fill();
+        }
+      }
+      x.strokeStyle = "#2b313a";
+      x.lineWidth = 0.9;
+      for (const r of DATA.rails) {
+        path(r.p);
+        x.stroke();
+      }
+      const cols = ["#ffbc34", "#b8c8d8", "#7d8b99", "#5f6c79"];
+      for (let c = 3; c >= 0; c--) {
+        x.strokeStyle = cols[c];
+        for (const r of DATA.roads) {
+          if (r.c !== c) continue;
+          path(r.p);
+          x.lineWidth = Math.max(c === 3 ? 0.4 : 0.55, r.w * MAP_SCALE * (c === 0 ? 0.95 : c === 1 ? 0.82 : c === 2 ? 0.55 : 0.35));
+          x.stroke();
+        }
+      }
+      x.strokeStyle = "rgba(255,188,52,.25)";
+      x.lineWidth = 6;
+      x.strokeRect(3, 3, MAP_SIZE - 6, MAP_SIZE - 6);
+    }
+    const clickablePOIs = [];
+    const mapView = { zoom: 1, cx: MAP_SIZE / 2, cy: MAP_SIZE / 2, drag: null };
+    let mapCtlReady = false;
+    const MAP_ZOOM_MIN = 1, MAP_ZOOM_MAX = 12;
+    function mapSpan() {
+      return MAP_SIZE / mapView.zoom;
+    }
+    function clampMapView() {
+      mapView.zoom = clamp(mapView.zoom, MAP_ZOOM_MIN, MAP_ZOOM_MAX);
+      const half = mapSpan() / 2;
+      mapView.cx = clamp(mapView.cx, half, MAP_SIZE - half);
+      mapView.cy = clamp(mapView.cy, half, MAP_SIZE - half);
+    }
+    function drawBigMapView() {
+      const c = $("bigMap");
+      if (!c) return;
+      const ctx = c.getContext("2d");
+      const W = c.width, H = c.height;
+      clampMapView();
+      const span = mapSpan(), k = W / span;
+      const sx = mapView.cx - span / 2, sy = mapView.cy - span / 2;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(bigMapCanvas, sx, sy, span, span, 0, 0, W, H);
+      if (mapView.zoom >= 2.2) {
+        const step = mapView.zoom >= 5 ? 12.5 : 25;
+        ctx.strokeStyle = "rgba(190,220,255,.08)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let gx = Math.floor(sx / step) * step; gx <= sx + span; gx += step) {
+          const px = (gx - sx) * k;
+          ctx.moveTo(px, 0);
+          ctx.lineTo(px, H);
+        }
+        for (let gy = Math.floor(sy / step) * step; gy <= sy + span; gy += step) {
+          const py = (gy - sy) * k;
+          ctx.moveTo(0, py);
+          ctx.lineTo(W, py);
+        }
+        ctx.stroke();
+      }
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const p of clickablePOIs) {
+        const [mx, mz] = w2m(p.x, p.z);
+        p.px = (mx - sx) * k;
+        p.pz = (mz - sy) * k;
+        if (p.px < -30 || p.px > W + 30 || p.pz < -30 || p.pz > H + 30) continue;
+        const zf = 1 + Math.min(0.75, (mapView.zoom - 1) * 0.16);
+        const rr = (p.major ? 8 : 5) * (p.major ? zf : Math.min(1.4, zf));
+        ctx.beginPath();
+        ctx.arc(p.px, p.pz, rr, 0, TAU);
+        ctx.fillStyle = p.major ? "#ffbc34" : "#93f5d6";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#0d1822";
+        ctx.stroke();
+        if (p.major) {
+          ctx.font = '800 15px "Microsoft YaHei UI",sans-serif';
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = "rgba(6,12,20,.9)";
+          ctx.strokeText(p.name, p.px, p.pz - 17);
+          ctx.fillStyle = "#fff2c8";
+          ctx.fillText(p.name, p.px, p.pz - 17);
+        }
+      }
+      const plx = getPlayer().inCar ? getPlayer().inCar.x : getPlayer().pos.x, plz = getPlayer().inCar ? getPlayer().inCar.z : getPlayer().pos.z;
+      const [pmx, pmz] = w2m(plx, plz);
+      const ppx = (pmx - sx) * k, ppy = (pmz - sy) * k;
+      if (ppx > -24 && ppx < W + 24 && ppy > -24 && ppy < H + 24) {
+        ctx.beginPath();
+        ctx.arc(ppx, ppy, 7, 0, TAU);
+        ctx.fillStyle = "#ff5a4a";
+        ctx.fill();
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.font = '700 12px "Microsoft YaHei UI",sans-serif';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(6,12,20,.85)";
+        ctx.strokeText("\u4F60\u5728\u8FD9\u91CC", ppx, ppy + 20);
+        ctx.fillStyle = "#ffd9d3";
+        ctx.fillText("\u4F60\u5728\u8FD9\u91CC", ppx, ppy + 20);
+      }
+      const zl = $("mapZoomLabel");
+      if (zl) zl.textContent = mapView.zoom < 1.05 ? "\u5168\u56FE" : mapView.zoom.toFixed(1) + "\xD7";
+    }
+    function zoomMapAt(factor, cx, cy) {
+      const c = $("bigMap");
+      const W = c.width, H = c.height;
+      const fx = clamp((cx === void 0 ? W / 2 : cx) / W, 0, 1), fy = clamp((cy === void 0 ? H / 2 : cy) / H, 0, 1);
+      const span0 = mapSpan();
+      const mx = mapView.cx - span0 / 2 + fx * span0, my = mapView.cy - span0 / 2 + fy * span0;
+      const nz = clamp(mapView.zoom * factor, MAP_ZOOM_MIN, MAP_ZOOM_MAX);
+      if (Math.abs(nz - mapView.zoom) < 1e-6) return;
+      mapView.zoom = nz;
+      const span1 = mapSpan();
+      mapView.cx = mx + (0.5 - fx) * span1;
+      mapView.cy = my + (0.5 - fy) * span1;
+      drawBigMapView();
+    }
+    function resetMapView() {
+      mapView.zoom = 1;
+      mapView.cx = MAP_SIZE / 2;
+      mapView.cy = MAP_SIZE / 2;
+      drawBigMapView();
+    }
+    function initMapCtl() {
+      if (mapCtlReady) return;
+      mapCtlReady = true;
+      const c = $("bigMap");
+      const ptrs = /* @__PURE__ */ new Map();
+      let pinchD = 0;
+      const toCanvas = (ev) => {
+        const r = c.getBoundingClientRect();
+        return [(ev.clientX - r.left) * (c.width / r.width), (ev.clientY - r.top) * (c.height / r.height)];
+      };
+      c.addEventListener("wheel", (ev) => {
+        if (state.mode !== "map") return;
+        ev.preventDefault();
+        const [cx, cy] = toCanvas(ev);
+        const d = ev.deltaY * (ev.deltaMode === 1 ? 0.05 : ev.deltaMode === 2 ? 0.5 : 15e-4);
+        zoomMapAt(Math.exp(-clamp(d, -0.6, 0.6)), cx, cy);
+      }, { passive: false });
+      c.addEventListener("dblclick", (ev) => {
+        if (state.mode !== "map") return;
+        ev.preventDefault();
+        if (mapView.zoom >= MAP_ZOOM_MAX - 0.1) {
+          resetMapView();
+          return;
+        }
+        const [cx, cy] = toCanvas(ev);
+        zoomMapAt(1.9, cx, cy);
+      });
+      c.addEventListener("pointerdown", (ev) => {
+        if (state.mode !== "map") return;
+        if (ev.button === 2) return;
+        try {
+          c.setPointerCapture(ev.pointerId);
+        } catch (e) {
+        }
+        ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        if (ptrs.size === 1) {
+          mapView.drag = { x: ev.clientX, y: ev.clientY, cx: mapView.cx, cy: mapView.cy, moved: 0 };
+        } else if (ptrs.size === 2) {
+          const a = [...ptrs.values()];
+          pinchD = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+          mapView.drag = null;
+        }
+      });
+      c.addEventListener("pointermove", (ev) => {
+        if (state.mode !== "map" || !ptrs.has(ev.pointerId)) return;
+        ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        if (ptrs.size === 2) {
+          const a = [...ptrs.values()];
+          const d2 = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+          if (pinchD > 0 && d2 > 0 && Math.abs(d2 - pinchD) > 0.5) {
+            const r2 = c.getBoundingClientRect();
+            const mxp = (a[0].x + a[1].x) / 2, myp = (a[0].y + a[1].y) / 2;
+            zoomMapAt(d2 / pinchD, (mxp - r2.left) * c.width / r2.width, (myp - r2.top) * c.height / r2.height);
+          }
+          pinchD = d2;
+          return;
+        }
+        const d = mapView.drag;
+        if (!d) return;
+        const r = c.getBoundingClientRect();
+        const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
+        d.moved = Math.max(d.moved, Math.hypot(dx, dy));
+        if (d.moved > 4) {
+          if (mapView.zoom <= 1) return;
+          mapView.cx = d.cx - dx * mapSpan() / r.width;
+          mapView.cy = d.cy - dy * mapSpan() / r.height;
+          clampMapView();
+          drawBigMapView();
+        }
+      });
+      const endPtr = (ev) => {
+        if (!ptrs.has(ev.pointerId)) return;
+        ptrs.delete(ev.pointerId);
+        if (ptrs.size === 1) {
+          const p = [...ptrs.values()][0];
+          mapView.drag = { x: p.x, y: p.y, cx: mapView.cx, cy: mapView.cy, moved: 99 };
+          return;
+        }
+        if (ptrs.size > 0) return;
+        const d = mapView.drag;
+        mapView.drag = null;
+        if (d && d.moved <= 4 && ev.type === "pointerup") {
+          const [cx, cy] = toCanvas(ev);
+          let best = null, bd = 24 * 24;
+          for (const p of clickablePOIs) {
+            const dd = (p.px - cx) ** 2 + (p.pz - cy) ** 2;
+            if (dd < bd) {
+              bd = dd;
+              best = p;
+            }
+          }
+          if (best) {
+            closeMap();
+            teleportTo(best.x, best.z);
+          }
+        }
+      };
+      c.addEventListener("pointerup", endPtr);
+      c.addEventListener("pointercancel", endPtr);
+      $("mapZoomIn").addEventListener("click", (e) => {
+        e.stopPropagation();
+        zoomMapAt(1.6);
+      });
+      $("mapZoomOut").addEventListener("click", (e) => {
+        e.stopPropagation();
+        zoomMapAt(1 / 1.6);
+      });
+      $("mapZoomReset").addEventListener("click", (e) => {
+        e.stopPropagation();
+        resetMapView();
+      });
+      $("mapClose").addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeMap();
+      });
+    }
+    function buildBigMapScreen() {
+      initMapCtl();
+      clickablePOIs.length = 0;
+      const extras = DATA.pois.filter((p) => ["park", "museum", "attraction", "theme_park", "stadium", "sports_centre", "townhall", "suburb"].includes(p.k) && !LM.some((l) => Math.abs(l.x - p.x) + Math.abs(l.z - p.z) < 220) && !/碑|匾|楹联|题诗|墓|铭/.test(p.n));
+      const list = [
+        ...LM.map((l) => ({ name: l.name, x: l.x, z: l.z, desc: l.desc, major: true })),
+        ...extras.filter((p) => p.k !== "suburb").slice(0, 22).map((p) => ({ name: p.n, x: p.x, z: p.z, desc: kindLabel(p.k), major: false })),
+        ...extras.filter((p) => p.k === "suburb").slice(0, 10).map((p) => ({ name: p.n, x: p.x, z: p.z, desc: "\u8857\u9053", major: false }))
+      ];
+      for (const p of list) clickablePOIs.push(p);
+      const listEl = $("poiList");
+      listEl.innerHTML = "";
+      for (const p of list) {
+        const el = document.createElement("div");
+        el.className = "poiItem";
+        el.innerHTML = `<span>${p.name}</span><small>${p.desc || ""}</small>`;
+        el.addEventListener("click", () => {
+          closeMap();
+          teleportTo(p.x, p.z);
+        });
+        listEl.appendChild(el);
+      }
+      resetMapView();
+    }
+    function kindLabel(k) {
+      return { park: "\u516C\u56ED", museum: "\u535A\u7269\u9986", attraction: "\u666F\u70B9", theme_park: "\u4E3B\u9898\u4E50\u56ED", stadium: "\u4F53\u80B2\u573A", sports_centre: "\u4F53\u80B2\u4E2D\u5FC3", townhall: "\u653F\u5E9C", suburb: "\u8857\u9053" }[k] || "\u5730\u70B9";
+    }
+    let mmCanvas, mmCtx2;
+    function initMinimap() {
+      mmCanvas = $("minimap");
+      mmCtx2 = mmCanvas.getContext("2d");
+    }
+    function drawMinimap() {
+      const ctx = mmCtx2, S = 180;
+      ctx.fillStyle = "#0e1824";
+      ctx.fillRect(0, 0, S, S);
+      const px = getPlayer().inCar ? getPlayer().inCar.x : getPlayer().pos.x;
+      const pz = getPlayer().inCar ? getPlayer().inCar.z : getPlayer().pos.z;
+      const [mx, mz] = w2m(px, pz);
+      const sx = mx - S / 2, sy = mz - S / 2;
+      ctx.drawImage(bigMapCanvas, sx, sy, S, S, 0, 0, S, S);
+      ctx.fillStyle = "rgba(140,210,255,.85)";
+      for (const c of cars) {
+        if (c.occupied) continue;
+        const [cx, cz] = w2m(c.x, c.z);
+        if (Math.abs(cx - mx) > 95 || Math.abs(cz - mz) > 95) continue;
+        ctx.fillRect(cx - sx - 1.5, cz - sy - 1.5, 3, 3);
+      }
+      for (const m of monsters) {
+        if (!m.alive) continue;
+        const [cx, cz] = w2m(m.x, m.z);
+        ctx.beginPath();
+        ctx.arc(clamp(cx - sx, 4, S - 4), clamp(cz - sy, 4, S - 4), m.boss ? 5 : 3.5, 0, TAU);
+        ctx.fillStyle = m.boss ? "#ff5a2a" : "#ff4a5a";
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#fff";
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#ffe36a";
+      for (const p of pickups) {
+        if (p.taken) continue;
+        const [cx, cz] = w2m(p.x, p.z);
+        if (Math.abs(cx - mx) > 95 || Math.abs(cz - mz) > 95) continue;
+        ctx.beginPath();
+        ctx.arc(cx - sx, cz - sy, 2.6, 0, TAU);
+        ctx.fill();
+      }
+      for (const lm of LM) {
+        const [cx, cz] = w2m(lm.x, lm.z);
+        if (Math.abs(cx - mx) > 95 || Math.abs(cz - mz) > 95) continue;
+        ctx.beginPath();
+        ctx.arc(cx - sx, cz - sy, 4.5, 0, TAU);
+        ctx.fillStyle = "#ffbc34";
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#1b2430";
+        ctx.stroke();
+      }
+      ctx.save();
+      ctx.translate(S / 2, S / 2);
+      ctx.rotate(-getCamYaw());
+      ctx.beginPath();
+      ctx.moveTo(0, -9);
+      ctx.lineTo(6.5, 7);
+      ctx.lineTo(0, 3.5);
+      ctx.lineTo(-6.5, 7);
+      ctx.closePath();
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.strokeStyle = "#122033";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+    let areaNameTimer = 0;
+    function refreshAreaName() {
+      const px = getPlayer().pos.x, pz = getPlayer().pos.z;
+      let best = null, bd = 620 * 620;
+      for (const lm of LM) {
+        const d = (lm.x - px) ** 2 + (lm.z - pz) ** 2;
+        if (d < bd) {
+          bd = d;
+          best = lm.name;
+        }
+      }
+      if (!best) {
+        let bp = null, bpd = 1800 * 1800;
+        for (const p of DATA.pois) {
+          if (p.k !== "suburb" && p.k !== "city" && p.k !== "town") continue;
+          const d = (p.x - px) ** 2 + (p.z - pz) ** 2;
+          if (d < bpd) {
+            bpd = d;
+            bp = p.n;
+          }
+        }
+        best = bp || "\u81EA\u8D21 \xB7 \u76D0\u90FD";
+      }
+      $("areaName").textContent = best;
+      const T = TIME_MODES[state.timeIdx];
+      $("areaSub").textContent = `${T.name} \xB7 ${T.clock} \xB7 \u81EA\u8D21`;
+    }
+    function updateHUD(dt) {
+      $("scoreNum").textContent = String(state.score).padStart(6, "0");
+      const comboTag = $("comboTag");
+      if (state.combo > 1) {
+        comboTag.hidden = false;
+        comboTag.textContent = `\u8FDE\u51FB \xD7${state.combo}`;
+      } else comboTag.hidden = true;
+      const hp = Math.max(0, Math.round(getPlayer().hp));
+      $("hpFill").style.width = hp / getPlayer().hpMax * 100 + "%";
+      $("hpText").textContent = hp;
+      if (getPlayer().onDino) {
+        $("dinoFill").style.width = "100%";
+        $("dinoText").textContent = "\u9A91\u4E58\u4E2D";
+      } else if (getPlayer().inCar) {
+        $("dinoFill").style.width = "100%";
+        $("dinoText").textContent = "\u9A7E\u9A76\u4E2D";
+      } else {
+        const car = nearestCar(6.5);
+        const dinoNear = rideableDinos.some((d) => Math.hypot(d.x - getPlayer().pos.x, d.z - getPlayer().pos.z) < 11);
+        $("dinoFill").style.width = dinoNear ? "100%" : "0%";
+        $("dinoText").textContent = dinoNear ? "\u53EF\u9A91\u4E58" : car ? "\u53EF\u4E0A\u8F66" : "\u6B65\u884C";
+      }
+      const T = TIME_MODES[state.timeIdx];
+      $("clockText").textContent = `${T.name} ${T.clock}`;
+      $("fpsText").textContent = Math.round(state.fps);
+      $("lanternCount").textContent = `${state.lanterns} / ${state.lanternTotal}`;
+      $("destroyedCount").textContent = state.destroyed;
+      $("killsCount").textContent = state.kills;
+      if (getPlayer().inCar) {
+        $("vehiclePanel").hidden = false;
+        $("footPanel").hidden = true;
+        $("speedNum").textContent = Math.round(Math.abs(getPlayer().inCar.speed) * 3.6);
+        $("carName").textContent = getPlayer().inCar.type.name;
+      } else {
+        $("vehiclePanel").hidden = true;
+        $("footPanel").hidden = false;
+      }
+      $("cdQ").style.width = (state.cooldownQ > 0 ? state.cooldownQ / 5 * 100 : 0) + "%";
+      if (state.waveActive) {
+        $("challengeBar").hidden = false;
+        $("challengeText").textContent = state.waveTimer > 0 ? `\u7B2C ${state.wave} \u6CE2\u5DF2\u6E05\u9664 \xB7 \u4E0B\u4E00\u6CE2 ${state.waveTimer.toFixed(1)}s` : `\u5B88\u57CE\u6311\u6218 \xB7 \u7B2C ${state.wave} \u6CE2 \xB7 \u5269\u4F59 ${state.waveAlive}`;
+        $("challengeFill").style.width = (state.waveTotal ? clamp(state.waveAlive / state.waveTotal, 0, 1) * 100 : 0) + "%";
+      } else $("challengeBar").hidden = true;
+      $("rebuildProgress").hidden = state.rebuildHold <= 0.01;
+      $("rebuildFill").style.width = clamp(state.rebuildHold / 0.8, 0, 1) * 100 + "%";
+      drawMinimap();
+      areaNameTimer -= dt;
+      if (areaNameTimer <= 0) {
+        areaNameTimer = 0.35;
+        refreshAreaName();
+      }
+      updateHint();
+    }
+    let lastHint = "";
+    function updateHint() {
+      let h;
+      if (getPlayer().inCar) h = "W \u6CB9\u95E8 \xB7 S \u5239\u8F66/\u5012\u8F66 \xB7 A/D \u8F6C\u5411 \xB7 \u7A7A\u683C \u624B\u5239 \xB7 F \u4E0B\u8F66 \xB7 H \u9E23\u7B1B";
+      else if (getPlayer().onDino) h = "WASD \u9A70\u9A8B \xB7 Shift \u75BE\u5954 \xB7 \u5DE6\u952E \u55B7\u5410\u9F99\u606F \xB7 \u7A7A\u683C \u8DF3\u8DC3 \xB7 F \u4E0B\u5750\u9A91";
+      else if (rideableDinos.some((d) => Math.hypot(d.x - getPlayer().pos.x, d.z - getPlayer().pos.z) < 11)) h = "F \u9A91\u4E58\u76D0\u90FD\u9738\u738B\u9F99 \xB7 \u5DE6\u952E \u5F00\u706B \xB7 1/2 \u5207\u6362\u6B66\u5668 \xB7 J \u5F00\u542F\u6311\u6218";
+      else if (nearestCar(6.5)) h = "F \u4E0A\u8F66 \xB7 \u5DE6\u952E \u5F00\u706B \xB7 1/2 \u5207\u6362\u6B66\u5668 \xB7 E \u6309\u4F4F\u91CD\u5EFA \xB7 J \u5F00\u542F\u6311\u6218";
+      else h = "WASD \u79FB\u52A8 \xB7 Shift \u5954\u8DD1 \xB7 \u5DE6\u952E \u5F00\u706B \xB7 F \u4E92\u52A8 \xB7 E \u6309\u4F4F\u91CD\u5EFA \xB7 J \u5F00\u542F\u6311\u6218";
+      if (h !== lastHint) {
+        lastHint = h;
+        $("hintBar").textContent = h;
+      }
+    }
+    return { renderBigMap, buildBigMapScreen, kindLabel, initMapCtl, initMinimap, drawMinimap, updateHUD, refreshAreaName, updateHint, zoomMapAt, resetMapView, drawBigMapView, mapSpan, clampMapView, w2m, mapView, clickablePOIs };
+  }
+
   // src/game.js
   (() => {
     "use strict";
@@ -9216,7 +9696,6 @@ vec3 winGlow = vec3(0.0);
     let facadeMat, roofMat, glowMats = [];
     let facadeNight = 0;
     const LAMPS = [];
-    let bigMapCanvas, mmCtx;
     let player, camYaw = 0, camPitch = 0.34, camDist = 8.5, camShake = 0;
     const tmpV = null;
     const effH = (b) => b.alive ? b.h * (1 - 0.24 * b.stage) : 0;
@@ -10480,480 +10959,7 @@ void main(){
       updateCarLights();
       document.body.style.background = "#" + T.fog.toString(16).padStart(6, "0");
     }
-    const MAP_SIZE = 3e3;
-    const _MB = DATA.meta.bounds;
-    const MAP_CX = (_MB[0] + _MB[2]) / 2, MAP_CZ = (_MB[1] + _MB[3]) / 2;
-    const MAP_SCALE = Math.min(0.15, (MAP_SIZE - 130) / Math.max(_MB[2] - _MB[0], _MB[3] - _MB[1], 1));
-    function w2m(x, z) {
-      return [(x - MAP_CX) * MAP_SCALE + MAP_SIZE / 2, (z - MAP_CZ) * MAP_SCALE + MAP_SIZE / 2];
-    }
-    function renderBigMap() {
-      bigMapCanvas = makeCanvas(MAP_SIZE, MAP_SIZE);
-      const x = bigMapCanvas.getContext("2d");
-      x.fillStyle = "#0f1a26";
-      x.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
-      const path = (p) => {
-        x.beginPath();
-        for (let i = 0; i < p.length; i += 2) {
-          const [mx, mz] = w2m(p[i], p[i + 1]);
-          if (i === 0) x.moveTo(mx, mz);
-          else x.lineTo(mx, mz);
-        }
-      };
-      x.fillStyle = "#1c4d6b";
-      for (const poly of DATA.water) {
-        path(poly.p);
-        x.closePath();
-        x.fill();
-      }
-      x.strokeStyle = "#2a6c93";
-      x.lineCap = "round";
-      x.lineJoin = "round";
-      for (const w of DATA.waters) {
-        path(w.p);
-        x.lineWidth = w.w * MAP_SCALE * 0.8;
-        x.stroke();
-      }
-      for (const [arr, col] of [[DATA.parks, "#2c5a3c"], [DATA.greens, "#305c40"], [DATA.forests, "#244c34"]]) {
-        x.fillStyle = col;
-        for (const poly of arr) {
-          path(poly.p);
-          x.closePath();
-          x.fill();
-        }
-      }
-      x.strokeStyle = "#2b313a";
-      x.lineWidth = 0.9;
-      for (const r of DATA.rails) {
-        path(r.p);
-        x.stroke();
-      }
-      const cols = ["#ffbc34", "#b8c8d8", "#7d8b99", "#5f6c79"];
-      for (let c = 3; c >= 0; c--) {
-        x.strokeStyle = cols[c];
-        for (const r of DATA.roads) {
-          if (r.c !== c) continue;
-          path(r.p);
-          x.lineWidth = Math.max(c === 3 ? 0.4 : 0.55, r.w * MAP_SCALE * (c === 0 ? 0.95 : c === 1 ? 0.82 : c === 2 ? 0.55 : 0.35));
-          x.stroke();
-        }
-      }
-      x.strokeStyle = "rgba(255,188,52,.25)";
-      x.lineWidth = 6;
-      x.strokeRect(3, 3, MAP_SIZE - 6, MAP_SIZE - 6);
-    }
-    const clickablePOIs = [];
-    const mapView = { zoom: 1, cx: MAP_SIZE / 2, cy: MAP_SIZE / 2, drag: null };
-    let mapCtlReady = false;
-    const MAP_ZOOM_MIN = 1, MAP_ZOOM_MAX = 12;
-    function mapSpan() {
-      return MAP_SIZE / mapView.zoom;
-    }
-    function clampMapView() {
-      mapView.zoom = clamp(mapView.zoom, MAP_ZOOM_MIN, MAP_ZOOM_MAX);
-      const half = mapSpan() / 2;
-      mapView.cx = clamp(mapView.cx, half, MAP_SIZE - half);
-      mapView.cy = clamp(mapView.cy, half, MAP_SIZE - half);
-    }
-    function drawBigMapView() {
-      const c = $("bigMap");
-      if (!c) return;
-      const ctx = c.getContext("2d");
-      const W = c.width, H = c.height;
-      clampMapView();
-      const span = mapSpan(), k = W / span;
-      const sx = mapView.cx - span / 2, sy = mapView.cy - span / 2;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, W, H);
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(bigMapCanvas, sx, sy, span, span, 0, 0, W, H);
-      if (mapView.zoom >= 2.2) {
-        const step = mapView.zoom >= 5 ? 12.5 : 25;
-        ctx.strokeStyle = "rgba(190,220,255,.08)";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let gx = Math.floor(sx / step) * step; gx <= sx + span; gx += step) {
-          const px = (gx - sx) * k;
-          ctx.moveTo(px, 0);
-          ctx.lineTo(px, H);
-        }
-        for (let gy = Math.floor(sy / step) * step; gy <= sy + span; gy += step) {
-          const py = (gy - sy) * k;
-          ctx.moveTo(0, py);
-          ctx.lineTo(W, py);
-        }
-        ctx.stroke();
-      }
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      for (const p of clickablePOIs) {
-        const [mx, mz] = w2m(p.x, p.z);
-        p.px = (mx - sx) * k;
-        p.pz = (mz - sy) * k;
-        if (p.px < -30 || p.px > W + 30 || p.pz < -30 || p.pz > H + 30) continue;
-        const zf = 1 + Math.min(0.75, (mapView.zoom - 1) * 0.16);
-        const rr = (p.major ? 8 : 5) * (p.major ? zf : Math.min(1.4, zf));
-        ctx.beginPath();
-        ctx.arc(p.px, p.pz, rr, 0, TAU);
-        ctx.fillStyle = p.major ? "#ffbc34" : "#93f5d6";
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = "#0d1822";
-        ctx.stroke();
-        if (p.major) {
-          ctx.font = '800 15px "Microsoft YaHei UI",sans-serif';
-          ctx.lineWidth = 4;
-          ctx.strokeStyle = "rgba(6,12,20,.9)";
-          ctx.strokeText(p.name, p.px, p.pz - 17);
-          ctx.fillStyle = "#fff2c8";
-          ctx.fillText(p.name, p.px, p.pz - 17);
-        }
-      }
-      const plx = player.inCar ? player.inCar.x : player.pos.x, plz = player.inCar ? player.inCar.z : player.pos.z;
-      const [pmx, pmz] = w2m(plx, plz);
-      const ppx = (pmx - sx) * k, ppy = (pmz - sy) * k;
-      if (ppx > -24 && ppx < W + 24 && ppy > -24 && ppy < H + 24) {
-        ctx.beginPath();
-        ctx.arc(ppx, ppy, 7, 0, TAU);
-        ctx.fillStyle = "#ff5a4a";
-        ctx.fill();
-        ctx.strokeStyle = "#fff";
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-        ctx.font = '700 12px "Microsoft YaHei UI",sans-serif';
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = "rgba(6,12,20,.85)";
-        ctx.strokeText("\u4F60\u5728\u8FD9\u91CC", ppx, ppy + 20);
-        ctx.fillStyle = "#ffd9d3";
-        ctx.fillText("\u4F60\u5728\u8FD9\u91CC", ppx, ppy + 20);
-      }
-      const zl = $("mapZoomLabel");
-      if (zl) zl.textContent = mapView.zoom < 1.05 ? "\u5168\u56FE" : mapView.zoom.toFixed(1) + "\xD7";
-    }
-    function zoomMapAt(factor, cx, cy) {
-      const c = $("bigMap");
-      const W = c.width, H = c.height;
-      const fx = clamp((cx === void 0 ? W / 2 : cx) / W, 0, 1), fy = clamp((cy === void 0 ? H / 2 : cy) / H, 0, 1);
-      const span0 = mapSpan();
-      const mx = mapView.cx - span0 / 2 + fx * span0, my = mapView.cy - span0 / 2 + fy * span0;
-      const nz = clamp(mapView.zoom * factor, MAP_ZOOM_MIN, MAP_ZOOM_MAX);
-      if (Math.abs(nz - mapView.zoom) < 1e-6) return;
-      mapView.zoom = nz;
-      const span1 = mapSpan();
-      mapView.cx = mx + (0.5 - fx) * span1;
-      mapView.cy = my + (0.5 - fy) * span1;
-      drawBigMapView();
-    }
-    function resetMapView() {
-      mapView.zoom = 1;
-      mapView.cx = MAP_SIZE / 2;
-      mapView.cy = MAP_SIZE / 2;
-      drawBigMapView();
-    }
-    function initMapCtl() {
-      if (mapCtlReady) return;
-      mapCtlReady = true;
-      const c = $("bigMap");
-      const ptrs = /* @__PURE__ */ new Map();
-      let pinchD = 0;
-      const toCanvas = (ev) => {
-        const r = c.getBoundingClientRect();
-        return [(ev.clientX - r.left) * (c.width / r.width), (ev.clientY - r.top) * (c.height / r.height)];
-      };
-      c.addEventListener("wheel", (ev) => {
-        if (state.mode !== "map") return;
-        ev.preventDefault();
-        const [cx, cy] = toCanvas(ev);
-        const d = ev.deltaY * (ev.deltaMode === 1 ? 0.05 : ev.deltaMode === 2 ? 0.5 : 15e-4);
-        zoomMapAt(Math.exp(-clamp(d, -0.6, 0.6)), cx, cy);
-      }, { passive: false });
-      c.addEventListener("dblclick", (ev) => {
-        if (state.mode !== "map") return;
-        ev.preventDefault();
-        if (mapView.zoom >= MAP_ZOOM_MAX - 0.1) {
-          resetMapView();
-          return;
-        }
-        const [cx, cy] = toCanvas(ev);
-        zoomMapAt(1.9, cx, cy);
-      });
-      c.addEventListener("pointerdown", (ev) => {
-        if (state.mode !== "map") return;
-        if (ev.button === 2) return;
-        try {
-          c.setPointerCapture(ev.pointerId);
-        } catch (e) {
-        }
-        ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-        if (ptrs.size === 1) {
-          mapView.drag = { x: ev.clientX, y: ev.clientY, cx: mapView.cx, cy: mapView.cy, moved: 0 };
-        } else if (ptrs.size === 2) {
-          const a = [...ptrs.values()];
-          pinchD = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
-          mapView.drag = null;
-        }
-      });
-      c.addEventListener("pointermove", (ev) => {
-        if (state.mode !== "map" || !ptrs.has(ev.pointerId)) return;
-        ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-        if (ptrs.size === 2) {
-          const a = [...ptrs.values()];
-          const d2 = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
-          if (pinchD > 0 && d2 > 0 && Math.abs(d2 - pinchD) > 0.5) {
-            const r2 = c.getBoundingClientRect();
-            const mxp = (a[0].x + a[1].x) / 2, myp = (a[0].y + a[1].y) / 2;
-            zoomMapAt(d2 / pinchD, (mxp - r2.left) * c.width / r2.width, (myp - r2.top) * c.height / r2.height);
-          }
-          pinchD = d2;
-          return;
-        }
-        const d = mapView.drag;
-        if (!d) return;
-        const r = c.getBoundingClientRect();
-        const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
-        d.moved = Math.max(d.moved, Math.hypot(dx, dy));
-        if (d.moved > 4) {
-          if (mapView.zoom <= 1) return;
-          mapView.cx = d.cx - dx * mapSpan() / r.width;
-          mapView.cy = d.cy - dy * mapSpan() / r.height;
-          clampMapView();
-          drawBigMapView();
-        }
-      });
-      const endPtr = (ev) => {
-        if (!ptrs.has(ev.pointerId)) return;
-        ptrs.delete(ev.pointerId);
-        if (ptrs.size === 1) {
-          const p = [...ptrs.values()][0];
-          mapView.drag = { x: p.x, y: p.y, cx: mapView.cx, cy: mapView.cy, moved: 99 };
-          return;
-        }
-        if (ptrs.size > 0) return;
-        const d = mapView.drag;
-        mapView.drag = null;
-        if (d && d.moved <= 4 && ev.type === "pointerup") {
-          const [cx, cy] = toCanvas(ev);
-          let best = null, bd = 24 * 24;
-          for (const p of clickablePOIs) {
-            const dd = (p.px - cx) ** 2 + (p.pz - cy) ** 2;
-            if (dd < bd) {
-              bd = dd;
-              best = p;
-            }
-          }
-          if (best) {
-            closeMap();
-            teleportTo(best.x, best.z);
-          }
-        }
-      };
-      c.addEventListener("pointerup", endPtr);
-      c.addEventListener("pointercancel", endPtr);
-      $("mapZoomIn").addEventListener("click", (e) => {
-        e.stopPropagation();
-        zoomMapAt(1.6);
-      });
-      $("mapZoomOut").addEventListener("click", (e) => {
-        e.stopPropagation();
-        zoomMapAt(1 / 1.6);
-      });
-      $("mapZoomReset").addEventListener("click", (e) => {
-        e.stopPropagation();
-        resetMapView();
-      });
-      $("mapClose").addEventListener("click", (e) => {
-        e.stopPropagation();
-        closeMap();
-      });
-    }
-    function buildBigMapScreen() {
-      initMapCtl();
-      clickablePOIs.length = 0;
-      const extras = DATA.pois.filter((p) => ["park", "museum", "attraction", "theme_park", "stadium", "sports_centre", "townhall", "suburb"].includes(p.k) && !LM.some((l) => Math.abs(l.x - p.x) + Math.abs(l.z - p.z) < 220) && !/碑|匾|楹联|题诗|墓|铭/.test(p.n));
-      const list = [
-        ...LM.map((l) => ({ name: l.name, x: l.x, z: l.z, desc: l.desc, major: true })),
-        ...extras.filter((p) => p.k !== "suburb").slice(0, 22).map((p) => ({ name: p.n, x: p.x, z: p.z, desc: kindLabel(p.k), major: false })),
-        ...extras.filter((p) => p.k === "suburb").slice(0, 10).map((p) => ({ name: p.n, x: p.x, z: p.z, desc: "\u8857\u9053", major: false }))
-      ];
-      for (const p of list) clickablePOIs.push(p);
-      const listEl = $("poiList");
-      listEl.innerHTML = "";
-      for (const p of list) {
-        const el = document.createElement("div");
-        el.className = "poiItem";
-        el.innerHTML = `<span>${p.name}</span><small>${p.desc || ""}</small>`;
-        el.addEventListener("click", () => {
-          closeMap();
-          teleportTo(p.x, p.z);
-        });
-        listEl.appendChild(el);
-      }
-      resetMapView();
-    }
-    function kindLabel(k) {
-      return { park: "\u516C\u56ED", museum: "\u535A\u7269\u9986", attraction: "\u666F\u70B9", theme_park: "\u4E3B\u9898\u4E50\u56ED", stadium: "\u4F53\u80B2\u573A", sports_centre: "\u4F53\u80B2\u4E2D\u5FC3", townhall: "\u653F\u5E9C", suburb: "\u8857\u9053" }[k] || "\u5730\u70B9";
-    }
-    let mmCanvas, mmCtx2;
-    function initMinimap() {
-      mmCanvas = $("minimap");
-      mmCtx2 = mmCanvas.getContext("2d");
-    }
-    function drawMinimap() {
-      const ctx = mmCtx2, S = 180;
-      ctx.fillStyle = "#0e1824";
-      ctx.fillRect(0, 0, S, S);
-      const px = player.inCar ? player.inCar.x : player.pos.x;
-      const pz = player.inCar ? player.inCar.z : player.pos.z;
-      const [mx, mz] = w2m(px, pz);
-      const sx = mx - S / 2, sy = mz - S / 2;
-      ctx.drawImage(bigMapCanvas, sx, sy, S, S, 0, 0, S, S);
-      ctx.fillStyle = "rgba(140,210,255,.85)";
-      for (const c of cars) {
-        if (c.occupied) continue;
-        const [cx, cz] = w2m(c.x, c.z);
-        if (Math.abs(cx - mx) > 95 || Math.abs(cz - mz) > 95) continue;
-        ctx.fillRect(cx - sx - 1.5, cz - sy - 1.5, 3, 3);
-      }
-      for (const m of monsters) {
-        if (!m.alive) continue;
-        const [cx, cz] = w2m(m.x, m.z);
-        ctx.beginPath();
-        ctx.arc(clamp(cx - sx, 4, S - 4), clamp(cz - sy, 4, S - 4), m.boss ? 5 : 3.5, 0, TAU);
-        ctx.fillStyle = m.boss ? "#ff5a2a" : "#ff4a5a";
-        ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = "#fff";
-        ctx.stroke();
-      }
-      ctx.fillStyle = "#ffe36a";
-      for (const p of pickups) {
-        if (p.taken) continue;
-        const [cx, cz] = w2m(p.x, p.z);
-        if (Math.abs(cx - mx) > 95 || Math.abs(cz - mz) > 95) continue;
-        ctx.beginPath();
-        ctx.arc(cx - sx, cz - sy, 2.6, 0, TAU);
-        ctx.fill();
-      }
-      for (const lm of LM) {
-        const [cx, cz] = w2m(lm.x, lm.z);
-        if (Math.abs(cx - mx) > 95 || Math.abs(cz - mz) > 95) continue;
-        ctx.beginPath();
-        ctx.arc(cx - sx, cz - sy, 4.5, 0, TAU);
-        ctx.fillStyle = "#ffbc34";
-        ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = "#1b2430";
-        ctx.stroke();
-      }
-      ctx.save();
-      ctx.translate(S / 2, S / 2);
-      ctx.rotate(-camYaw);
-      ctx.beginPath();
-      ctx.moveTo(0, -9);
-      ctx.lineTo(6.5, 7);
-      ctx.lineTo(0, 3.5);
-      ctx.lineTo(-6.5, 7);
-      ctx.closePath();
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-      ctx.strokeStyle = "#122033";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
-    }
-    let areaNameTimer = 0;
-    function refreshAreaName() {
-      const px = player.pos.x, pz = player.pos.z;
-      let best = null, bd = 620 * 620;
-      for (const lm of LM) {
-        const d = (lm.x - px) ** 2 + (lm.z - pz) ** 2;
-        if (d < bd) {
-          bd = d;
-          best = lm.name;
-        }
-      }
-      if (!best) {
-        let bp = null, bpd = 1800 * 1800;
-        for (const p of DATA.pois) {
-          if (p.k !== "suburb" && p.k !== "city" && p.k !== "town") continue;
-          const d = (p.x - px) ** 2 + (p.z - pz) ** 2;
-          if (d < bpd) {
-            bpd = d;
-            bp = p.n;
-          }
-        }
-        best = bp || "\u81EA\u8D21 \xB7 \u76D0\u90FD";
-      }
-      $("areaName").textContent = best;
-      const T = TIME_MODES[state.timeIdx];
-      $("areaSub").textContent = `${T.name} \xB7 ${T.clock} \xB7 \u81EA\u8D21`;
-    }
-    function updateHUD(dt) {
-      $("scoreNum").textContent = String(state.score).padStart(6, "0");
-      const comboTag = $("comboTag");
-      if (state.combo > 1) {
-        comboTag.hidden = false;
-        comboTag.textContent = `\u8FDE\u51FB \xD7${state.combo}`;
-      } else comboTag.hidden = true;
-      const hp = Math.max(0, Math.round(player.hp));
-      $("hpFill").style.width = hp / player.hpMax * 100 + "%";
-      $("hpText").textContent = hp;
-      if (player.onDino) {
-        $("dinoFill").style.width = "100%";
-        $("dinoText").textContent = "\u9A91\u4E58\u4E2D";
-      } else if (player.inCar) {
-        $("dinoFill").style.width = "100%";
-        $("dinoText").textContent = "\u9A7E\u9A76\u4E2D";
-      } else {
-        const car = nearestCar(6.5);
-        const dinoNear = rideableDinos.some((d) => Math.hypot(d.x - player.pos.x, d.z - player.pos.z) < 11);
-        $("dinoFill").style.width = dinoNear ? "100%" : "0%";
-        $("dinoText").textContent = dinoNear ? "\u53EF\u9A91\u4E58" : car ? "\u53EF\u4E0A\u8F66" : "\u6B65\u884C";
-      }
-      const T = TIME_MODES[state.timeIdx];
-      $("clockText").textContent = `${T.name} ${T.clock}`;
-      $("fpsText").textContent = Math.round(state.fps);
-      $("lanternCount").textContent = `${state.lanterns} / ${state.lanternTotal}`;
-      $("destroyedCount").textContent = state.destroyed;
-      $("killsCount").textContent = state.kills;
-      if (player.inCar) {
-        $("vehiclePanel").hidden = false;
-        $("footPanel").hidden = true;
-        $("speedNum").textContent = Math.round(Math.abs(player.inCar.speed) * 3.6);
-        $("carName").textContent = player.inCar.type.name;
-      } else {
-        $("vehiclePanel").hidden = true;
-        $("footPanel").hidden = false;
-      }
-      $("cdQ").style.width = (state.cooldownQ > 0 ? state.cooldownQ / 5 * 100 : 0) + "%";
-      if (state.waveActive) {
-        $("challengeBar").hidden = false;
-        $("challengeText").textContent = state.waveTimer > 0 ? `\u7B2C ${state.wave} \u6CE2\u5DF2\u6E05\u9664 \xB7 \u4E0B\u4E00\u6CE2 ${state.waveTimer.toFixed(1)}s` : `\u5B88\u57CE\u6311\u6218 \xB7 \u7B2C ${state.wave} \u6CE2 \xB7 \u5269\u4F59 ${state.waveAlive}`;
-        $("challengeFill").style.width = (state.waveTotal ? clamp(state.waveAlive / state.waveTotal, 0, 1) * 100 : 0) + "%";
-      } else $("challengeBar").hidden = true;
-      $("rebuildProgress").hidden = state.rebuildHold <= 0.01;
-      $("rebuildFill").style.width = clamp(state.rebuildHold / 0.8, 0, 1) * 100 + "%";
-      drawMinimap();
-      areaNameTimer -= dt;
-      if (areaNameTimer <= 0) {
-        areaNameTimer = 0.35;
-        refreshAreaName();
-      }
-      updateHint();
-    }
-    let lastHint = "";
-    function updateHint() {
-      let h;
-      if (player.inCar) h = "W \u6CB9\u95E8 \xB7 S \u5239\u8F66/\u5012\u8F66 \xB7 A/D \u8F6C\u5411 \xB7 \u7A7A\u683C \u624B\u5239 \xB7 F \u4E0B\u8F66 \xB7 H \u9E23\u7B1B";
-      else if (player.onDino) h = "WASD \u9A70\u9A8B \xB7 Shift \u75BE\u5954 \xB7 \u5DE6\u952E \u55B7\u5410\u9F99\u606F \xB7 \u7A7A\u683C \u8DF3\u8DC3 \xB7 F \u4E0B\u5750\u9A91";
-      else if (rideableDinos.some((d) => Math.hypot(d.x - player.pos.x, d.z - player.pos.z) < 11)) h = "F \u9A91\u4E58\u76D0\u90FD\u9738\u738B\u9F99 \xB7 \u5DE6\u952E \u5F00\u706B \xB7 1/2 \u5207\u6362\u6B66\u5668 \xB7 J \u5F00\u542F\u6311\u6218";
-      else if (nearestCar(6.5)) h = "F \u4E0A\u8F66 \xB7 \u5DE6\u952E \u5F00\u706B \xB7 1/2 \u5207\u6362\u6B66\u5668 \xB7 E \u6309\u4F4F\u91CD\u5EFA \xB7 J \u5F00\u542F\u6311\u6218";
-      else h = "WASD \u79FB\u52A8 \xB7 Shift \u5954\u8DD1 \xB7 \u5DE6\u952E \u5F00\u706B \xB7 F \u4E92\u52A8 \xB7 E \u6309\u4F4F\u91CD\u5EFA \xB7 J \u5F00\u542F\u6311\u6218";
-      if (h !== lastHint) {
-        lastHint = h;
-        $("hintBar").textContent = h;
-      }
-    }
+    const { renderBigMap, buildBigMapScreen, initMinimap, drawMinimap, updateHUD, refreshAreaName, updateHint, mapView, clickablePOIs, zoomMapAt, resetMapView } = createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer: () => player, cars, monsters, pickups, TIME_MODES, state, nearestCar, rideableDinos, closeMap, teleportTo, getCamYaw: () => camYaw });
     function getMoveInput() {
       let ix = 0, iy = 0;
       if (keys["w"] || keys["arrowup"]) iy += 1;
