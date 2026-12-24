@@ -4,6 +4,7 @@ import { computeWaterY } from './core/water.js';
 import { createBridgeIndex } from './core/bridge.js';
 import { buildConformalPolygons as _buildConformalPolygons } from './terrain/conformal.js';
 import { buildRibbonGeometry as _buildRibbonGeometry, buildPolygons as _buildPolygons } from './terrain/surface.js';
+import { buildWaterRibbon as _buildWaterRibbon } from './terrain/water-ribbon.js';
 
 /* =====================================================================
    守护盐都 · ZIGONG GUARDIANS
@@ -723,34 +724,7 @@ function buildRibbonGeometry(items, yBase, useUv, drape) {
   return _buildRibbonGeometry(items, yBase, useUv, drape, { THREE, TERR, CONFORM_ON, terrSample });
 }
 
-function polygonGeometry(flat, y, r, g, b, opacity) {
-  const contour = [];
-  for (let i = 0; i < flat.length; i += 2) contour.push(new THREE.Vector2(flat[i], flat[i + 1]));
-  let faces;
-  try { faces = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { faces = []; }
-  const pos = [], nor = [], col = [], idx = [];
-  if (faces && faces.length) {
-    for (let i = 0; i < flat.length; i += 2) {
-      pos.push(flat[i], y, flat[i + 1]); nor.push(0, 1, 0); col.push(r, g, b);
-    }
-    for (const f of faces) {
-      // decide winding: ensure upward facing
-      const a = f[0], bb = f[1], c = f[2];
-      const ax = flat[a * 2], az = flat[a * 2 + 1], bx = flat[bb * 2], bz = flat[bb * 2 + 1], cx = flat[c * 2], cz = flat[c * 2 + 1];
-      const cross = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
-      if (cross > 0) idx.push(a, bb, c); else idx.push(a, c, bb);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setIndex(idx);
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: opacity !== undefined && opacity < 1, opacity: opacity !== undefined ? opacity : 1 });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.frustumCulled = false;
-  return mesh;
-}
+// （polygonGeometry 已废弃删除：无调用点；平面多边形水面由 buildPolygons 生成）
 
 // V3.8.2 S2：多边形按地形格裁剪 → 与地形三角网严格共形贴地（绿地/林地/公园）。
 // 原实现是「递归细分 + 顶点采样」，三角形仍会横跨地形格与格内对角线 → 坡地互相吞没（实测穿插面积 56%~59%）。
@@ -1453,51 +1427,8 @@ function makeWaterMaterial() {
   return m;
 }
 
-// V4.0 A3 水面单层化：河道 ribbon 只在水域多边形之外生成，多边形内由多边形水面独占（消除两层水面重叠）
 function buildWaterRibbon(waters, y, polys) {
-  const P = (polys || []).map((w) => {
-    const p = w.p; let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
-    for (let i = 0; i < p.length; i += 2) { a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 1]); d = Math.max(d, p[i + 1]); }
-    return { p, a, b, c, d };
-  });
-  const inPolyAny = (x, z) => {
-    for (let k = 0; k < P.length; k++) {
-      const q = P[k]; if (x < q.a || x > q.b || z < q.c || z > q.d) continue;
-      if (pointInPoly(x, z, q.p)) return true;
-    }
-    return false;
-  };
-  const pos = [], nor = [], col = [], uv = [], idx = [];
-  const c = [46, 122, 164], cr = c[0] / 255, cg = c[1] / 255, cb = c[2] / 255;
-  const STEP = 8;
-  let acc = 0;
-  for (const it of waters) {
-    const p = simplifyPolyline(it.p, 0.12), hw = it.w / 2;
-    for (let i = 0; i < p.length - 2; i += 2) {
-      const x1 = p[i], z1 = p[i + 1], x2 = p[i + 2], z2 = p[i + 3];
-      let dx = x2 - x1, dz = z2 - z1; const len = Math.hypot(dx, dz);
-      if (len < 0.01) continue;
-      dx /= len; dz /= len;
-      const nx = -dz, nz = dx;
-      const nSub = Math.max(1, Math.ceil(len / STEP)), subL = len / nSub;
-      for (let k = 0; k < nSub; k++) {
-        const t0 = k / nSub, t1 = (k + 1) / nSub;
-        const xa = x1 + (x2 - x1) * t0, za = z1 + (z2 - z1) * t0, xb = x1 + (x2 - x1) * t1, zb = z1 + (z2 - z1) * t1;
-        if (inPolyAny((xa + xb) / 2, (za + zb) / 2)) { acc += subL; continue; }
-        const Ax = xa + nx * hw, Az = za + nz * hw, Bx = xa - nx * hw, Bz = za - nz * hw;
-        const Cx = xb - nx * hw, Cz = zb - nz * hw, Ex = xb + nx * hw, Ez = zb + nz * hw;
-        pushQuad(pos, nor, col, uv, idx, Ax, y, Az, Bx, y, Bz, Cx, y, Cz, Ex, y, Ez, 0, 1, 0, cr, cg, cb, acc / 8, 0, (acc + subL) / 8, 1);
-        acc += subL;
-      }
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  if (uv.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  return g;
+  return _buildWaterRibbon(waters, y, polys, { THREE });
 }
 
 function buildNature() {

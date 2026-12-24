@@ -2985,6 +2985,65 @@ body.freelook #world{cursor:none}
     return mesh;
   }
 
+  // src/terrain/water-ribbon.js
+  function buildWaterRibbon(waters, y, polys, { THREE: THREE2 }) {
+    const P = (polys || []).map((w) => {
+      const p = w.p;
+      let a = 1e9, b = -1e9, c2 = 1e9, d = -1e9;
+      for (let i = 0; i < p.length; i += 2) {
+        a = Math.min(a, p[i]);
+        b = Math.max(b, p[i]);
+        c2 = Math.min(c2, p[i + 1]);
+        d = Math.max(d, p[i + 1]);
+      }
+      return { p, a, b, c: c2, d };
+    });
+    const inPolyAny = (x, z) => {
+      for (let k = 0; k < P.length; k++) {
+        const q = P[k];
+        if (x < q.a || x > q.b || z < q.c || z > q.d) continue;
+        if (pointInPoly(x, z, q.p)) return true;
+      }
+      return false;
+    };
+    const pos = [], nor = [], col = [], uv = [], idx = [];
+    const c = [46, 122, 164], cr = c[0] / 255, cg = c[1] / 255, cb = c[2] / 255;
+    const STEP = 8;
+    let acc = 0;
+    for (const it of waters) {
+      const p = simplifyPolyline(it.p, 0.12), hw = it.w / 2;
+      for (let i = 0; i < p.length - 2; i += 2) {
+        const x1 = p[i], z1 = p[i + 1], x2 = p[i + 2], z2 = p[i + 3];
+        let dx = x2 - x1, dz = z2 - z1;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.01) continue;
+        dx /= len;
+        dz /= len;
+        const nx = -dz, nz = dx;
+        const nSub = Math.max(1, Math.ceil(len / STEP)), subL = len / nSub;
+        for (let k = 0; k < nSub; k++) {
+          const t0 = k / nSub, t1 = (k + 1) / nSub;
+          const xa = x1 + (x2 - x1) * t0, za = z1 + (z2 - z1) * t0, xb = x1 + (x2 - x1) * t1, zb = z1 + (z2 - z1) * t1;
+          if (inPolyAny((xa + xb) / 2, (za + zb) / 2)) {
+            acc += subL;
+            continue;
+          }
+          const Ax = xa + nx * hw, Az = za + nz * hw, Bx = xa - nx * hw, Bz = za - nz * hw;
+          const Cx = xb - nx * hw, Cz = zb - nz * hw, Ex = xb + nx * hw, Ez = zb + nz * hw;
+          pushQuad(pos, nor, col, uv, idx, Ax, y, Az, Bx, y, Bz, Cx, y, Cz, Ex, y, Ez, 0, 1, 0, cr, cg, cb, acc / 8, 0, (acc + subL) / 8, 1);
+          acc += subL;
+        }
+      }
+    }
+    const g = new THREE2.BufferGeometry();
+    g.setAttribute("position", new THREE2.Float32BufferAttribute(pos, 3));
+    g.setAttribute("normal", new THREE2.Float32BufferAttribute(nor, 3));
+    g.setAttribute("color", new THREE2.Float32BufferAttribute(col, 3));
+    if (uv.length) g.setAttribute("uv", new THREE2.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    return g;
+  }
+
   // src/game.js
   (() => {
     "use strict";
@@ -3777,40 +3836,6 @@ vec3 winGlow = vec3(0.0);
     const CONFORM_ON = new URLSearchParams(location.search).get("conform") !== "0";
     function buildRibbonGeometry2(items, yBase, useUv, drape) {
       return buildRibbonGeometry(items, yBase, useUv, drape, { THREE, TERR, CONFORM_ON, terrSample });
-    }
-    function polygonGeometry(flat, y, r, g, b, opacity) {
-      const contour = [];
-      for (let i = 0; i < flat.length; i += 2) contour.push(new THREE.Vector2(flat[i], flat[i + 1]));
-      let faces;
-      try {
-        faces = THREE.ShapeUtils.triangulateShape(contour, []);
-      } catch (e) {
-        faces = [];
-      }
-      const pos = [], nor = [], col = [], idx = [];
-      if (faces && faces.length) {
-        for (let i = 0; i < flat.length; i += 2) {
-          pos.push(flat[i], y, flat[i + 1]);
-          nor.push(0, 1, 0);
-          col.push(r, g, b);
-        }
-        for (const f of faces) {
-          const a = f[0], bb = f[1], c = f[2];
-          const ax = flat[a * 2], az = flat[a * 2 + 1], bx = flat[bb * 2], bz = flat[bb * 2 + 1], cx = flat[c * 2], cz = flat[c * 2 + 1];
-          const cross = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
-          if (cross > 0) idx.push(a, bb, c);
-          else idx.push(a, c, bb);
-        }
-      }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-      geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-      geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-      geo.setIndex(idx);
-      const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: opacity !== void 0 && opacity < 1, opacity: opacity !== void 0 ? opacity : 1 });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.frustumCulled = false;
-      return mesh;
     }
     function buildConformalPolygons2(list, y, colorFn, material) {
       return buildConformalPolygons(list, y, colorFn, material, { THREE, TERR, drapeCut });
@@ -4637,62 +4662,8 @@ vec3 winGlow = vec3(0.0);
       };
       return m;
     }
-    function buildWaterRibbon(waters, y, polys) {
-      const P = (polys || []).map((w) => {
-        const p = w.p;
-        let a = 1e9, b = -1e9, c2 = 1e9, d = -1e9;
-        for (let i = 0; i < p.length; i += 2) {
-          a = Math.min(a, p[i]);
-          b = Math.max(b, p[i]);
-          c2 = Math.min(c2, p[i + 1]);
-          d = Math.max(d, p[i + 1]);
-        }
-        return { p, a, b, c: c2, d };
-      });
-      const inPolyAny = (x, z) => {
-        for (let k = 0; k < P.length; k++) {
-          const q = P[k];
-          if (x < q.a || x > q.b || z < q.c || z > q.d) continue;
-          if (pointInPoly(x, z, q.p)) return true;
-        }
-        return false;
-      };
-      const pos = [], nor = [], col = [], uv = [], idx = [];
-      const c = [46, 122, 164], cr = c[0] / 255, cg = c[1] / 255, cb = c[2] / 255;
-      const STEP = 8;
-      let acc = 0;
-      for (const it of waters) {
-        const p = simplifyPolyline(it.p, 0.12), hw = it.w / 2;
-        for (let i = 0; i < p.length - 2; i += 2) {
-          const x1 = p[i], z1 = p[i + 1], x2 = p[i + 2], z2 = p[i + 3];
-          let dx = x2 - x1, dz = z2 - z1;
-          const len = Math.hypot(dx, dz);
-          if (len < 0.01) continue;
-          dx /= len;
-          dz /= len;
-          const nx = -dz, nz = dx;
-          const nSub = Math.max(1, Math.ceil(len / STEP)), subL = len / nSub;
-          for (let k = 0; k < nSub; k++) {
-            const t0 = k / nSub, t1 = (k + 1) / nSub;
-            const xa = x1 + (x2 - x1) * t0, za = z1 + (z2 - z1) * t0, xb = x1 + (x2 - x1) * t1, zb = z1 + (z2 - z1) * t1;
-            if (inPolyAny((xa + xb) / 2, (za + zb) / 2)) {
-              acc += subL;
-              continue;
-            }
-            const Ax = xa + nx * hw, Az = za + nz * hw, Bx = xa - nx * hw, Bz = za - nz * hw;
-            const Cx = xb - nx * hw, Cz = zb - nz * hw, Ex = xb + nx * hw, Ez = zb + nz * hw;
-            pushQuad(pos, nor, col, uv, idx, Ax, y, Az, Bx, y, Bz, Cx, y, Cz, Ex, y, Ez, 0, 1, 0, cr, cg, cb, acc / 8, 0, (acc + subL) / 8, 1);
-            acc += subL;
-          }
-        }
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-      g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-      if (uv.length) g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-      g.setIndex(idx);
-      return g;
+    function buildWaterRibbon2(waters, y, polys) {
+      return buildWaterRibbon(waters, y, polys, { THREE });
     }
     function buildNature() {
       waterMat = makeWaterMaterial();
@@ -4732,7 +4703,7 @@ vec3 winGlow = vec3(0.0);
         }
       }
       if (DATA.waters.length) {
-        const g = buildWaterRibbon(DATA.waters, 0.15, DATA.water);
+        const g = buildWaterRibbon2(DATA.waters, 0.15, DATA.water);
         const m = layerize(new THREE.Mesh(g, waterMat), LAYER.water);
         m.userData.zgWater = "river";
         m.frustumCulled = false;
