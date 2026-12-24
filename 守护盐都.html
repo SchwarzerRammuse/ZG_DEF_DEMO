@@ -3459,6 +3459,91 @@ vec3 winGlow = vec3(0.0);
     return { makeFacadeMaterial };
   }
 
+  // src/render/shadow-cache.js
+  var SHADOW_UPDATE_INTERVAL = 0.2;
+  var SHADOW_MOVE_STEP = 4;
+  function createShadowCache({ getRenderer, getPlayer, getState }) {
+    let inited = false;
+    let dirty = true;
+    let lastReason = "init";
+    let timer = 0;
+    let lastX = NaN, lastZ = NaN;
+    let lastMode = "";
+    let updates = 0, frames = 0, skipped = 0;
+    function init() {
+      const r = getRenderer();
+      if (!r || !r.shadowMap) return false;
+      r.shadowMap.autoUpdate = false;
+      r.shadowMap.needsUpdate = true;
+      inited = true;
+      dirty = true;
+      lastReason = "init";
+      timer = 0;
+      lastX = NaN;
+      lastZ = NaN;
+      return true;
+    }
+    function markDirty(reason) {
+      dirty = true;
+      lastReason = reason || "manual";
+    }
+    function tick(dt) {
+      const r = getRenderer();
+      if (!r || !r.shadowMap || !inited) return false;
+      frames++;
+      if (!r.shadowMap.enabled) {
+        skipped++;
+        return false;
+      }
+      const st = getState ? getState() : null;
+      const mode = st ? st.mode : "";
+      const p = getPlayer ? getPlayer() : null;
+      timer += dt || 0;
+      let why = null;
+      if (dirty) {
+        why = lastReason;
+        dirty = false;
+      } else if (p && p.pos && isFinite(lastX) && isFinite(lastZ) && Math.hypot(p.pos.x - lastX, p.pos.z - lastZ) > SHADOW_MOVE_STEP) {
+        why = "move";
+      } else if (!p || !p.pos || !isFinite(lastX)) {
+        why = "follow";
+      } else if (mode !== lastMode && mode === "play") {
+        why = "resume";
+      } else if ((!st || mode === "play") && timer >= SHADOW_UPDATE_INTERVAL) {
+        why = "interval";
+      }
+      lastMode = mode;
+      if (!why) {
+        skipped++;
+        return false;
+      }
+      r.shadowMap.needsUpdate = true;
+      updates++;
+      timer = 0;
+      lastReason = why;
+      if (p && p.pos) {
+        lastX = p.pos.x;
+        lastZ = p.pos.z;
+      }
+      return true;
+    }
+    function stats() {
+      const r = getRenderer();
+      return {
+        enabled: inited,
+        autoUpdate: !!(r && r.shadowMap && r.shadowMap.autoUpdate),
+        updates,
+        frames,
+        skipped,
+        lastReason,
+        updateRatio: frames ? +(updates / frames).toFixed(4) : 0,
+        interval: SHADOW_UPDATE_INTERVAL,
+        moveStep: SHADOW_MOVE_STEP
+      };
+    }
+    return { init, markDirty, tick, stats };
+  }
+
   // src/city/buildings.js
   function createBuildings({ DATA, clamp, pointInPoly: pointInPoly2 }) {
     const TYPE_PALETTE = [
@@ -10590,6 +10675,7 @@ vec3 winGlow = vec3(0.0);
     const keys = {};
     const touch = { moveX: 0, moveY: 0, fire: false, lookX: 0, lookY: 0 };
     let renderer, scene, camera, clock;
+    let shadowCache = null;
     let composer, bloomPass, gradePass, fxaaPass, postEnabled = false;
     let QUALITY = "high";
     function qProfile(q) {
@@ -10623,6 +10709,7 @@ vec3 winGlow = vec3(0.0);
         }
       }
       if (renderer && renderer.shadowMap) renderer.shadowMap.enabled = p.shadow > 0;
+      if (shadowCache) shadowCache.markDirty("quality");
       if (composer) {
         postEnabled = p.post && !!composer;
         if (bloomPass) bloomPass.strength = p.bloom;
@@ -11366,6 +11453,7 @@ void main(){
       if (getLampPoolMat()) getLampPoolMat().opacity = 0.3 * nightLamp;
       if (getLampPoolMesh()) getLampPoolMesh().visible = nightLamp > 0;
       updateCarLights();
+      if (shadowCache) shadowCache.markDirty("time");
       document.body.style.background = "#" + T.fog.toString(16).padStart(6, "0");
     }
     const { renderBigMap, buildBigMapScreen, initMinimap, drawMinimap, updateHUD, refreshAreaName, updateHint, mapView, clickablePOIs, zoomMapAt, resetMapView } = createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer: () => player, cars, monsters, pickups, TIME_MODES, state, nearestCar, rideableDinos, closeMap, teleportTo, getCamYaw: () => camYaw });
@@ -11531,6 +11619,7 @@ void main(){
       if (!FROZEN) updateAmbient(dt);
       if (player) player.model.visible = !player.inCar && !player.onDino && !(state.view === "fps" && !player.inCar && !player.onDino) && state.mode !== "start";
       if (state.mode === "play" || state.mode === "pause" || state.mode === "map") updateHUD(dt);
+      if (shadowCache) shadowCache.tick(dt);
       renderer.info.reset();
       if (postEnabled && composer) composer.render();
       else renderer.render(scene, camera);
@@ -11591,6 +11680,8 @@ void main(){
       sunLight.shadow.bias = -7e-4;
       scene.add(sunLight);
       scene.add(sunLight.target);
+      shadowCache = createShadowCache({ getRenderer: () => renderer, getPlayer: () => player, getState: () => state });
+      shadowCache.init();
       window.addEventListener("resize", () => {
         renderer.setSize(window.innerWidth, window.innerHeight);
         resizePostFX();
@@ -11713,7 +11804,7 @@ void main(){
             if (ch.userData && ch.userData.wheels) cm += k;
             else grpM += k;
           }
-          return { fps: state.fps, calls: renderer.info.render.calls, shadow: !!(sunLight && sunLight.castShadow && renderer.shadowMap.enabled), directMeshes: directM, childGroups: scene.children.filter((o) => o.isGroup).length, inst, caster, carMeshes: cm, grpMeshes: grpM, tris: renderer.info.render.triangles, meshes: mc, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, pr: renderer.getPixelRatio(), post: postEnabled, quality: QUALITY, mergeRemoved: window.__zgMergeStat || 0 };
+          return { fps: state.fps, calls: renderer.info.render.calls, shadow: !!(sunLight && sunLight.castShadow && renderer.shadowMap.enabled), shadowCache: shadowCache ? shadowCache.stats() : null, directMeshes: directM, childGroups: scene.children.filter((o) => o.isGroup).length, inst, caster, carMeshes: cm, grpMeshes: grpM, tris: renderer.info.render.triangles, meshes: mc, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, pr: renderer.getPixelRatio(), post: postEnabled, quality: QUALITY, mergeRemoved: window.__zgMergeStat || 0 };
         },
         jitter: (x, y, z) => {
           state.debugJitter = x === void 0 || x === null ? null : [x, y, z];

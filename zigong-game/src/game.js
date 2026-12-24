@@ -8,6 +8,7 @@ import { buildWaterRibbon as _buildWaterRibbon } from './terrain/water-ribbon.js
 import { createTextures } from './render/textures.js';
 import { createMaterials } from './render/materials.js';
 import { createFacadeMaterial } from './render/facade-material.js';
+import { createShadowCache } from './render/shadow-cache.js';
 import { createBuildings } from './city/buildings.js';
 import { createClusterGeometry } from './city/cluster-geometry.js';
 import { createLandmarkHelpers } from './city/landmark-helpers.js';
@@ -298,6 +299,7 @@ const touch = { moveX: 0, moveY: 0, fire: false, lookX: 0, lookY: 0 };
 //  RENDERER / SCENE
 // =====================================================================
 let renderer, scene, camera, clock;
+let shadowCache = null;   // V4.0 B3 静态阴影缓存（render/shadow-cache.js）
 // 后处理（Bloom + ACES 电影级调色 + FXAA），由 initPostFX 初始化
 let composer, bloomPass, gradePass, fxaaPass, postEnabled = false;
 let QUALITY = 'high';
@@ -321,6 +323,7 @@ function applyQuality(q, save) {
     if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
   }
   if (renderer && renderer.shadowMap) renderer.shadowMap.enabled = p.shadow > 0;
+  if (shadowCache) shadowCache.markDirty('quality');
   if (composer) {
     postEnabled = p.post && !!composer;
     if (bloomPass) bloomPass.strength = p.bloom;
@@ -865,6 +868,7 @@ function applyTime() {
   if (getLampPoolMat()) getLampPoolMat().opacity = 0.3 * nightLamp;
   if (getLampPoolMesh()) getLampPoolMesh().visible = nightLamp > 0;
   updateCarLights();
+  if (shadowCache) shadowCache.markDirty('time');
   document.body.style.background = '#' + T.fog.toString(16).padStart(6, '0');
 }
 
@@ -1001,6 +1005,7 @@ function loop(now) {
   if (!FROZEN) updateAmbient(dt);
   if (player) player.model.visible = !player.inCar && !player.onDino && !(state.view === 'fps' && !player.inCar && !player.onDino) && state.mode !== 'start';
   if (state.mode === 'play' || state.mode === 'pause' || state.mode === 'map') updateHUD(dt);
+  if (shadowCache) shadowCache.tick(dt);
   renderer.info.reset();
   if (postEnabled && composer) composer.render(); else renderer.render(scene, camera);
 }
@@ -1052,6 +1057,8 @@ async function boot() {
   sunLight.shadow.bias = -0.0007;
   scene.add(sunLight);
   scene.add(sunLight.target);
+  shadowCache = createShadowCache({ getRenderer: () => renderer, getPlayer: () => player, getState: () => state });
+  shadowCache.init();   // 关闭每帧阴影重绘（autoUpdate=false），由 loop 内 tick 脏标记触发 needsUpdate
 
   window.addEventListener('resize', () => {
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -1157,7 +1164,7 @@ async function boot() {
         let k = 0; ch.traverse((o) => { if (o.isMesh || o.isSprite) k++; });
         if (ch.userData && ch.userData.wheels) cm += k; else grpM += k;
       }
-      return { fps: state.fps, calls: renderer.info.render.calls, shadow: !!(sunLight && sunLight.castShadow && renderer.shadowMap.enabled), directMeshes: directM, childGroups: scene.children.filter((o) => o.isGroup).length, inst, caster, carMeshes: cm, grpMeshes: grpM, tris: renderer.info.render.triangles, meshes: mc, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, pr: renderer.getPixelRatio(), post: postEnabled, quality: QUALITY, mergeRemoved: window.__zgMergeStat || 0 };
+      return { fps: state.fps, calls: renderer.info.render.calls, shadow: !!(sunLight && sunLight.castShadow && renderer.shadowMap.enabled), shadowCache: shadowCache ? shadowCache.stats() : null, directMeshes: directM, childGroups: scene.children.filter((o) => o.isGroup).length, inst, caster, carMeshes: cm, grpMeshes: grpM, tris: renderer.info.render.triangles, meshes: mc, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, pr: renderer.getPixelRatio(), post: postEnabled, quality: QUALITY, mergeRemoved: window.__zgMergeStat || 0 };
     },
     jitter: (x, y, z) => { state.debugJitter = (x === undefined || x === null) ? null : [x, y, z]; return state.debugJitter; },
     layers: (on) => {

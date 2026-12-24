@@ -55,9 +55,10 @@ for (const sh of SHOTS) {
     const info = window.__zgCtl.perf();
     return { fps, p50: pct(0.5), p95: pct(0.95), frames: arr.length, dur, info };
   });
-  const row = { name: sh.name, fps: +sample.fps.toFixed(1), shadow: !!sample.info.shadow, p50ms: +sample.p50.toFixed(1), p95ms: +sample.p95.toFixed(1), frames: sample.frames, calls: sample.info.calls, tris: sample.info.tris, meshes: sample.info.meshes, geo: sample.info.geo, tex: sample.info.tex, bootMs, quality: sample.info.quality, post: sample.info.post, mergeRemoved: sample.info.mergeRemoved };
+  const row = { name: sh.name, fps: +sample.fps.toFixed(1), shadow: !!sample.info.shadow, p50ms: +sample.p50.toFixed(1), p95ms: +sample.p95.toFixed(1), frames: sample.frames, calls: sample.info.calls, tris: sample.info.tris, shadowCache: sample.info.shadowCache || null, meshes: sample.info.meshes, geo: sample.info.geo, tex: sample.info.tex, bootMs, quality: sample.info.quality, post: sample.info.post, mergeRemoved: sample.info.mergeRemoved };
   results.push(row);
-  console.log(`${row.name.padEnd(16)} fps=${row.fps} p50=${row.p50ms}ms p95=${row.p95ms}ms calls=${row.calls} meshes=${row.meshes} tris=${row.tris} boot=${bootMs}ms q=${row.quality}`);
+  const sc = row.shadowCache;
+  console.log(`${row.name.padEnd(16)} fps=${row.fps} p50=${row.p50ms}ms p95=${row.p95ms}ms calls=${row.calls} meshes=${row.meshes} tris=${row.tris} shadowCache=${sc ? sc.updates + '/' + sc.frames + ' (' + Math.round(sc.updateRatio * 100) + '%)' : '-'} boot=${bootMs}ms q=${row.quality}`);
   await page.close();
 }
 await browser.close();

@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T14:28:39.147Z",
+  "date": "2026-12-24T16:49:27.835Z",
   "version": "v2",
   "threshold": 16,
   "smoothThreshold": 20,
@@ -7,8 +7,8 @@
   "method": "freeze=1 + 相机亚像素微抖动 + 仅统计平坦区(上一帧3x3亮度极差<=sth)内的相邻帧变化像素；on=S1生效(layers+near1/far12000) off=S1关闭",
   "gpu": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1050 Ti (0x00001C82) Direct3D11 vs_5_0 ps_5_0, D3D11)",
   "perf": {
-    "calls": 381,
-    "tris": 3196258,
+    "calls": 373,
+    "tris": 2489999,
     "meshes": 1941,
     "quality": "high"
   },
@@ -17,21 +17,21 @@
       "name": "trench_redzone",
       "q": "cam=-3700,45,2500,-3300,0,2500",
       "frames": 5,
-      "ms": 10790,
+      "ms": 10867,
       "on": {
-        "flatMean": 0.4819,
-        "flatMax": 0.5218,
-        "flatGroundMean": 0.8316,
-        "flatGroundMax": 0.8965,
-        "rawMean": 3.2013,
+        "flatMean": 0.4835,
+        "flatMax": 0.523,
+        "flatGroundMean": 0.8345,
+        "flatGroundMax": 0.8987,
+        "rawMean": 3.2038,
         "flatAreaPct": 80.9
       },
       "off": {
-        "flatMean": 0.4789,
-        "flatMax": 0.5164,
-        "flatGroundMean": 0.8374,
-        "flatGroundMax": 0.9024,
-        "rawMean": 3.2018,
+        "flatMean": 0.4804,
+        "flatMax": 0.5192,
+        "flatGroundMean": 0.8401,
+        "flatGroundMax": 0.9075,
+        "rawMean": 3.2039,
         "flatAreaPct": 81
       },
       "gainGround": 0.7
@@ -40,21 +40,21 @@
       "name": "gongjing",
       "q": "orbit=gongjing,70,32,90,8",
       "frames": 5,
-      "ms": 9704,
+      "ms": 9753,
       "on": {
-        "flatMean": 0.0869,
-        "flatMax": 0.1602,
-        "flatGroundMean": 0.1341,
-        "flatGroundMax": 0.2454,
-        "rawMean": 0.8841,
-        "flatAreaPct": 89.5
+        "flatMean": 0.0884,
+        "flatMax": 0.1628,
+        "flatGroundMean": 0.136,
+        "flatGroundMax": 0.2486,
+        "rawMean": 0.8853,
+        "flatAreaPct": 89.4
       },
       "off": {
-        "flatMean": 0.0897,
-        "flatMax": 0.1436,
-        "flatGroundMean": 0.1389,
-        "flatGroundMax": 0.2191,
-        "rawMean": 0.8814,
+        "flatMean": 0.0913,
+        "flatMax": 0.1462,
+        "flatGroundMean": 0.141,
+        "flatGroundMax": 0.2225,
+        "rawMean": 0.8831,
         "flatAreaPct": 89.5
       },
       "gainGround": 3.5
@@ -63,22 +63,22 @@
       "name": "aiye",
       "q": "orbit=aiye,60,35,70,8",
       "frames": 5,
-      "ms": 9631,
+      "ms": 9701,
       "on": {
-        "flatMean": 0.0961,
-        "flatMax": 0.1343,
-        "flatGroundMean": 0.1479,
-        "flatGroundMax": 0.2038,
-        "rawMean": 1.1425,
+        "flatMean": 0.0967,
+        "flatMax": 0.1324,
+        "flatGroundMean": 0.149,
+        "flatGroundMax": 0.2008,
+        "rawMean": 1.1382,
         "flatAreaPct": 89.7
       },
       "off": {
-        "flatMean": 0.0961,
-        "flatMax": 0.1343,
-        "flatGroundMean": 0.1479,
-        "flatGroundMax": 0.2038,
-        "rawMean": 1.145,
-        "flatAreaPct": 89.6
+        "flatMean": 0.0967,
+        "flatMax": 0.1322,
+        "flatGroundMean": 0.149,
+        "flatGroundMax": 0.2009,
+        "rawMean": 1.1416,
+        "flatAreaPct": 89.7
       },
       "gainGround": 0
     },
@@ -86,93 +86,93 @@
       "name": "oldstreet",
       "q": "cam=-3560,30,1080,-3500,3,1235",
       "frames": 5,
-      "ms": 9786,
+      "ms": 9756,
       "on": {
-        "flatMean": 0.1091,
-        "flatMax": 0.1374,
-        "flatGroundMean": 0.1746,
-        "flatGroundMax": 0.2174,
-        "rawMean": 0.8972,
-        "flatAreaPct": 88.8
+        "flatMean": 0.1152,
+        "flatMax": 0.1445,
+        "flatGroundMean": 0.1843,
+        "flatGroundMax": 0.2288,
+        "rawMean": 0.8985,
+        "flatAreaPct": 89
       },
       "off": {
-        "flatMean": 0.0723,
-        "flatMax": 0.1018,
-        "flatGroundMean": 0.1149,
-        "flatGroundMax": 0.1631,
-        "rawMean": 0.8417,
-        "flatAreaPct": 88.8
+        "flatMean": 0.0714,
+        "flatMax": 0.0992,
+        "flatGroundMean": 0.1134,
+        "flatGroundMax": 0.1588,
+        "rawMean": 0.8401,
+        "flatAreaPct": 88.9
       },
-      "gainGround": -52
+      "gainGround": -62.5
     },
     {
       "name": "caideng",
       "q": "orbit=caideng,90,40,120,8",
       "frames": 5,
-      "ms": 9850,
+      "ms": 9772,
       "on": {
-        "flatMean": 0.0906,
-        "flatMax": 0.1373,
-        "flatGroundMean": 0.1286,
-        "flatGroundMax": 0.188,
+        "flatMean": 0.0903,
+        "flatMax": 0.1376,
+        "flatGroundMean": 0.1277,
+        "flatGroundMax": 0.1877,
         "rawMean": 1.003,
-        "flatAreaPct": 86.2
+        "flatAreaPct": 86.3
       },
       "off": {
-        "flatMean": 0.1168,
-        "flatMax": 0.1639,
-        "flatGroundMean": 0.1611,
-        "flatGroundMax": 0.2229,
-        "rawMean": 1.0489,
+        "flatMean": 0.117,
+        "flatMax": 0.1634,
+        "flatGroundMean": 0.1606,
+        "flatGroundMax": 0.2203,
+        "rawMean": 1.0476,
         "flatAreaPct": 86.4
       },
-      "gainGround": 20.2
+      "gainGround": 20.5
     },
     {
       "name": "wangyemiao",
       "q": "orbit=wangyemiao,70,32,90,8",
       "frames": 5,
-      "ms": 9528,
+      "ms": 9455,
       "on": {
-        "flatMean": 0.0595,
-        "flatMax": 0.0983,
-        "flatGroundMean": 0.0853,
-        "flatGroundMax": 0.1418,
-        "rawMean": 0.7105,
-        "flatAreaPct": 88.2
+        "flatMean": 0.0519,
+        "flatMax": 0.0831,
+        "flatGroundMean": 0.0736,
+        "flatGroundMax": 0.1186,
+        "rawMean": 0.7035,
+        "flatAreaPct": 88.3
       },
       "off": {
-        "flatMean": 0.0623,
-        "flatMax": 0.0873,
-        "flatGroundMean": 0.0869,
-        "flatGroundMax": 0.1219,
-        "rawMean": 0.7344,
+        "flatMean": 0.0538,
+        "flatMax": 0.0769,
+        "flatGroundMean": 0.0737,
+        "flatGroundMax": 0.1057,
+        "rawMean": 0.727,
         "flatAreaPct": 88.2
       },
-      "gainGround": 1.8
+      "gainGround": 0.1
     },
     {
       "name": "far_city",
       "q": "cam=-3000,220,1500,-1500,0,3000",
       "frames": 5,
-      "ms": 10387,
+      "ms": 10361,
       "on": {
-        "flatMean": 0.0482,
-        "flatMax": 0.0533,
-        "flatGroundMean": 0.0862,
-        "flatGroundMax": 0.0952,
-        "rawMean": 1.053,
-        "flatAreaPct": 78.8
+        "flatMean": 0.0485,
+        "flatMax": 0.0541,
+        "flatGroundMean": 0.0867,
+        "flatGroundMax": 0.0968,
+        "rawMean": 1.0526,
+        "flatAreaPct": 78.6
       },
       "off": {
-        "flatMean": 0.6956,
-        "flatMax": 0.7857,
-        "flatGroundMean": 1.2474,
-        "flatGroundMax": 1.4086,
-        "rawMean": 2.1111,
-        "flatAreaPct": 78.4
+        "flatMean": 0.6889,
+        "flatMax": 0.7765,
+        "flatGroundMean": 1.2374,
+        "flatGroundMax": 1.3943,
+        "rawMean": 2.1139,
+        "flatAreaPct": 78.2
       },
-      "gainGround": 93.1
+      "gainGround": 93
     }
   ]
 }

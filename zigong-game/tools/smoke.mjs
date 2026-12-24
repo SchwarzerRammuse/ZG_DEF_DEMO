@@ -69,6 +69,9 @@ const cases = [
       const layers = await page.evaluate(() => window.__zgCtl.layers(true));
       const layersOff = await page.evaluate(() => window.__zgCtl.layers(false));
       if (!(layers > 0) || layers !== layersOff) throw new Error(`layers() 异常: ${layers}/${layersOff}`);
+      const sc = await page.evaluate(() => window.__zgCtl.perf().shadowCache);
+      if (!sc || !sc.enabled || sc.autoUpdate) throw new Error(`B3 阴影缓存未启用: ${JSON.stringify(sc)}`);
+      if (!(sc.frames > 0) || !(sc.updates > 0) || !(sc.updates < sc.frames)) throw new Error(`B3 阴影缓存刷新计数异常: ${JSON.stringify(sc)}`);
     },
   },
   {

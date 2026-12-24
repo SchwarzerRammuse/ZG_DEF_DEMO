@@ -7,9 +7,9 @@ description: 《守护盐都》项目的构建、冒烟与无头截图验证流�
 
 ## 目录约定
 
-- 工程根：`<repo>/zigong-game/`（本机：`C:\Users\laiju\Desktop\GTAZG_DEMO\zigong-game`）
-- 源码：`src/game.js`（ESM 入口 + 内部 IIFE，约 1,249 行）、`src/core/*.js`、`src/terrain/*.js`、`src/render/*.js`、`src/city/*.js`、`src/world/*.js`、`src/actors/*.js`、`src/fx/*.js`、`src/audio/*.js`、`src/ui/*.js`、`src/gameplay/*.js`、`src/input/*.js`（R10 返工后共 33 个源文件：`core/{geom,terrain,water,bridge,constants}`、`terrain/{conformal,surface,water-ribbon}`、`render/{textures,materials,facade-material}`、`city/{buildings,cluster-geometry,landmark-helpers,landmark-utils,landmarks(+main1/main2/gongjing-parts/gongjing/east)}`、`world/{terrain-build,scenery}`、`actors/{models,vehicles,peds}`、`fx/effects`、`audio/sfx`、`ui/hud`、`gameplay/{actions,update}`、`input/controls`）、`src/index.html`、`src/style.css`；构建时由 `tools/bundle-game.mjs`（esbuild `bundle/format:iife`）打包为单段脚本，产物仍是单文件
-- 新增安全网（R10/R11 返工）：`tools/check-scope.mjs` 未声明引用扫描 + `tools/check-late-bind.mjs` 晚绑定变量裸传扫描（均已并入 `npm run verify:build`）；`tools/build-guard.mjs` 的 `assertSourceTree` 扫描 `src/**/*.js` 全量；`tools/smoke.mjs` 共 6 条（单文件启动 / 静态站爆炸 / 交互回归 静音+长按E+layers / 触屏跳跃 / 受击 / 拆楼）
+- 工程根：`<repo>/zigong-game/`（仓库根按本机位置即可，克隆到任意目录都适用）
+- 源码：`src/game.js`（ESM 入口 + 内部 IIFE，约 1,249 行）、`src/core/*.js`、`src/terrain/*.js`、`src/render/*.js`、`src/city/*.js`、`src/world/*.js`、`src/actors/*.js`、`src/fx/*.js`、`src/audio/*.js`、`src/ui/*.js`、`src/gameplay/*.js`、`src/input/*.js`（R10/B3 后共 34 个源文件：`core/{geom,terrain,water,bridge,constants}`、`terrain/{conformal,surface,water-ribbon}`、`render/{textures,materials,facade-material,shadow-cache}`、`city/{buildings,cluster-geometry,landmark-helpers,landmark-utils,landmarks(+main1/main2/gongjing-parts/gongjing/east)}`、`world/{terrain-build,scenery}`、`actors/{models,vehicles,peds}`、`fx/effects`、`audio/sfx`、`ui/hud`、`gameplay/{actions,update}`、`input/controls`）、`src/index.html`、`src/style.css`；构建时由 `tools/bundle-game.mjs`（esbuild `bundle/format:iife`）打包为单段脚本，产物仍是单文件
+- 新增安全网（R10/R11/B3）：`tools/check-scope.mjs` 未声明引用扫描 + `tools/check-late-bind.mjs` 晚绑定变量裸传扫描（均已并入 `npm run verify:build`）；`tools/build-guard.mjs` 的 `assertSourceTree` 扫描 `src/**/*.js` 全量（现 34 个）；`tools/smoke.mjs` 共 6 条（单文件启动 / 静态站爆炸 / 交互回归 静音+长按E+layers+B3阴影缓存断言 / 触屏跳跃 / 受击 / 拆楼）；B3 静态阴影缓存见 `src/render/shadow-cache.js`（`__zgCtl.perf().shadowCache` 可查 `updates/frames/updateRatio`）
 - 产物：`zigong-game/dist/*`（不入库）+ `<repo>/守护盐都.html`（单文件离线版，入库）
 - 依赖：`npm install` 后只有 `esbuild` 与 `puppeteer-core`
 - Chrome：`C:\Program Files\Google\Chrome\Application\chrome.exe`
@@ -20,7 +20,7 @@ description: 《守护盐都》项目的构建、冒烟与无头截图验证流�
 cd C:\Users\laiju\Desktop\GTAZG_DEMO\zigong-game
 node --check src/game.js   # A1 起是 ESM，含 import 时 node --check 需按模块；日常用下面的 build-guard 语法自检（esbuild 解析）
 npm run build:all          # → dist/app.js、data.js、index.html、style.css；同时写出 守护盐都.html
-npm run smoke              # 期望输出 smoke passed: 2/2（单文件版约 20 s，dist 版约 20 s）
+npm run smoke              # 期望输出 smoke passed: 6/6（约 30 s，含受击/拆楼/B3 阴影缓存断言）
 npm run check              # check-landmarks + check-stats --strict + verify:build（A2 构建安全网：源码+已有产物自检）
 npm run perf               # V3.8.1 新增：4 机位真实 rAF 基准（Iris Xe 1280×720 默认 mid），超门槛退出 1；--no-gate 只测
 ```
