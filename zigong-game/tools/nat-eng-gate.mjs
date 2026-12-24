@@ -261,24 +261,35 @@ for (const l of LANDMARKS) {
 }
 const lmsFailRange = lmRows.filter((r) => r.failRange), lmsFailZero = lmRows.filter((r) => r.failZero);
 
-// 建筑：hRef = footprint（4 角 + 中心）hIso 均值；hFinalEff = b.y ?? hFinal(中心)
+// 建筑：hRef = footprint（全部轮廓顶点 + 中心）hNat 均值（R5 口径）；hFinalEff = b.y ?? hFinal(中心)
+// R6：按 hasBY 分桶（b.y 补偿 vs 无 b.y），避免把 b.y 问题与坡地/设计抬升混为一谈
 let bN = 0, bFail = 0, bMax = 0, bMaxId = null, bNoBase = 0, bUp2 = 0, bDn2 = 0;
+let bFailBy = 0, bFailNoBy = 0, bMaxBy = 0, bMaxNoBy = 0, bUpBy = 0, bDnBy = 0, bUpNoBy = 0, bDnNoBy = 0;
 const bFailTop = [];
 for (const b of D.buildings || []) {
   const p = b.p; const n = p.length / 2; let sx = 0, sz = 0;
   for (let i = 0; i < p.length; i += 2) { sx += p[i]; sz += p[i + 1]; }
   const cx = sx / n, cz = sz / n;
   let hs = natT(cx, cz); let cnt = 1;
-  for (let i = 0; i < p.length && i < 8; i += 2) { hs += natT(p[i], p[i + 1]); cnt++; }
+  for (let i = 0; i < p.length; i += 2) { hs += natT(p[i], p[i + 1]); cnt++; }
   const hRef = hs / cnt;
   if (b.y === undefined) bNoBase++;
-  const eff = b.y !== undefined ? b.y : bil(H, cx, cz);
+  const hasBY = b.y !== undefined;
+  const eff = hasBY ? b.y : bil(H, cx, cz);
   const d = eff - hRef;
   bN++;
-  if (Math.abs(d) > 2) { bFail++; if (Math.abs(d) > Math.abs(bMax)) { bMax = d; bMaxId = b.r; } if (d > 0) bUp2++; else bDn2++; bFailTop.push({ cx: Math.round(cx), cz: Math.round(cz), eff: +eff.toFixed(1), hRef: +hRef.toFixed(1), d: +d.toFixed(1), hasBY: b.y !== undefined }); }
+  if (Math.abs(d) > 2) {
+    bFail++;
+    if (hasBY) { bFailBy++; if (d > 0) bUpBy++; else bDnBy++; if (Math.abs(d) > Math.abs(bMaxBy)) bMaxBy = d; }
+    else { bFailNoBy++; if (d > 0) bUpNoBy++; else bDnNoBy++; if (Math.abs(d) > Math.abs(bMaxNoBy)) bMaxNoBy = d; }
+    if (Math.abs(d) > Math.abs(bMax)) { bMax = d; bMaxId = b.r; } if (d > 0) bUp2++; else bDn2++;
+    bFailTop.push({ cx: Math.round(cx), cz: Math.round(cz), eff: +eff.toFixed(1), hRef: +hRef.toFixed(1), d: +d.toFixed(1), hasBY });
+  }
 }
 bFailTop.sort((a, b2) => Math.abs(b2.d) - Math.abs(a.d));
-const gateBld = { n: bN, failOver2: bFail, upOver2: bUp2, downOver2: bDn2, maxAbsM: +bMax.toFixed(2), maxAtWay: bMaxId, withBaseY: bN - bNoBase, topFail: bFailTop.slice(0, 10), pass: bFail === 0 };
+const gateBld = { n: bN, failOver2: bFail, upOver2: bUp2, downOver2: bDn2, maxAbsM: +bMax.toFixed(2), maxAtWay: bMaxId, withBaseY: bN - bNoBase,
+  buckets: { hasBY: { n: bN - bNoBase, fail: bFailBy, up: bUpBy, down: bDnBy, maxAbsM: +Math.abs(bMaxBy).toFixed(2) }, noBY: { n: bNoBase, fail: bFailNoBy, up: bUpNoBy, down: bDnNoBy, maxAbsM: +Math.abs(bMaxNoBy).toFixed(2) } },
+  topFail: bFailTop.slice(0, 200), pass: bFail === 0 };
 
 // 路廊：纵坡 ≤ 8%（沿 w≥5 道路每 ≤10 m 采样）；路廊核心节点 vs 相邻 NAT 节点高差 ≤ 2 m
 let rSamp = 0, rSteepSteps = 0, rSteepSegs = 0, rSteepMax = 0, rMaxAt = null;
@@ -353,7 +364,7 @@ else {
   console.log(`[闸门A 自然层] NAT 节点 ${aN}（${(aN * cellKm2).toFixed(1)} km²）：对自然层抬升 >1 m ${aUp} 节点（${gateA.upKm2} km²，最大 +${aUpMax.toFixed(2)} m @ ${JSON.stringify(aUpAt)}）/ 下降 >1 m ${aDn} 节点（${gateA.downKm2} km²，最大 ${aDnMax.toFixed(2)} m @ ${JSON.stringify(aDnAt)}）；均值 ${gateA.meanDeltaM} m（对照 iso 基线 抬升 ${isoUp} / 下降 ${isoDn}）→ ${gateA.pass ? 'PASS' : 'FAIL'}`);
   console.log(`[闸门B 地标] hRef = r 内自然层中位数（平滑 DEM − 河面均值 ${BASE_NAT.toFixed(1)} m）；范围超 2 m：${lmsFailRange.map((r) => r.id).join(',') || '无'}；base ≤0.5 m（王爷庙豁免）：${lmsFailZero.map((r) => r.id).join(',') || '无'} → ${out.gateB.landmark.pass ? 'PASS' : 'FAIL'}`);
   for (const r of lmRows) console.log(`   ${r.id.padEnd(12)} hRef ${String(r.hRef).padStart(5)} | 末态中位 ${String(r.medianFinal).padStart(5)} 中心 ${String(r.centerH).padStart(5)} 台地base ${r.padBase == null ? '—' : r.padBase} | Δ ${r.dRef} ${r.failRange ? 'FAIL' : ''}${r.failZero ? ' ZERO' : ''}`);
-  console.log(`[闸门B 建筑] ${bN} 栋：|hFinal−hRef|>2 m ${bFail} 栋（上偏 ${bUp2} / 下偏 ${bDn2}，最大 ${gateBld.maxAbsM} m）；有 b.y ${gateBld.withBaseY} 栋 → ${gateBld.pass ? 'PASS' : 'FAIL'}`);
+  console.log(`[闸门B 建筑] ${bN} 栋：|hFinal−hRef|>2 m ${bFail} 栋（上偏 ${bUp2} / 下偏 ${bDn2}，最大 ${gateBld.maxAbsM} m）；按 hasBY 分桶：有 b.y ${gateBld.buckets.hasBY.n} 栋中 ${bFailBy} 超限（上偏 ${bUpBy}/下偏 ${bDnBy}，最大 ${Math.abs(bMaxBy).toFixed(1)} m）；无 b.y ${bNoBase} 栋中 ${bFailNoBy} 超限（上偏 ${bUpNoBy}/下偏 ${bDnNoBy}，最大 ${Math.abs(bMaxNoBy).toFixed(1)} m）→ ${gateBld.pass ? 'PASS' : 'FAIL'}`);
   if (bFailTop.length) console.log('   建筑超限 Top: ' + bFailTop.slice(0, 5).map((t) => `(${t.cx},${t.cz}) eff ${t.eff} ref ${t.hRef} d ${t.d}${t.hasBY ? ' [by]' : ''}`).join(' | '));
   console.log(`[闸门B 路廊] 采样 ${rSamp}：纵坡 >8% 步 ${rSteepSteps}（${rSteepSegs} 段，最大 ${gateRoad.steepMaxPct}% @ ${JSON.stringify(rMaxAt)}）；路廊核心节点 ${roadN}：与相邻 NAT 高差 >2 m ${roadNbFail}（最大 ${gateRoad.natAdjMaxM} m @ ${JSON.stringify(roadNbAt)}，无 NAT 邻 ${roadNoNb}）→ ${gateRoad.pass ? 'PASS' : 'FAIL'}`);
   console.log(`[闸门C 零干地] 干地 h<0.05：${dry.total} 节点 = ${gateC.zeroDryKm2} km²（水域 ${gateC.waterKm2} km²）；分区 红圈 ${dry.red} / 贡井艾叶 ${dry.gjAiye} / 王爷庙300m ${dry.wangyemiao} / 其它 ${dry.other}；0.05–0.85 m 平台节点 ${floorHit}（x>−6000 ${floorHitRight} / x<−6000 ${floorHitLeft}）；红圈压平率(h<1.0) ${gateC.redFlatTh1Pct}% → ${gateC.pass ? 'PASS' : 'FAIL'}`);
