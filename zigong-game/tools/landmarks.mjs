@@ -8,7 +8,7 @@ export const LANDMARKS = [
   { id: 'dinomuseum', name: '自贡恐龙博物馆', x: 2060, z: -4330, r: 104, nb: 96, zone: '主城' },
   { id: 'fangte', name: '方特恐龙王国', x: 1864, z: -4866, r: 134, nb: 126, zone: '主城' },
   { id: 'lanternworld', name: '中华彩灯大世界', x: 4108, z: -1258, r: 150, nb: 140, zone: '主城' },
-  { id: 'nanhu', name: '南湖公园', x: -2818, z: 4133, r: 100, nb: 84, zone: '主城' },
+  { id: 'nanhu', name: '南湖公园', x: -2818, z: 4133, r: 112, nb: 84, zone: '主城' },
   { id: 'laoyan', name: '老盐场1957', x: -2846, z: -1418, r: 88, nb: 82, zone: '主城' },
   { id: 'ziliujing', name: '自流井区政府', x: -2952, z: 2194, r: 78, nb: 72, zone: '自流井' },
   { id: 'gongjing', name: '贡井老街', x: -9370, z: 1046, r: 96, nb: 74, zone: '贡井' },

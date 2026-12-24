@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T06:25:30.302Z",
+  "date": "2026-12-24T06:39:07.528Z",
   "grid": {
     "nx": 397,
     "nz": 353,
@@ -149,8 +149,8 @@
         },
         {
           "id": "nanhu",
-          "r": 100,
-          "nodes": 7,
+          "r": 112,
+          "nodes": 8,
           "hRef": 12.7,
           "medianFinal": 12.7,
           "centerH": 11.9,
@@ -360,8 +360,8 @@
     },
     "road": {
       "samples": 118235,
-      "steepStepsOver8pct": 8973,
-      "steepSegments": 777,
+      "steepStepsOver8pct": 8963,
+      "steepSegments": 776,
       "steepMaxPct": 145.5,
       "steepMaxAt": [
         7,

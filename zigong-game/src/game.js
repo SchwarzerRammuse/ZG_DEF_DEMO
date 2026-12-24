@@ -110,7 +110,7 @@ function drapeCut(x, z, base) {
   return ty;
 }
 // V3.8.2 S2：地标地形压平保护半径（镜像 tools/landmarks.mjs 的 r 字段；check-landmarks.mjs 会校验二者一致）
-const LM_R = { caideng: 110, salt: 74, shenhai: 64, dinomuseum: 104, fangte: 134, lanternworld: 150, nanhu: 100, laoyan: 88, ziliujing: 78, gongjing: 96, zhangboqing: 72, aiye: 72, wangyemiao: 58, cldmuseum: 56, zilaostreet: 48 };
+const LM_R = { caideng: 110, salt: 74, shenhai: 64, dinomuseum: 104, fangte: 134, lanternworld: 150, nanhu: 112, laoyan: 88, ziliujing: 78, gongjing: 96, zhangboqing: 72, aiye: 72, wangyemiao: 58, cldmuseum: 56, zilaostreet: 48 };
 const PAD_BASE = {};   // V4.0 A3：各地标落位高程（数据侧 landmarkPads[].base；pad:false 的地标为其中心实际高程）
 const PAD_INFO = {};   // V4.0 A3：数据侧台地条目原样缓存 { pad, base, r }；落位时**显式**判断 pad，不用 0 的 falsy 语义
 // V4.0 A3：台地模式。默认 data = 读数据侧台地、运行时**不改地形**；runtime = 旧的运行时台地（仅负向验证用）；

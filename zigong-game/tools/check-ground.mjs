@@ -242,7 +242,12 @@ if (GATE) {
   const warn = [];
   for (const r of (res.models.landmarks.list || [])) {
     const pl = r.plinth;
-    if (r.manual) { warn.push(`地标 ${r.id} 需人工处理（台基超 12 m 上限，已在生成时拒绝；当前按中心高程落位）`); continue; }
+    if (r.manual) {
+      warn.push(`地标 ${r.id} 需人工处理（台基超 12 m 上限，已在生成时拒绝；当前按中心高程落位）`);
+      // R6 P0-2：manual 地标 0.6r 最大高差 >10 m 升 FAIL（2026-12-24 起生效）
+      if (r.worstGapM > 10) fail.push(`地标 ${r.id} 为 manual 且 0.6r 最大高差 ${r.worstGapM} m > 10 m（R6 P0-2）`);
+      continue;
+    }
     if (r.bboxOutlier) {
       const f = r.fullRange;
       warn.push(`地标 ${r.id} 为线性地标（模型范围远超台地/门禁口径）` + (f ? `：全范围地形 ${f.terrMin}..${f.terrMax}、落位 ${f.placeY} → 悬空 ${f.floatMaxM} m / 被埋 ${f.buryMaxM} m，口径外面积 ${f.outsideCapPct}%` : ''));

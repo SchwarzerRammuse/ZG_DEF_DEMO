@@ -360,7 +360,7 @@ for (let iz = 0; iz < nz; iz++) {
     hPre[idx] = hp;
     let hh = hp;
     if (!LEGACY) {
-      if (waterCore[idx] === 1) hh = lakeBed[idx] > 0 ? lakeBed[idx] : 0;   // 地标台地内整片水面 → 本地湖床（base−1.2）；其余严格在内 → 0（最优先）
+      if (waterCore[idx] === 1) hh = lakeBed[idx] > 0 ? lakeBed[idx] : ((lmW === 0 && !lmKeepLow) ? hp : 0);   // 地标台地内整片水面 → 本地湖床（base−1.2）；未抬升水面与台地重叠（仅 nanhu 2 节点）→ 台面填平，避免台地内 0.1 m 深洞；其余严格在内 → 0（最优先）
       else if (waterMask[idx] === 1) hh = (lmW === 0 && !lmKeepLow) ? hp : P.WAT_EDGE;   // 岸角节点：地标平区保留台面，其余 0.1
     }
     h[idx] = hh;
