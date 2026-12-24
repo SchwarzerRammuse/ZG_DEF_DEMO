@@ -8,7 +8,7 @@ description: 《守护盐都》项目的构建、冒烟与无头截图验证流�
 ## 目录约定
 
 - 工程根：`<repo>/zigong-game/`（本机：`C:\Users\laiju\Desktop\GTAZG_DEMO\zigong-game`）
-- 源码：`src/game.js`（单 IIFE，约 6500+ 行）、`src/index.html`、`src/style.css`
+- 源码：`src/game.js`（ESM 入口 + 内部 IIFE，约 7500 行）、`src/core/*.js`（A1 拆分模块）、`src/index.html`、`src/style.css`；构建时由 `tools/bundle-game.mjs`（esbuild `bundle/format:iife`）打包为单段脚本，产物仍是单文件
 - 产物：`zigong-game/dist/*`（不入库）+ `<repo>/守护盐都.html`（单文件离线版，入库）
 - 依赖：`npm install` 后只有 `esbuild` 与 `puppeteer-core`
 - Chrome：`C:\Program Files\Google\Chrome\Application\chrome.exe`
@@ -17,7 +17,7 @@ description: 《守护盐都》项目的构建、冒烟与无头截图验证流�
 
 ```powershell
 cd C:\Users\laiju\Desktop\GTAZG_DEMO\zigong-game
-node --check src/game.js
+node --check src/game.js   # A1 起是 ESM，含 import 时 node --check 需按模块；日常用下面的 build-guard 语法自检（esbuild 解析）
 npm run build:all          # → dist/app.js、data.js、index.html、style.css；同时写出 守护盐都.html
 npm run smoke              # 期望输出 smoke passed: 2/2（单文件版约 20 s，dist 版约 20 s）
 npm run check              # check-landmarks + check-stats --strict + verify:build（A2 构建安全网：源码+已有产物自检）

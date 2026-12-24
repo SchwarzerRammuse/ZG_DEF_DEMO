@@ -6,6 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { transformSync } from 'esbuild';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -28,8 +29,9 @@ export function detectThreeRevision(three) {
 
 export function assertSources({ game, three, html, data }) {
   if (typeof game === 'string') {
-    // 1) 语法校验（不执行）
-    new vm.Script(game, { filename: 'src/game.js' });
+    // 1) 语法校验（A1 起 game.js 为 ESM 源码，用 esbuild 解析而非 vm.Script；不执行）
+    if (/^\s*(import|export)\s/m.test(game)) transformSync(game, { loader: 'js', format: 'esm', target: 'es2020' });
+    else new vm.Script(game, { filename: 'src/game.js' });
     // 2) 禁令：eval / fetch / sourceMappingURL / 外部存储（localStorage 仅允许 zg_quality）
     if (/\bsourceMappingURL\b/.test(game)) throw new Error('A2 guard: game.js 含 sourceMappingURL');
     if (/\beval\s*\(/.test(game)) throw new Error('A2 guard: game.js 含 eval(');

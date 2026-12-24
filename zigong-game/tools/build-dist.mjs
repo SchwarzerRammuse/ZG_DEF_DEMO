@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, transform } from 'esbuild';
 import { assertSources } from './build-guard.mjs';
+import { bundleGame } from './bundle-game.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -28,7 +29,7 @@ fs.mkdirSync(dist, { recursive: true });
 
 const html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
 const data = fs.readFileSync(path.join(root, 'data/game-data.json'), 'utf8');
-const game = fs.readFileSync(path.join(root, 'src/game.js'), 'utf8');
+const game = await bundleGame(path.join(root, 'src/game.js'));
 const three = fs.readFileSync(path.join(root, 'vendor/three.min.js'), 'utf8');
 assertSources({ game, three, html, data });
 const postfx = POSTFX_FILES.map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
