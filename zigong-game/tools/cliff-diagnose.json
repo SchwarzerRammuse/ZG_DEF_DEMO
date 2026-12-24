@@ -1,22 +1,22 @@
 {
-  "date": "2026-12-24T08:40:32.030Z",
+  "date": "2026-12-24T08:54:10.465Z",
   "params": {
     "cliffMinM": 15,
     "cellDx": 55.05,
     "cellDz": 56.25
   },
   "summary": {
-    "cliffEdges": 1598,
+    "cliffEdges": 1565,
     "cliffEdgesByDrop": {
-      "ge10": 1598,
-      "ge20": 1133,
+      "ge10": 1565,
+      "ge20": 1132,
       "ge30": 695,
       "ge50": 272
     },
-    "cliffClusters": 845,
-    "steepSamples": 8345,
-    "steepRoads": 744,
-    "steepNoCliff": 6016,
+    "cliffClusters": 825,
+    "steepSamples": 8272,
+    "steepRoads": 739,
+    "steepNoCliff": 6014,
     "steepMax": {
       "pct": 140.4,
       "x": -5244,
@@ -711,8 +711,8 @@
       "steepSamples": 0
     },
     {
-      "id": "C720",
-      "site": "S153",
+      "id": "C713",
+      "site": "S148",
       "n": 1,
       "lenKm": 0.06,
       "maxDrop": 18,
@@ -763,7 +763,7 @@
       "manual": []
     },
     {
-      "id": "S106",
+      "id": "S105",
       "cx": -11777,
       "cz": 2473,
       "clusters": 7,
@@ -851,18 +851,7 @@
       "manual": []
     },
     {
-      "id": "S134",
-      "cx": -3269,
-      "cz": 4060,
-      "clusters": 3,
-      "edges": 5,
-      "maxDrop": 16.6,
-      "steepSamples": 53,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S151",
+      "id": "S147",
       "cx": -9630,
       "cz": -48,
       "clusters": 5,
@@ -873,7 +862,7 @@
       "manual": []
     },
     {
-      "id": "S114",
+      "id": "S113",
       "cx": -11990,
       "cz": 2255,
       "clusters": 2,
@@ -895,7 +884,7 @@
       "manual": []
     },
     {
-      "id": "S95",
+      "id": "S94",
       "cx": -621,
       "cz": 4961,
       "clusters": 7,
@@ -906,7 +895,7 @@
       "manual": []
     },
     {
-      "id": "S115",
+      "id": "S114",
       "cx": 2413,
       "cz": -4263,
       "clusters": 2,
@@ -928,7 +917,7 @@
       "manual": []
     },
     {
-      "id": "S164",
+      "id": "S159",
       "cx": -5783,
       "cz": 1481,
       "clusters": 2,
@@ -939,7 +928,7 @@
       "manual": []
     },
     {
-      "id": "S147",
+      "id": "S143",
       "cx": -3636,
       "cz": 666,
       "clusters": 3,
@@ -972,7 +961,7 @@
       "manual": []
     },
     {
-      "id": "S94",
+      "id": "S93",
       "cx": -338,
       "cz": 4361,
       "clusters": 5,
@@ -1005,7 +994,7 @@
       "manual": []
     },
     {
-      "id": "S96",
+      "id": "S95",
       "cx": -9378,
       "cz": 1893,
       "clusters": 4,
@@ -1027,7 +1016,7 @@
       "manual": []
     },
     {
-      "id": "S154",
+      "id": "S149",
       "cx": -2104,
       "cz": -346,
       "clusters": 6,
@@ -1049,7 +1038,7 @@
       "manual": []
     },
     {
-      "id": "S109",
+      "id": "S108",
       "cx": -1829,
       "cz": 4022,
       "clusters": 7,
@@ -1115,7 +1104,7 @@
       "manual": []
     },
     {
-      "id": "S169",
+      "id": "S163",
       "cx": -6058,
       "cz": 834,
       "clusters": 1,
@@ -1170,7 +1159,18 @@
       "manual": []
     },
     {
-      "id": "S153",
+      "id": "S66",
+      "cx": -11748,
+      "cz": 1123,
+      "clusters": 6,
+      "edges": 9,
+      "maxDrop": 28.3,
+      "steepSamples": 20,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S148",
       "cx": -9224,
       "cz": 1031,
       "clusters": 3,
@@ -1471,7 +1471,7 @@
       "terrMax": 57.14,
       "baseY": 55.83,
       "cliffDistM": 73,
-      "cliffCid": "C701"
+      "cliffCid": "C695"
     },
     {
       "id": "dinomuseum",
@@ -1526,12 +1526,12 @@
       "r": 112,
       "manual": false,
       "plinth": true,
-      "worstGapM": 6.25,
-      "terrMin": 0.99,
-      "terrMax": 17.65,
-      "baseY": 15.36,
-      "cliffDistM": 118,
-      "cliffCid": "C822"
+      "worstGapM": 3.16,
+      "terrMin": 11.5,
+      "terrMax": 17.44,
+      "baseY": 14.66,
+      "cliffDistM": null,
+      "cliffCid": null
     },
     {
       "id": "laoyan",
@@ -1576,7 +1576,7 @@
       "terrMax": 23.95,
       "baseY": 19.8,
       "cliffDistM": 120,
-      "cliffCid": "C720"
+      "cliffCid": "C713"
     },
     {
       "id": "zhangboqing",
@@ -1636,7 +1636,7 @@
       "terrMax": 31.33,
       "baseY": 28.01,
       "cliffDistM": 70,
-      "cliffCid": "C790"
+      "cliffCid": "C776"
     },
     {
       "id": "zilaostreet",
@@ -1651,7 +1651,7 @@
       "terrMax": 10.66,
       "baseY": 11.05,
       "cliffDistM": 108,
-      "cliffCid": "C670"
+      "cliffCid": "C664"
     }
   ]
 }

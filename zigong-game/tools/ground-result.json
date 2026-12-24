@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T08:40:06.943Z",
+  "date": "2026-12-24T08:50:59.266Z",
   "layers": [
     {
       "layer": 1,
@@ -135,13 +135,13 @@
       "layer": 6,
       "tris": 7312,
       "areaKm2": 6.633,
-      "penTris": 34,
-      "penAreaPct": 0.218,
-      "deepTris": 64,
-      "deepAreaPct": 0.526,
-      "rangeMean": 0.0587,
+      "penTris": 26,
+      "penAreaPct": 0.049,
+      "deepTris": 6,
+      "deepAreaPct": 0.003,
+      "rangeMean": 0.0548,
       "rangeMax": 4.48,
-      "gapMin": -2.964,
+      "gapMin": -2.703,
       "gapMax": 5.93
     },
     {
@@ -289,17 +289,17 @@
         },
         {
           "id": "nanhu",
-          "baseY": 15.36,
-          "terrMin": 0.99,
-          "terrMax": 17.65,
-          "worstGapM": 6.25,
+          "baseY": 14.66,
+          "terrMin": 11.5,
+          "terrMax": 17.44,
+          "worstGapM": 3.16,
           "plinth": {
-            "top": 15.36,
-            "bottom": 4.38,
+            "top": 14.66,
+            "bottom": 10.7,
             "w": 184.6,
             "d": 150,
-            "terrMin": 5.18,
-            "terrMax": 15.31
+            "terrMin": 11.5,
+            "terrMax": 14.61
           },
           "manual": false,
           "bboxOutlier": false,
@@ -457,7 +457,7 @@
   "water": {
     "total": {
       "areaM2": 6683442,
-      "buriedPct": 0.4
+      "buriedPct": 0
     },
     "river": {
       "areaM2": 1971882,
@@ -486,7 +486,7 @@
       },
       "nanhu": {
         "areaM2": 35099,
-        "buriedPct": 73.6
+        "buriedPct": 0
       },
       "zhangboqing": {
         "areaM2": 4168,

@@ -290,7 +290,12 @@ if (!LEGACY && process.env.ZG_T_PAD !== '0') {
       const frac = c / pts.length;
       if (frac > bestFrac) { bestFrac = frac; best = l; }
     }
-    if (!best || bestFrac < 0.5) continue;
+    // 进度 49：大湖（nanhu 84,501 m²，湖体远大于 r=112 台地，仅 19% 采样在 r 内）也纳入湖床统一：
+    //   否则 pad 只盖住湖中心一小块、其余湖面仍是 cell 水掩膜挖出的 0.1 m、~15 m 深坑，滨湖路沿湖岸从 0.3→12.7 m 爬升。
+    let ar = 0; for (let i = 0, j = wp.p.length - 2; i < wp.p.length; j = i, i += 2) ar += wp.p[j] * wp.p[i + 1] - wp.p[i] * wp.p[j + 1];
+    const wpArea = Math.abs(ar) / 2;
+    const minFrac = wpArea >= 80000 ? 0.15 : 0.5;
+    if (!best || bestFrac < minFrac) continue;
     const bed = Math.round(Math.max(0, best.baseNat - P.LAKE_DEPTH) * 10) / 10;
     const i0 = Math.max(0, Math.floor((bx0 - x0) / dx)), i1 = Math.min(nx - 1, Math.ceil((bx1 - x0) / dx));
     const j0 = Math.max(0, Math.floor((bz0 - z0) / dz)), j1 = Math.min(nz - 1, Math.ceil((bz1 - z0) / dz));

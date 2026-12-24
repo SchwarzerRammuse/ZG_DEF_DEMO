@@ -4,7 +4,7 @@
 // 指标：
 //   ① 覆盖率：原型区 BOX（x −4250..−3250, z 1250..2250，1 km²）与自流井核心 CORE（x −4700..−2800, z 120..4650）
 //   ② 四不压（仅街坊级填充 r≥2e9）：压路 / 压水 / 压绿 / 越界 —— 逐栋 4 角 + 中心判定
-//   ③ 水域埋没：水域多边形（data.water）内 8 m 采样点地形 h>0.15 / >0.30 占比
+//   ③ 水域埋没：水域多边形（data.water）内 8 m 采样点地形高于该水面实际高程（waterYFor ①②③）的占比（另打印原始 h>0.15 参考）
 //   ④ 地形压平率：红圈片区（ZILIUJING_ZONE）节点 h<0.05 占比（55 m 网格）
 //   ⑤ 硬地：按 src/game.js buildUrbanGround 同一算法复算 18 m 铺装格（全图 + 红圈分区）
 import fs from 'node:fs';
@@ -83,11 +83,37 @@ function terrSample(x, z) {
   return a + (b - a) * tz;
 }
 let wTot = 0, wHi15 = 0, wHi30 = 0, wMax = 0, wpBad = 0, wpPart = 0, wpOk = 0;
+// 进度 49：水域被埋改为按「该水面实际高程」判定（与 src/game.js waterYFor ①②③ 同口径），
+//   否则台地湖床（nanhu 11.5 / caideng 31.9 等本地水位）全部被误判成被埋。
+const WATER_Y = 0.14;
+const padCl = (D.landmarkPads || []).filter((p) => p.pad && p.r > 0 && Math.abs((p.base ?? 0) - 0) >= 0).map((p) => ({ x: p.x, z: p.z, r: p.r, base: p.base }));
+function waterYFor(poly) {
+  const p = poly.p; let a = 1e9, b = -1e9, c = 1e9, d = -1e9, ar = 0;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) { a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 1]); d = Math.max(d, p[i + 1]); ar += p[j] * p[i + 1] - p[i] * p[j + 1]; }
+  const n = p.length / 2; if (!n) return WATER_Y;
+  const area = Math.abs(ar) / 2, small = area < 80000;
+  const pts = [];
+  for (let i = 0; i < p.length; i += 2) pts.push([p[i], p[i + 1]]);
+  const step = Math.max(20, Math.sqrt(area) / 8);
+  for (let x = a + step / 2; x < b; x += step) for (let z = c + step / 2; z < d; z += step) if (inPoly(x, z, p)) pts.push([x, z]);
+  if (!pts.length) return WATER_Y;
+  const ts = pts.map(([x, z]) => terrSample(x, z));
+  const sorted = [...ts].sort((x, y) => x - y), m = ts.length, tMin = sorted[0], tMax = sorted[m - 1], med = sorted[m >> 1];
+  let best = null;
+  for (const cl of padCl) { let inside = 0; for (const [x, z] of pts) if (Math.hypot(x - cl.x, z - cl.z) <= cl.r) inside++; const frac = inside / pts.length; if (frac > 0 && (!best || frac > best.frac)) best = { c: cl, frac }; }
+  if (best && best.frac >= 0.5) return best.c.base + 0.15;
+  if (best && small) { const y = best.c.base + 0.15; if (ts.filter((t) => t < y - 0.5).length / m <= 0.25) return y; }
+  if (tMax - tMin <= 2.0 && tMax > WATER_Y + 0.3) return tMax + 0.12;
+  if (med <= WATER_Y + 0.3) return WATER_Y;
+  const near = ts.filter((t) => Math.abs(t - med) <= 1.0).length / m;
+  return near >= 0.85 ? med + 0.12 : WATER_Y;
+}
+let wMaxRaw = 0;
 for (const w of D.water || []) {
-  const [a, b, c, d] = bbOf(w.p); let tot = 0, bad = 0, hi = 0;
+  const [a, b, c, d] = bbOf(w.p); let tot = 0, bad = 0, hi = 0; const wy = waterYFor(w);
   for (let z = c + 4; z < d; z += 8) for (let x = a + 4; x < b; x += 8) {
     if (!inPoly(x, z, w.p)) continue;
-    const h = terrSample(x, z); tot++; wTot++; if (h > 0.15) { wHi15++; hi++; } if (h > 0.3) wHi30++; if (h > wMax) wMax = h;
+    const h = terrSample(x, z); tot++; wTot++; if (h > 0.15) wHi15++; if (h > wy + 0.01) { hi++; wHi30++; } if (h - wy > wMax) wMax = h - wy; if (h > wMaxRaw) wMaxRaw = h;
   }
   if (tot === 0) continue; // 过窄多边形无采样
   if (hi / tot > 0.9) wpBad++; else if (hi > 0) wpPart++; else wpOk++;
@@ -230,7 +256,7 @@ console.log(`== check-stats (${PKG.version || 'unknown'}) ==`);
 console.log(`buildings total ${D.buildings.length} (block-infill r>=2e9: ${newB.length})`);
 console.log(`[覆盖] 原型区 ${cvProto.n} 栋 ${cvProto.km2.toFixed(3)} km² → ${cvProto.pct.toFixed(2)}% | 自流井核心 ${cvCore.n} 栋 ${cvCore.km2.toFixed(3)} km² → ${cvCore.pct.toFixed(2)}%`);
 console.log(`[四不压] 压路 ${pressRoad} (最差侵入 ${(-worst).toFixed(2)} m) / 压水 ${pressWater} / 压绿 ${pressGreen} / 越界 ${outBox} / 违规合计 ${nonZero}`);
-console.log(`[水域埋没] 采样 ${wTot} 点：h>0.15 ${(wHi15 / wTot * 100).toFixed(1)}%  h>0.30 ${(wHi30 / wTot * 100).toFixed(1)}%  最高 ${wMax.toFixed(2)} m  | 水域 ${wpBad} 片重度被埋 / ${wpPart} 片部分 / ${wpOk} 片正常`);
+console.log(`[水域埋没] 采样 ${wTot} 点：超水面 h>wy+0.01 ${(wHi30 / wTot * 100).toFixed(1)}%  最高超出 ${wMax.toFixed(2)} m  | 水道 ${wpBad} 片重度被埋 / ${wpPart} 片部分 / ${wpOk} 片正常（参考：原始 h>0.15 为 ${(wHi15 / wTot * 100).toFixed(1)}%，含台地湖床本地水位）`);
 console.log(`[地形] 红圈节点 ${rzN}：h<0.05 ${(rzFlat / rzN * 100).toFixed(1)}%  (全图 flat ${(function () { let f = 0; for (let i = 0; i < q16.length; i++) if (q16[i] / 10 < 0.05) f++; return (f / q16.length * 100).toFixed(1); })()}%)`);
 console.log(`[地形硬闸] 陆地节点降幅>1m：隔离基线(同数据 V3.7 口径，水域外) ${drop1Iso} | 对比已提交 V3.7 hb ${drop1}（全量含水域 ${drop1Any}，最大 ${drop1Max.toFixed(2)} m @ ${JSON.stringify(drop1At)}）`);
 console.log(`[地形硬闸] 零高度干地 ${zeroDryKm2.toFixed(2)} km² / 水域 ${waterAreaKm2.toFixed(2)} km² = ${zeroRatio.toFixed(2)}× | 地标 r40 最大高差 ${lmWorst.range.toFixed(2)} m (${lmWorst.id}) | 建筑基底高程降幅>1m ${bldDropBase} 栋（有堡坎基底 b.y ${bldBaseN} 栋）| 原始地形采样降幅>1m ${bldDrop} 栋（水域单元内 ${bldDropInW} / 外 ${bldDropOut}，已由 b.y+堡坎补偿；>2m ${bldDrop2}）`);
@@ -242,5 +268,5 @@ console.log(`[硬地] 全图 ${uTotal} 格 ${(uTotal * cellKm2).toFixed(2)} km²
 // 改自然层 ↔ 设计层混合后，设计格的高程变化是有意的 → 这三项只打印作对照，不参与 STRICT 判定；
 // 地形双向闸门改由 tools/nat-eng-gate.mjs（NAT/ENG 分类，闸门 A/B/C）负责。
 const LEGACY_ISO_OK = drop1Iso === 0 && lmWorst.range <= 1.0 && bldDropBase === 0;
-const ok = pressRoad === 0 && pressWater === 0 && pressGreen === 0 && outBox === 0 && (wHi15 / wTot) <= 0.02 && zeroRatio <= 1.2 && flatNewPct <= 40;
+const ok = pressRoad === 0 && pressWater === 0 && pressGreen === 0 && outBox === 0 && (wHi30 / wTot) <= 0.02 && zeroRatio <= 1.2 && flatNewPct <= 40;
 if (STRICT) { console.log(`（旧 iso 对照闸门：${LEGACY_ISO_OK ? 'OK' : 'FAIL'} — 不计入 STRICT；地形闸门见 nat-eng-gate）`); console.log(ok ? 'STRICT OK' : 'STRICT FAIL'); process.exit(ok ? 0 : 1); }
