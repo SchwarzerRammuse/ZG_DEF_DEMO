@@ -1,4 +1,6 @@
 import { pointInPoly, simplifyPolyline, clipAxis, clipDiag } from './core/geom.js';
+import { decodeTerrain, sampleTerrain } from './core/terrain.js';
+import { computeWaterY } from './core/water.js';
 
 /* =====================================================================
    守护盐都 · ZIGONG GUARDIANS
@@ -38,30 +40,8 @@ const _dataEl = $('map-data');
 const DATA = _dataEl ? JSON.parse(_dataEl.textContent) : window.__MAP_DATA_TEXT__;
 // ---- 真实高程地形（SRTM → 山城台地高度场，见 tools/process-terrain.mjs）----
 // V3.7 起高程序列以 Int16(0.1 m) 小端 base64 存于 terrain.hb（省体积）；兼容旧版 terrain.h 数组
-const TERR = (() => {
-  const t = DATA.terrain;
-  if (!t || !(t.h || t.hb)) return null;
-  if (!t.h && t.hb) {
-    const bin = atob(t.hb), n = t.nx * t.nz, buf = new ArrayBuffer(n * 2), dv = new DataView(buf);
-    for (let i = 0; i < n; i++) dv.setInt16(i * 2, bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8), true);
-    const q = new Int16Array(buf), h = new Float32Array(n);
-    for (let i = 0; i < n; i++) h[i] = q[i] / 10;
-    t.h = h;
-  }
-  return t;
-})();
-function terrSample(x, z) {
-  if (!TERR) return 0;
-  let fx = (x - TERR.x0) / TERR.dx, fz = (z - TERR.z0) / TERR.dz;
-  if (fx < 0) fx = 0; else if (fx > TERR.nx - 1.001) fx = TERR.nx - 1.001;
-  if (fz < 0) fz = 0; else if (fz > TERR.nz - 1.001) fz = TERR.nz - 1.001;
-  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz;
-  const nx = TERR.nx, h = TERR.h, i0 = iz * nx + ix;
-  const ha = h[i0], hb = h[i0 + nx], hc = h[i0 + 1], hd = h[i0 + nx + 1];
-  // 与地形网格三角剖分保持一致（对角线 b–c）：u+v<=1 用 (a,b,c)，否则用 (b,d,c)
-  if (u + v <= 1) return ha + (hc - ha) * u + (hb - ha) * v;
-  return hd + (hb - hd) * (1 - u) + (hc - hd) * (1 - v);
-}
+const TERR = decodeTerrain(DATA.terrain);
+function terrSample(x, z) { return sampleTerrain(TERR, x, z); }
 // ---- 桥梁：桥面段登记表 + 行走/行驶用地面高度（地形与桥面取较高者）----
 // 桥面段按 64 m 网格分桶，查询时只看 3×3 格，避免每帧全量扫描
 const BR_SEGS = []; // { x1, z1, y1, x2, z2, y2, hw }  y 为桥面顶标高（不含 +0.1 铺装）
@@ -128,57 +108,7 @@ const WATER_Y = 0.14;   // 水域多边形默认水面高程（河道水位）
 // lanternworld 84.9% → 100%），若整片水域的最低地面已明显高于河道水位，就把水面抬到「最低地面 − 0.1 m」，
 // 让湖面与公园同层；地形高低起伏的水域保持原水位不变。
 function waterYFor(poly) {
-  const p = poly.p; let a = 1e9, b = -1e9, c = 1e9, d = -1e9, ar = 0;
-  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
-    a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 1]); d = Math.max(d, p[i + 1]);
-    ar += p[j] * p[i + 1] - p[i] * p[j + 1];
-  }
-  const n = p.length / 2;
-  if (!n) return WATER_Y;
-  const area = Math.abs(ar) / 2, small = area < 80000;   // 小水面（湖泊/池塘），大河不动
-  const inPoly = (x, z) => {
-    let ins = false;
-    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
-      const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1];
-      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) ins = !ins;
-    }
-    return ins;
-  };
-  // 采样：边界点 + 多边形内部网格点（步长 ≥20 m），避免只看边界漏掉内部高地
-  const pts = [];
-  for (let i = 0; i < p.length; i += 2) pts.push(p[i], p[i + 1]);
-  const step = Math.max(20, Math.sqrt(area) / 8);
-  for (let x = a + step / 2; x < b; x += step) for (let z = c + step / 2; z < d; z += step) if (inPoly(x, z)) pts.push(x, z);
-  const ts = [];
-  for (let i = 0; i < pts.length; i += 2) ts.push(terrSample(pts[i], pts[i + 1]));
-  const m = ts.length;
-  if (!m) return WATER_Y;
-  const sorted = [...ts].sort((x, y) => x - y);
-  const tMin = sorted[0], tMax = sorted[m - 1], med = sorted[m >> 1];
-  // ① 落在地标台地内（≥50% 采样点在某个簇的平区内）：水面与台地齐平（+0.15 m）。
-  //    台地把湖床一起压平后，水面若停在河道水位会被整片埋掉（实测 caideng 100% / cldmuseum 100%）。
-  let best = null;
-  for (const cl of PAD_CLUSTERS) {
-    let inside = 0;
-    for (let i = 0; i < pts.length; i += 2) if (Math.hypot(pts[i] - cl.x, pts[i + 1] - cl.z) <= cl.r) inside++;
-    const frac = inside / (pts.length / 2);
-    if (frac > 0 && (!best || frac > best.frac)) best = { c: cl, frac };
-  }
-  if (best && best.frac >= 0.5) return best.c.base + 0.15;
-  // ①-b 只有一部分落在台地内的小水面：同样抬到台地高程，但要求「悬空」可控
-  //      （水面高于地面 0.5 m 以上的采样点 ≤25%），否则宁可不抬，避免出现悬空水片。
-  if (best && small) {
-    const y = best.c.base + 0.15;
-    if (ts.filter((t) => t < y - 0.5).length / m <= 0.25) return y;
-  }
-  // ② 整片基本同高（极差 ≤2.0 m，与 process-terrain noMask 同口径）且明显高于河道水位：水面贴到最高地面之上 0.12 m，
-  //    既不被埋也不会悬空（实测 elevated 小塘；lanternworld 湖 55.8% 被埋属此类）。
-  if (tMax - tMin <= 2.0 && tMax > WATER_Y + 0.3) return tMax + 0.12;
-  // ③ 其余水域：只有 ≥85% 采样点与中位数相差 ≤1 m 才抬到中位数 + 0.12 m；
-  //    否则保持河道水位，避免把跨河岸的水面抬成悬空水片。
-  if (med <= WATER_Y + 0.3) return WATER_Y;
-  const near = ts.filter((t) => Math.abs(t - med) <= 1.0).length / m;
-  return near >= 0.85 ? med + 0.12 : WATER_Y;
+  return computeWaterY(poly, { terrSample, padClusters: PAD_CLUSTERS, waterY: WATER_Y });
 }
 // V3.8.2 S2：地标局部台地（运行时改 TERR.h，不改数据）。数据侧 lmFlat 把部分地标压成 0 m 圆盘（R4 判不达标），
 // 这里按「中心自然高程」把台地范围内的节点压平、外圈 45 m 平滑过渡，使地标组与地面严格同高。
