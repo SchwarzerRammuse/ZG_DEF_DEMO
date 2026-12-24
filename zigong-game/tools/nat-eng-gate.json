@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T08:47:59.758Z",
+  "date": "2026-12-24T09:00:34.934Z",
   "grid": {
     "nx": 397,
     "nz": 353,
@@ -390,7 +390,12 @@
           "nearCliff": 2258,
           "farFromCliff": 6014,
           "nearCliffInLandmarkRange": 38,
-          "nearCliffOutsideLandmarkRange": 2220
+          "nearCliffOutsideLandmarkRange": 2220,
+          "nearCliffInLandmarkByLm": {
+            "caideng": 29,
+            "zilaostreet": 7,
+            "cldmuseum": 2
+          }
         },
         "steepWays": {
           "nearCliff": 185,

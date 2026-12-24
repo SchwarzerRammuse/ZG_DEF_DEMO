@@ -314,7 +314,8 @@ const gateBld = { n: bN, failOver2: bFail, upOver2: bUp2, downOver2: bDn2, maxAb
 let rSamp = 0, rSteepSteps = 0, rSteepSegs = 0, rSteepMax = 0, rMaxAt = null;
 let rStepNear = 0, rStepFar = 0, rWayNear = 0, rWayFar = 0;
 let rStepInLm = 0, rStepOutLm = 0, rNearWayBridgeTag = 0, rNearWayTunnel = 0;
-const inLmRange = (x, z) => { for (const l of LANDMARKS) if (Math.hypot(x - l.x, z - l.z) <= l.r + 150) return true; return false; };
+const rInLmBy = {};
+const inLmRange = (x, z) => { for (const l of LANDMARKS) if (Math.hypot(x - l.x, z - l.z) <= l.r + 150) return l; return null; };
 for (const r of D.roads || []) {
   if (r.w < 5) continue;
   let segBad = false, segMinCliff = 1e9;
@@ -332,7 +333,8 @@ for (const r of D.roads || []) {
         const cd = distToCliff(X, Z); if (cd < segMinCliff) segMinCliff = cd;
         if (cd <= 120) {
           rStepNear++;
-          if (inLmRange(X, Z)) rStepInLm++; else rStepOutLm++;
+          const l = inLmRange(X, Z);
+          if (l) { rStepInLm++; rInLmBy[l.id] = (rInLmBy[l.id] || 0) + 1; } else rStepOutLm++;
         } else rStepFar++;
       }
       prev = cur;
@@ -361,7 +363,7 @@ const gateRoad = {
   coreNodes: roadN, natAdjFailOver2m: roadNbFail, natAdjMaxM: +roadNbMax.toFixed(1), natAdjMaxAt: roadNbAt, noNatNeighbor: roadNoNb,
   cliffAttr: {
     cliffMinM: 15, distThresholdM: 120,
-    steepSteps: { nearCliff: rStepNear, farFromCliff: rStepFar, nearCliffInLandmarkRange: rStepInLm, nearCliffOutsideLandmarkRange: rStepOutLm },
+    steepSteps: { nearCliff: rStepNear, farFromCliff: rStepFar, nearCliffInLandmarkRange: rStepInLm, nearCliffOutsideLandmarkRange: rStepOutLm, nearCliffInLandmarkByLm: rInLmBy },
     steepWays: { nearCliff: rWayNear, farFromCliff: rWayFar, nearCliffBridgeTag: rNearWayBridgeTag, nearCliffTunnel: rNearWayTunnel },
     coreFailNodes: { nearCliff: roadNbNear, farFromCliff: roadNbFar },
     landmarkRangeNote: '地标影响圈 = 距地标中心 ≤ r+150 m；近陡坎陡坡大部分在圈外（普通山路），需 C5 道路工程（高架/隧道/挡墙/路堑）承接',
