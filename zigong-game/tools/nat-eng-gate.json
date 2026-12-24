@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T05:20:54.725Z",
+  "date": "2026-12-24T06:25:30.302Z",
   "grid": {
     "nx": 397,
     "nz": 353,
@@ -273,7 +273,7 @@
       "downOver2": 46,
       "maxAbsM": 5.04,
       "maxAtWay": 852714689,
-      "withBaseY": 929,
+      "withBaseY": 928,
       "topFail": [
         {
           "cx": -1235,
@@ -360,8 +360,8 @@
     },
     "road": {
       "samples": 118235,
-      "steepStepsOver8pct": 9000,
-      "steepSegments": 779,
+      "steepStepsOver8pct": 8973,
+      "steepSegments": 777,
       "steepMaxPct": 145.5,
       "steepMaxAt": [
         7,

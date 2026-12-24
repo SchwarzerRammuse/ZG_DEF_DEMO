@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24T05:22:23.923Z",
+  "date": "2026-12-24T06:27:06.935Z",
   "layers": [
     {
       "layer": 1,
@@ -139,10 +139,10 @@
       "penAreaPct": 0.064,
       "deepTris": 108,
       "deepAreaPct": 0.435,
-      "rangeMean": 0.1628,
-      "rangeMax": 29.636,
+      "rangeMean": 0.1261,
+      "rangeMax": 26.033,
       "gapMin": -2.917,
-      "gapMax": 36.844
+      "gapMax": 26.628
     },
     {
       "layer": 6,
@@ -163,17 +163,24 @@
       "count": 15,
       "worstGapM": 0.06,
       "worstId": "wangyemiao",
-      "worstGapAllM": 25.39,
+      "worstGapAllM": 12.43,
       "worstAllId": "caideng",
       "list": [
         {
           "id": "caideng",
-          "baseY": 33.1,
-          "terrMin": 2.06,
+          "baseY": 33.95,
+          "terrMin": 5.1,
           "terrMax": 37.72,
-          "worstGapM": 25.39,
-          "plinth": null,
-          "manual": true,
+          "worstGapM": 12.43,
+          "plinth": {
+            "top": 33.95,
+            "bottom": 26.53,
+            "w": 110,
+            "d": 110,
+            "terrMin": 27.33,
+            "terrMax": 33.9
+          },
+          "manual": false,
           "bboxOutlier": false,
           "fullRange": null
         },
@@ -233,12 +240,19 @@
         },
         {
           "id": "fangte",
-          "baseY": 13.3,
-          "terrMin": 6.01,
+          "baseY": 13.51,
+          "terrMin": 6.23,
           "terrMax": 14.13,
-          "worstGapM": 11.02,
-          "plinth": null,
-          "manual": true,
+          "worstGapM": 1.19,
+          "plinth": {
+            "top": 13.51,
+            "bottom": 11.43,
+            "w": 138,
+            "d": 87.4,
+            "terrMin": 12.23,
+            "terrMax": 13.46
+          },
+          "manual": false,
           "bboxOutlier": false,
           "fullRange": null
         },
@@ -320,12 +334,19 @@
         },
         {
           "id": "zhangboqing",
-          "baseY": 36.7,
-          "terrMin": 0.01,
+          "baseY": 36.98,
+          "terrMin": 16.42,
           "terrMax": 37.43,
-          "worstGapM": 24.4,
-          "plinth": null,
-          "manual": true,
+          "worstGapM": 1.08,
+          "plinth": {
+            "top": 36.98,
+            "bottom": 28.74,
+            "w": 118,
+            "d": 90,
+            "terrMin": 29.54,
+            "terrMax": 36.93
+          },
+          "manual": false,
           "bboxOutlier": false,
           "fullRange": null
         },
@@ -362,8 +383,8 @@
           "id": "cldmuseum",
           "baseY": 23.3,
           "terrMin": 2.19,
-          "terrMax": 26.13,
-          "worstGapM": 8.85,
+          "terrMax": 28.89,
+          "worstGapM": 6.92,
           "plinth": null,
           "manual": true,
           "bboxOutlier": false,
@@ -387,10 +408,10 @@
           "bboxOutlier": true,
           "fullRange": {
             "terrMin": 0,
-            "terrMax": 29.64,
+            "terrMax": 31.48,
             "placeY": 11.05,
             "floatMaxM": 11.05,
-            "buryMaxM": 18.59,
+            "buryMaxM": 20.43,
             "outsideCapPct": 98.6
           }
         }

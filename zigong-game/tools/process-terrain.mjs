@@ -35,6 +35,7 @@ const P = {
   LAND_FLOOR: envN('ZG_T_LAND_FLOOR', 0.8),
   BASE_DROP: envN('ZG_T_BASE_DROP', 0),   // V4.0 A3（R5 口径）：撤 BASE_DROP（默认 0，BASE=河面均值≈303.1 m，全图不整体抬高 7 m）；仅 A/B 时可传旧值 7
   WAT_EDGE: envN('ZG_T_WATEDGE', 0.1),
+  LAKE_DEPTH: envN('ZG_T_LAKE_DEPTH', 1.2),   // 地标台地内整片水面（≥50% 在台地 r 内）：湖床 = 台地 base − 1.2 m（本地水位，对齐 game.js waterYFor ①）
   BANK_MAX: envN('ZG_T_BANK_MAX', 999),
   EDGE_D: envN('ZG_T_EDGE_D', 0),   // 0 = 整个水单元格 4 角节点参与水掩膜；>0 仅距岸线 ≤EDGE_D 的节点（实验用）   // 陆地最低台面（防洪堤 / 驳岸基座，m），水面强制 0
 };
@@ -257,6 +258,34 @@ const lmInfo = LANDMARKS.map((l) => {
   return { ...l, tC: terraceAt(l.x, l.z), baseNat, keepLow, landFrac: all.length ? land.length / all.length : 0 };
 });
 
+// V4.0 A3（R6/R7）：地标台地内整片水面（与 game.js waterYFor ① 同口径：≥50% 采样在某个非 keepLow 地标 r 内）
+//   → 湖床 = 台地 base − LAKE_DEPTH（本地水位），不再强制 0；否则 caideng 湖在 33 m 台地里被挖成 0 m 深坑，
+//     台基采样被湖岸格点拉到 16 m → 台基超 12 m 被拒（manual），spawn 在 caideng 正对深坑。湖外水面仍为 0。
+const lakeBed = new Float32Array(N);
+if (!LEGACY && process.env.ZG_T_PAD !== '0') {
+  for (const wp of waterPolys) {
+    const [bx0, bz0, bx1, bz1] = wp.bb;
+    const pts = [];
+    for (let z = bz0 + 4; z < bz1; z += 8) for (let x = bx0 + 4; x < bx1; x += 8) if (pointInPoly(x, z, wp.p)) pts.push([x, z]);
+    if (!pts.length) continue;
+    let best = null, bestFrac = 0;
+    for (const l of lmInfo) {
+      if (l.keepLow) continue;
+      let c = 0; for (const [x, z] of pts) if (Math.hypot(x - l.x, z - l.z) <= l.r) c++;
+      const frac = c / pts.length;
+      if (frac > bestFrac) { bestFrac = frac; best = l; }
+    }
+    if (!best || bestFrac < 0.5) continue;
+    const bed = Math.round(Math.max(0, best.baseNat - P.LAKE_DEPTH) * 10) / 10;
+    const i0 = Math.max(0, Math.floor((bx0 - x0) / dx)), i1 = Math.min(nx - 1, Math.ceil((bx1 - x0) / dx));
+    const j0 = Math.max(0, Math.floor((bz0 - z0) / dz)), j1 = Math.min(nz - 1, Math.ceil((bz1 - z0) / dz));
+    for (let iz = j0; iz <= j1; iz++) for (let ix = i0; ix <= i1; ix++) {
+      const idx = iz * nx + ix, X = x0 + ix * dx, Z = z0 + iz * dz;
+      if (waterCore[idx] === 1 && pointInPoly(X, Z, wp.p)) lakeBed[idx] = bed;   // 整片水面统一本地湖床（水位按规则①整体抬高）
+    }
+  }
+}
+
 // 建筑脚下保护：建筑轮廓中心所在单元格的 4 个角节点不参与水掩膜（避免河岸建筑被削平/降幅 >1 m）
 const bProtect = new Uint8Array(N);
 for (const b of data.buildings || []) {
@@ -331,7 +360,7 @@ for (let iz = 0; iz < nz; iz++) {
     hPre[idx] = hp;
     let hh = hp;
     if (!LEGACY) {
-      if (waterCore[idx] === 1) hh = 0;                       // R5：严格在多边形内 → 0（最优先）
+      if (waterCore[idx] === 1) hh = lakeBed[idx] > 0 ? lakeBed[idx] : 0;   // 地标台地内整片水面 → 本地湖床（base−1.2）；其余严格在内 → 0（最优先）
       else if (waterMask[idx] === 1) hh = (lmW === 0 && !lmKeepLow) ? hp : P.WAT_EDGE;   // 岸角节点：地标平区保留台面，其余 0.1
     }
     h[idx] = hh;
