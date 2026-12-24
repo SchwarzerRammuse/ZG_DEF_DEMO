@@ -18,6 +18,7 @@
     "verify:perf": "node tools/perf.mjs",
     "verify:pad": "node tools/pad-diff-probe.mjs --mode data",
     "verify:nateng": "node tools/nat-eng-gate.mjs --gate",
+    "diagnose:cliff": "node tools/cliff-diagnose.mjs",
     "verify:local": "npm run verify:data && npm run smoke && npm run verify:ground && npm run verify:pad && npm run verify:perf"
   },
   "devDependencies": {

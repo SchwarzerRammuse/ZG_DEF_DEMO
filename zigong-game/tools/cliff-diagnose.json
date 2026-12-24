@@ -1,0 +1,1960 @@
+{
+  "date": "2026-12-24T06:01:52.821Z",
+  "params": {
+    "cliffMinM": 15,
+    "cellDx": 55.05,
+    "cellDz": 56.25
+  },
+  "summary": {
+    "cliffEdges": 1767,
+    "cliffEdgesByDrop": {
+      "ge10": 1767,
+      "ge20": 1292,
+      "ge30": 798,
+      "ge50": 340
+    },
+    "cliffClusters": 930,
+    "steepSamples": 9000,
+    "steepRoads": 779,
+    "steepNoCliff": 6131,
+    "steepMax": {
+      "pct": 145.5,
+      "x": 7,
+      "z": -2918,
+      "road": "燊海井路",
+      "cid": "C1",
+      "cliffDistM": 15
+    },
+    "humps": 3,
+    "bridgeGradeOver30": 6,
+    "manualLandmarks": 7
+  },
+  "clusters": [
+    {
+      "id": "C1",
+      "site": "S1",
+      "n": 7,
+      "lenKm": 0.39,
+      "maxDrop": 74.2,
+      "p90Drop": 74.2,
+      "bbox": [
+        -3,
+        163,
+        -2962,
+        -2737
+      ],
+      "cx": 80,
+      "cz": -2850,
+      "steepSamples": 19
+    },
+    {
+      "id": "C2",
+      "site": "S2",
+      "n": 9,
+      "lenKm": 0.5,
+      "maxDrop": 64.1,
+      "p90Drop": 64.1,
+      "bbox": [
+        -5453,
+        -5232,
+        5813,
+        5981
+      ],
+      "cx": -5333,
+      "cz": 5906,
+      "steepSamples": 8
+    },
+    {
+      "id": "C3",
+      "site": "S3",
+      "n": 4,
+      "lenKm": 0.22,
+      "maxDrop": 94.4,
+      "p90Drop": 94.4,
+      "bbox": [
+        -1489,
+        -1379,
+        -825,
+        -712
+      ],
+      "cx": -1420,
+      "cz": -783,
+      "steepSamples": 23
+    },
+    {
+      "id": "C4",
+      "site": "S4",
+      "n": 6,
+      "lenKm": 0.33,
+      "maxDrop": 70,
+      "p90Drop": 70,
+      "bbox": [
+        -5012,
+        -4902,
+        5869,
+        5981
+      ],
+      "cx": -4953,
+      "cz": 5911,
+      "steepSamples": 13
+    },
+    {
+      "id": "C5",
+      "site": "S1",
+      "n": 5,
+      "lenKm": 0.28,
+      "maxDrop": 76.1,
+      "p90Drop": 76.1,
+      "bbox": [
+        -168,
+        -3,
+        -2794,
+        -2681
+      ],
+      "cx": -85,
+      "cz": -2737,
+      "steepSamples": 0
+    },
+    {
+      "id": "C6",
+      "site": "S5",
+      "n": 4,
+      "lenKm": 0.22,
+      "maxDrop": 82.6,
+      "p90Drop": 82.6,
+      "bbox": [
+        -5122,
+        -5012,
+        5475,
+        5588
+      ],
+      "cx": -5081,
+      "cz": 5517,
+      "steepSamples": 0
+    },
+    {
+      "id": "C7",
+      "site": "S6",
+      "n": 4,
+      "lenKm": 0.22,
+      "maxDrop": 79.4,
+      "p90Drop": 79.4,
+      "bbox": [
+        -58,
+        52,
+        -2512,
+        -2400
+      ],
+      "cx": 11,
+      "cz": -2470,
+      "steepSamples": 0
+    },
+    {
+      "id": "C8",
+      "site": "S3",
+      "n": 3,
+      "lenKm": 0.17,
+      "maxDrop": 90.7,
+      "p90Drop": 90.7,
+      "bbox": [
+        -1489,
+        -1379,
+        -994,
+        -937
+      ],
+      "cx": -1434,
+      "cz": -966,
+      "steepSamples": 0
+    },
+    {
+      "id": "C9",
+      "site": "S7",
+      "n": 4,
+      "lenKm": 0.22,
+      "maxDrop": 77.8,
+      "p90Drop": 77.8,
+      "bbox": [
+        218,
+        328,
+        -2962,
+        -2850
+      ],
+      "cx": 286,
+      "cz": -2892,
+      "steepSamples": 0
+    },
+    {
+      "id": "C10",
+      "site": "S8",
+      "n": 7,
+      "lenKm": 0.39,
+      "maxDrop": 58,
+      "p90Drop": 58,
+      "bbox": [
+        328,
+        493,
+        -2287,
+        -2175
+      ],
+      "cx": 422,
+      "cz": -2251,
+      "steepSamples": 0
+    },
+    {
+      "id": "C11",
+      "site": "S9",
+      "n": 5,
+      "lenKm": 0.28,
+      "maxDrop": 68.3,
+      "p90Drop": 68.3,
+      "bbox": [
+        -5453,
+        -5287,
+        5306,
+        5419
+      ],
+      "cx": -5370,
+      "cz": 5363,
+      "steepSamples": 33
+    },
+    {
+      "id": "C12",
+      "site": "S10",
+      "n": 3,
+      "lenKm": 0.17,
+      "maxDrop": 85.8,
+      "p90Drop": 85.8,
+      "bbox": [
+        -5838,
+        -5783,
+        1931,
+        2044
+      ],
+      "cx": -5810,
+      "cz": 1988,
+      "steepSamples": 0
+    },
+    {
+      "id": "C13",
+      "site": "S11",
+      "n": 3,
+      "lenKm": 0.17,
+      "maxDrop": 85.1,
+      "p90Drop": 85.1,
+      "bbox": [
+        -1269,
+        -1159,
+        -1162,
+        -1106
+      ],
+      "cx": -1214,
+      "cz": -1134,
+      "steepSamples": 0
+    },
+    {
+      "id": "C14",
+      "site": "S9",
+      "n": 4,
+      "lenKm": 0.22,
+      "maxDrop": 72.9,
+      "p90Drop": 72.9,
+      "bbox": [
+        -5342,
+        -5232,
+        5138,
+        5250
+      ],
+      "cx": -5274,
+      "cz": 5208,
+      "steepSamples": 0
+    },
+    {
+      "id": "C15",
+      "site": "S12",
+      "n": 4,
+      "lenKm": 0.22,
+      "maxDrop": 71,
+      "p90Drop": 71,
+      "bbox": [
+        -3911,
+        -3801,
+        -1106,
+        -994
+      ],
+      "cx": -3842,
+      "cz": -1036,
+      "steepSamples": 0
+    },
+    {
+      "id": "C16",
+      "site": "S10",
+      "n": 4,
+      "lenKm": 0.22,
+      "maxDrop": 69.4,
+      "p90Drop": 69.4,
+      "bbox": [
+        -5728,
+        -5618,
+        2100,
+        2213
+      ],
+      "cx": -5687,
+      "cz": 2142,
+      "steepSamples": 0
+    },
+    {
+      "id": "C17",
+      "site": "S3",
+      "n": 3,
+      "lenKm": 0.17,
+      "maxDrop": 78.8,
+      "p90Drop": 78.8,
+      "bbox": [
+        -1269,
+        -1159,
+        -881,
+        -825
+      ],
+      "cx": -1214,
+      "cz": -853,
+      "steepSamples": 0
+    },
+    {
+      "id": "C18",
+      "site": "S6",
+      "n": 4,
+      "lenKm": 0.22,
+      "maxDrop": 67.9,
+      "p90Drop": 67.9,
+      "bbox": [
+        107,
+        218,
+        -2512,
+        -2400
+      ],
+      "cx": 149,
+      "cz": -2470,
+      "steepSamples": 0
+    },
+    {
+      "id": "C19",
+      "site": "S9",
+      "n": 3,
+      "lenKm": 0.17,
+      "maxDrop": 77.2,
+      "p90Drop": 77.2,
+      "bbox": [
+        -5177,
+        -5122,
+        5081,
+        5194
+      ],
+      "cx": -5150,
+      "cz": 5138,
+      "steepSamples": 0
+    },
+    {
+      "id": "C20",
+      "site": "S8",
+      "n": 4,
+      "lenKm": 0.22,
+      "maxDrop": 65.4,
+      "p90Drop": 65.4,
+      "bbox": [
+        328,
+        438,
+        -2456,
+        -2400
+      ],
+      "cx": 383,
+      "cz": -2414,
+      "steepSamples": 0
+    },
+    {
+      "id": "C21",
+      "site": "S13",
+      "n": 16,
+      "lenKm": 0.89,
+      "maxDrop": 32.6,
+      "p90Drop": 31.7,
+      "bbox": [
+        -3911,
+        -3636,
+        469,
+        638
+      ],
+      "cx": -3770,
+      "cz": 543,
+      "steepSamples": 78
+    },
+    {
+      "id": "C22",
+      "site": "S14",
+      "n": 5,
+      "lenKm": 0.28,
+      "maxDrop": 56.9,
+      "p90Drop": 56.9,
+      "bbox": [
+        -7489,
+        -7379,
+        413,
+        581
+      ],
+      "cx": -7434,
+      "cz": 497,
+      "steepSamples": 0
+    },
+    {
+      "id": "C23",
+      "site": "S4",
+      "n": 3,
+      "lenKm": 0.17,
+      "maxDrop": 73.2,
+      "p90Drop": 73.2,
+      "bbox": [
+        -5122,
+        -5067,
+        5700,
+        5813
+      ],
+      "cx": -5095,
+      "cz": 5756,
+      "steepSamples": 0
+    },
+    {
+      "id": "C24",
+      "site": "S12",
+      "n": 3,
+      "lenKm": 0.17,
+      "maxDrop": 73,
+      "p90Drop": 73,
+      "bbox": [
+        -3801,
+        -3746,
+        -937,
+        -825
+      ],
+      "cx": -3774,
+      "cz": -881,
+      "steepSamples": 0
+    },
+    {
+      "id": "C25",
+      "site": "S15",
+      "n": 2,
+      "lenKm": 0.11,
+      "maxDrop": 89,
+      "p90Drop": 89,
+      "bbox": [
+        -6058,
+        -6003,
+        1988,
+        2044
+      ],
+      "cx": -6017,
+      "cz": 2030,
+      "steepSamples": 0
+    },
+    {
+      "id": "C26",
+      "site": "S8",
+      "n": 4,
+      "lenKm": 0.22,
+      "maxDrop": 62.7,
+      "p90Drop": 62.7,
+      "bbox": [
+        548,
+        658,
+        -2456,
+        -2344
+      ],
+      "cx": 589,
+      "cz": -2386,
+      "steepSamples": 0
+    },
+    {
+      "id": "C27",
+      "site": "S16",
+      "n": 5,
+      "lenKm": 0.28,
+      "maxDrop": 55.6,
+      "p90Drop": 55.6,
+      "bbox": [
+        -1984,
+        -1874,
+        -1837,
+        -1669
+      ],
+      "cx": -1918,
+      "cz": -1753,
+      "steepSamples": 11
+    },
+    {
+      "id": "C28",
+      "site": "S17",
+      "n": 3,
+      "lenKm": 0.17,
+      "maxDrop": 71.7,
+      "p90Drop": 71.7,
+      "bbox": [
+        -4847,
+        -4737,
+        5981,
+        6038
+      ],
+      "cx": -4792,
+      "cz": 6009,
+      "steepSamples": 26
+    },
+    {
+      "id": "C29",
+      "site": "S18",
+      "n": 6,
+      "lenKm": 0.33,
+      "maxDrop": 49.3,
+      "p90Drop": 49.3,
+      "bbox": [
+        -6994,
+        -6884,
+        638,
+        806
+      ],
+      "cx": -6953,
+      "cz": 736,
+      "steepSamples": 0
+    },
+    {
+      "id": "C30",
+      "site": "S11",
+      "n": 2,
+      "lenKm": 0.11,
+      "maxDrop": 84.4,
+      "p90Drop": 84.4,
+      "bbox": [
+        -1269,
+        -1214,
+        -1275,
+        -1219
+      ],
+      "cx": -1255,
+      "cz": -1233,
+      "steepSamples": 0
+    },
+    {
+      "id": "C31",
+      "site": "S19",
+      "n": 17,
+      "lenKm": 0.95,
+      "maxDrop": 28.6,
+      "p90Drop": 28.6,
+      "bbox": [
+        -12059,
+        -11728,
+        1425,
+        1931
+      ],
+      "cx": -11887,
+      "cz": 1678,
+      "steepSamples": 0
+    },
+    {
+      "id": "C32",
+      "site": "S20",
+      "n": 5,
+      "lenKm": 0.28,
+      "maxDrop": 52.4,
+      "p90Drop": 52.4,
+      "bbox": [
+        603,
+        768,
+        -2287,
+        -2175
+      ],
+      "cx": 685,
+      "cz": -2231,
+      "steepSamples": 0
+    },
+    {
+      "id": "C33",
+      "site": "S19",
+      "n": 13,
+      "lenKm": 0.72,
+      "maxDrop": 32,
+      "p90Drop": 32,
+      "bbox": [
+        -11948,
+        -11618,
+        1256,
+        1650
+      ],
+      "cx": -11783,
+      "cz": 1453,
+      "steepSamples": 2
+    },
+    {
+      "id": "C34",
+      "site": "S21",
+      "n": 3,
+      "lenKm": 0.17,
+      "maxDrop": 65.9,
+      "p90Drop": 65.9,
+      "bbox": [
+        -6499,
+        -6443,
+        1088,
+        1200
+      ],
+      "cx": -6471,
+      "cz": 1144,
+      "steepSamples": 0
+    },
+    {
+      "id": "C35",
+      "site": "S15",
+      "n": 2,
+      "lenKm": 0.11,
+      "maxDrop": 80.5,
+      "p90Drop": 80.5,
+      "bbox": [
+        -6058,
+        -6003,
+        2156,
+        2213
+      ],
+      "cx": -6017,
+      "cz": 2170,
+      "steepSamples": 0
+    },
+    {
+      "id": "C36",
+      "site": "S11",
+      "n": 2,
+      "lenKm": 0.11,
+      "maxDrop": 80.2,
+      "p90Drop": 80.2,
+      "bbox": [
+        -1434,
+        -1379,
+        -1275,
+        -1219
+      ],
+      "cx": -1393,
+      "cz": -1233,
+      "steepSamples": 0
+    },
+    {
+      "id": "C37",
+      "site": "S21",
+      "n": 3,
+      "lenKm": 0.17,
+      "maxDrop": 65.2,
+      "p90Drop": 65.2,
+      "bbox": [
+        -6664,
+        -6609,
+        1031,
+        1144
+      ],
+      "cx": -6636,
+      "cz": 1088,
+      "steepSamples": 0
+    },
+    {
+      "id": "C38",
+      "site": "S9",
+      "n": 2,
+      "lenKm": 0.11,
+      "maxDrop": 79.2,
+      "p90Drop": 79.2,
+      "bbox": [
+        -5067,
+        -5012,
+        5081,
+        5138
+      ],
+      "cx": -5053,
+      "cz": 5123,
+      "steepSamples": 0
+    },
+    {
+      "id": "C39",
+      "site": "S22",
+      "n": 4,
+      "lenKm": 0.22,
+      "maxDrop": 55.9,
+      "p90Drop": 55.9,
+      "bbox": [
+        -5398,
+        -5287,
+        4519,
+        4631
+      ],
+      "cx": -5356,
+      "cz": 4561,
+      "steepSamples": 13
+    },
+    {
+      "id": "C40",
+      "site": "S18",
+      "n": 5,
+      "lenKm": 0.28,
+      "maxDrop": 49.8,
+      "p90Drop": 49.8,
+      "bbox": [
+        -7159,
+        -7049,
+        525,
+        694
+      ],
+      "cx": -7104,
+      "cz": 609,
+      "steepSamples": 0
+    },
+    {
+      "id": "C141",
+      "site": "S1",
+      "n": 1,
+      "lenKm": 0.06,
+      "maxDrop": 74.6,
+      "p90Drop": 74.6,
+      "bbox": [
+        -58,
+        -58,
+        -2962,
+        -2906
+      ],
+      "cx": -58,
+      "cz": -2934,
+      "steepSamples": 5
+    },
+    {
+      "id": "C155",
+      "site": "S1",
+      "n": 1,
+      "lenKm": 0.06,
+      "maxDrop": 72,
+      "p90Drop": 72,
+      "bbox": [
+        -168,
+        -113,
+        -2850,
+        -2850
+      ],
+      "cx": -140,
+      "cz": -2850,
+      "steepSamples": 12
+    },
+    {
+      "id": "C486",
+      "site": "S43",
+      "n": 1,
+      "lenKm": 0.06,
+      "maxDrop": 36.7,
+      "p90Drop": 36.7,
+      "bbox": [
+        -8811,
+        -8756,
+        1819,
+        1819
+      ],
+      "cx": -8783,
+      "cz": 1819,
+      "steepSamples": 0
+    },
+    {
+      "id": "C495",
+      "site": "S72",
+      "n": 1,
+      "lenKm": 0.06,
+      "maxDrop": 35.9,
+      "p90Drop": 35.9,
+      "bbox": [
+        -2205,
+        -2205,
+        5700,
+        5756
+      ],
+      "cx": -2205,
+      "cz": 5728,
+      "steepSamples": 19
+    },
+    {
+      "id": "C557",
+      "site": "S13",
+      "n": 2,
+      "lenKm": 0.11,
+      "maxDrop": 23,
+      "p90Drop": 23,
+      "bbox": [
+        -3746,
+        -3691,
+        638,
+        694
+      ],
+      "cx": -3705,
+      "cz": 652,
+      "steepSamples": 7
+    },
+    {
+      "id": "C806",
+      "site": "S161",
+      "n": 1,
+      "lenKm": 0.06,
+      "maxDrop": 18,
+      "p90Drop": 18,
+      "bbox": [
+        -9251,
+        -9196,
+        1031,
+        1031
+      ],
+      "cx": -9224,
+      "cz": 1031,
+      "steepSamples": 0
+    },
+    {
+      "id": "C877",
+      "site": "S160",
+      "n": 1,
+      "lenKm": 0.06,
+      "maxDrop": 16.2,
+      "p90Drop": 16.2,
+      "bbox": [
+        -2700,
+        -2700,
+        4069,
+        4125
+      ],
+      "cx": -2700,
+      "cz": 4097,
+      "steepSamples": 10
+    }
+  ],
+  "sites": [
+    {
+      "id": "S75",
+      "cx": 850,
+      "cz": 4660,
+      "clusters": 12,
+      "edges": 20,
+      "maxDrop": 33.9,
+      "steepSamples": 144,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S55",
+      "cx": -294,
+      "cz": 4700,
+      "clusters": 7,
+      "edges": 15,
+      "maxDrop": 33.6,
+      "steepSamples": 135,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S13",
+      "cx": -3629,
+      "cz": 585,
+      "clusters": 5,
+      "edges": 22,
+      "maxDrop": 32.6,
+      "steepSamples": 134,
+      "humps": [],
+      "manual": [
+        "caideng 25.39m",
+        "cldmuseum 8.85m"
+      ]
+    },
+    {
+      "id": "S95",
+      "cx": -12530,
+      "cz": 1883,
+      "clusters": 5,
+      "edges": 12,
+      "maxDrop": 23.4,
+      "steepSamples": 92,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S115",
+      "cx": -11777,
+      "cz": 2473,
+      "clusters": 7,
+      "edges": 10,
+      "maxDrop": 19.2,
+      "steepSamples": 86,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S99",
+      "cx": 2013,
+      "cz": -4364,
+      "clusters": 8,
+      "edges": 18,
+      "maxDrop": 24.6,
+      "steepSamples": 81,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S38",
+      "cx": -8338,
+      "cz": 2796,
+      "clusters": 9,
+      "edges": 16,
+      "maxDrop": 48.1,
+      "steepSamples": 75,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S76",
+      "cx": -1747,
+      "cz": 5762,
+      "clusters": 10,
+      "edges": 20,
+      "maxDrop": 33.4,
+      "steepSamples": 71,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S61",
+      "cx": -8369,
+      "cz": 3056,
+      "clusters": 5,
+      "edges": 9,
+      "maxDrop": 36.5,
+      "steepSamples": 65,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S72",
+      "cx": -2204,
+      "cz": 5644,
+      "clusters": 8,
+      "edges": 12,
+      "maxDrop": 40.8,
+      "steepSamples": 64,
+      "humps": [
+        "迎宾大道(-2216,5733)"
+      ],
+      "manual": []
+    },
+    {
+      "id": "S120",
+      "cx": 1952,
+      "cz": -4130,
+      "clusters": 2,
+      "edges": 4,
+      "maxDrop": 25,
+      "steepSamples": 64,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S2",
+      "cx": -5388,
+      "cz": 5823,
+      "clusters": 13,
+      "edges": 28,
+      "maxDrop": 69.4,
+      "steepSamples": 63,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S40",
+      "cx": -5875,
+      "cz": 3730,
+      "clusters": 11,
+      "edges": 18,
+      "maxDrop": 48.6,
+      "steepSamples": 57,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S31",
+      "cx": -2667,
+      "cz": 5980,
+      "clusters": 7,
+      "edges": 14,
+      "maxDrop": 43,
+      "steepSamples": 54,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S143",
+      "cx": -3269,
+      "cz": 4060,
+      "clusters": 3,
+      "edges": 5,
+      "maxDrop": 16.6,
+      "steepSamples": 53,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S37",
+      "cx": -1155,
+      "cz": 4665,
+      "clusters": 11,
+      "edges": 25,
+      "maxDrop": 46.2,
+      "steepSamples": 52,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S159",
+      "cx": -9630,
+      "cz": -48,
+      "clusters": 5,
+      "edges": 5,
+      "maxDrop": 18.3,
+      "steepSamples": 52,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S123",
+      "cx": -11990,
+      "cz": 2255,
+      "clusters": 2,
+      "edges": 4,
+      "maxDrop": 20.6,
+      "steepSamples": 51,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S3",
+      "cx": -1315,
+      "cz": -919,
+      "clusters": 11,
+      "edges": 19,
+      "maxDrop": 94.4,
+      "steepSamples": 48,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S105",
+      "cx": -621,
+      "cz": 4961,
+      "clusters": 7,
+      "edges": 13,
+      "maxDrop": 30.2,
+      "steepSamples": 48,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S124",
+      "cx": 2413,
+      "cz": -4263,
+      "clusters": 2,
+      "edges": 5,
+      "maxDrop": 16.9,
+      "steepSamples": 48,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S41",
+      "cx": -1494,
+      "cz": -6117,
+      "clusters": 12,
+      "edges": 20,
+      "maxDrop": 45.1,
+      "steepSamples": 47,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S172",
+      "cx": -5783,
+      "cz": 1481,
+      "clusters": 2,
+      "edges": 2,
+      "maxDrop": 15.6,
+      "steepSamples": 46,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S4",
+      "cx": -4983,
+      "cz": 5881,
+      "clusters": 10,
+      "edges": 20,
+      "maxDrop": 75.9,
+      "steepSamples": 44,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S34",
+      "cx": -6878,
+      "cz": 1997,
+      "clusters": 11,
+      "edges": 16,
+      "maxDrop": 63.9,
+      "steepSamples": 43,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S35",
+      "cx": -3319,
+      "cz": 5466,
+      "clusters": 12,
+      "edges": 18,
+      "maxDrop": 55.9,
+      "steepSamples": 43,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S104",
+      "cx": -338,
+      "cz": 4361,
+      "clusters": 5,
+      "edges": 9,
+      "maxDrop": 31.4,
+      "steepSamples": 43,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S1",
+      "cx": -18,
+      "cz": -2814,
+      "clusters": 7,
+      "edges": 19,
+      "maxDrop": 77.8,
+      "steepSamples": 38,
+      "humps": [
+        "燊海井路(-42,-2915)",
+        "燊海井路(-196,-2839)"
+      ],
+      "manual": []
+    },
+    {
+      "id": "S102",
+      "cx": -9378,
+      "cz": 1893,
+      "clusters": 4,
+      "edges": 7,
+      "maxDrop": 22.6,
+      "steepSamples": 39,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S83",
+      "cx": 714,
+      "cz": -4621,
+      "clusters": 10,
+      "edges": 19,
+      "maxDrop": 26,
+      "steepSamples": 38,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S85",
+      "cx": -12867,
+      "cz": 1955,
+      "clusters": 6,
+      "edges": 22,
+      "maxDrop": 23.4,
+      "steepSamples": 38,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S42",
+      "cx": -3563,
+      "cz": 6005,
+      "clusters": 6,
+      "edges": 12,
+      "maxDrop": 43.6,
+      "steepSamples": 37,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S36",
+      "cx": -5558,
+      "cz": 6033,
+      "clusters": 3,
+      "edges": 4,
+      "maxDrop": 63,
+      "steepSamples": 36,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S67",
+      "cx": -732,
+      "cz": 4598,
+      "clusters": 9,
+      "edges": 19,
+      "maxDrop": 33.4,
+      "steepSamples": 36,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S9",
+      "cx": -5212,
+      "cz": 5209,
+      "clusters": 4,
+      "edges": 14,
+      "maxDrop": 79.2,
+      "steepSamples": 33,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S162",
+      "cx": -2104,
+      "cz": -346,
+      "clusters": 6,
+      "edges": 6,
+      "maxDrop": 17.6,
+      "steepSamples": 34,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S71",
+      "cx": -11920,
+      "cz": 317,
+      "clusters": 9,
+      "edges": 21,
+      "maxDrop": 30.8,
+      "steepSamples": 32,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S16",
+      "cx": -1885,
+      "cz": -1831,
+      "clusters": 7,
+      "edges": 16,
+      "maxDrop": 62.5,
+      "steepSamples": 31,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S118",
+      "cx": -1829,
+      "cz": 4022,
+      "clusters": 7,
+      "edges": 10,
+      "maxDrop": 25.7,
+      "steepSamples": 29,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S82",
+      "cx": -12102,
+      "cz": 2002,
+      "clusters": 6,
+      "edges": 12,
+      "maxDrop": 26.9,
+      "steepSamples": 28,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S43",
+      "cx": -8827,
+      "cz": 1847,
+      "clusters": 8,
+      "edges": 18,
+      "maxDrop": 39,
+      "steepSamples": 12,
+      "humps": [],
+      "manual": [
+        "zhangboqing 24.4m"
+      ]
+    },
+    {
+      "id": "S160",
+      "cx": -2617,
+      "cz": 4097,
+      "clusters": 4,
+      "edges": 4,
+      "maxDrop": 18.1,
+      "steepSamples": 10,
+      "humps": [],
+      "manual": [
+        "nanhu 11.46m"
+      ]
+    },
+    {
+      "id": "S161",
+      "cx": -9224,
+      "cz": 1031,
+      "clusters": 3,
+      "edges": 3,
+      "maxDrop": 18,
+      "steepSamples": 0,
+      "humps": [],
+      "manual": [
+        "gongjing 1.49m"
+      ]
+    }
+  ],
+  "steepRoadsTop": [
+    {
+      "name": "谢家松林路",
+      "c": 1,
+      "w": 9,
+      "samples": 309,
+      "steepSteps": 90,
+      "maxPct": 14.7,
+      "maxAt": [
+        -5725,
+        1474
+      ]
+    },
+    {
+      "name": "银昆高速",
+      "c": 0,
+      "w": 18,
+      "samples": 221,
+      "steepSteps": 72,
+      "maxPct": 20.8,
+      "maxAt": [
+        -199,
+        1993
+      ]
+    },
+    {
+      "name": "大安寨隧道",
+      "c": 0,
+      "w": 14,
+      "samples": 95,
+      "steepSteps": 65,
+      "maxPct": 137.9,
+      "maxAt": [
+        -1421,
+        -767
+      ]
+    },
+    {
+      "name": "大安寨隧道",
+      "c": 0,
+      "w": 14,
+      "samples": 94,
+      "steepSteps": 64,
+      "maxPct": 59.9,
+      "maxAt": [
+        -1424,
+        -732
+      ]
+    },
+    {
+      "name": "席草路",
+      "c": 0,
+      "w": 14,
+      "samples": 164,
+      "steepSteps": 60,
+      "maxPct": 21.2,
+      "maxAt": [
+        1529,
+        -1033
+      ]
+    },
+    {
+      "name": "席草路",
+      "c": 0,
+      "w": 14,
+      "samples": 164,
+      "steepSteps": 59,
+      "maxPct": 23,
+      "maxAt": [
+        1695,
+        -1104
+      ]
+    },
+    {
+      "name": "卧龙大道",
+      "c": 1,
+      "w": 11,
+      "samples": 89,
+      "steepSteps": 59,
+      "maxPct": 116.2,
+      "maxAt": [
+        -4937,
+        5984
+      ]
+    },
+    {
+      "name": "银昆高速",
+      "c": 0,
+      "w": 18,
+      "samples": 148,
+      "steepSteps": 58,
+      "maxPct": 23.5,
+      "maxAt": [
+        -178,
+        1988
+      ]
+    },
+    {
+      "name": "贡草路",
+      "c": 1,
+      "w": 11,
+      "samples": 420,
+      "steepSteps": 57,
+      "maxPct": 44.2,
+      "maxAt": [
+        -11280,
+        1090
+      ]
+    },
+    {
+      "name": "(未命名)",
+      "c": 1,
+      "w": 11,
+      "samples": 107,
+      "steepSteps": 55,
+      "maxPct": 12.1,
+      "maxAt": [
+        -5835,
+        1075
+      ]
+    },
+    {
+      "name": "卧龙大道",
+      "c": 1,
+      "w": 11,
+      "samples": 219,
+      "steepSteps": 55,
+      "maxPct": 58.7,
+      "maxAt": [
+        -3433,
+        5574
+      ]
+    },
+    {
+      "name": "(未命名)",
+      "c": 2,
+      "w": 5,
+      "samples": 66,
+      "steepSteps": 50,
+      "maxPct": 12.1,
+      "maxAt": [
+        -3307,
+        -1243
+      ]
+    },
+    {
+      "name": "东环路",
+      "c": 0,
+      "w": 16,
+      "samples": 239,
+      "steepSteps": 49,
+      "maxPct": 18.3,
+      "maxAt": [
+        2699,
+        -889
+      ]
+    },
+    {
+      "name": "卧龙大道",
+      "c": 1,
+      "w": 11,
+      "samples": 215,
+      "steepSteps": 49,
+      "maxPct": 46.3,
+      "maxAt": [
+        -3554,
+        5877
+      ]
+    },
+    {
+      "name": "(未命名)",
+      "c": 2,
+      "w": 5,
+      "samples": 82,
+      "steepSteps": 46,
+      "maxPct": 20.3,
+      "maxAt": [
+        -1943,
+        2439
+      ]
+    },
+    {
+      "name": "邓萍路",
+      "c": 1,
+      "w": 11,
+      "samples": 101,
+      "steepSteps": 45,
+      "maxPct": 21.6,
+      "maxAt": [
+        2056,
+        -2691
+      ]
+    },
+    {
+      "name": "(未命名)",
+      "c": 2,
+      "w": 5,
+      "samples": 115,
+      "steepSteps": 45,
+      "maxPct": 23.4,
+      "maxAt": [
+        2316,
+        -2397
+      ]
+    },
+    {
+      "name": "天池山路",
+      "c": 1,
+      "w": 11,
+      "samples": 234,
+      "steepSteps": 45,
+      "maxPct": 14.9,
+      "maxAt": [
+        -9984,
+        1529
+      ]
+    },
+    {
+      "name": "天池山路",
+      "c": 1,
+      "w": 11,
+      "samples": 230,
+      "steepSteps": 44,
+      "maxPct": 14.8,
+      "maxAt": [
+        -9974,
+        1520
+      ]
+    },
+    {
+      "name": "东环路",
+      "c": 0,
+      "w": 16,
+      "samples": 240,
+      "steepSteps": 43,
+      "maxPct": 18.2,
+      "maxAt": [
+        2711,
+        -913
+      ]
+    }
+  ],
+  "humps": [
+    {
+      "name": "燊海井路",
+      "x": -42,
+      "z": -2915,
+      "L": 172,
+      "c": 0,
+      "w": 14,
+      "eA": 11.64,
+      "eB": 72.73,
+      "baseGradePct": 35.5,
+      "needLift": 9.13,
+      "spanMinCl": -9.13,
+      "spanMaxBury": 9.13,
+      "maxGradePct": 49.2,
+      "maxGradeAtS": 12,
+      "cid": "C141",
+      "cliffDistM": 18,
+      "hump": true
+    },
+    {
+      "name": "迎宾大道",
+      "x": -2216,
+      "z": 5733,
+      "L": 574,
+      "c": 0,
+      "w": 14,
+      "eA": 21.39,
+      "eB": 47.98,
+      "baseGradePct": 4.6,
+      "needLift": 9.02,
+      "spanMinCl": -9.02,
+      "spanMaxBury": 9.02,
+      "maxGradePct": 18.3,
+      "maxGradeAtS": 8,
+      "cid": "C495",
+      "cliffDistM": 26,
+      "hump": true
+    },
+    {
+      "name": "燊海井路",
+      "x": -196,
+      "z": -2839,
+      "L": 171,
+      "c": 0,
+      "w": 14,
+      "eA": 73.12,
+      "eB": 0.09,
+      "baseGradePct": 42.8,
+      "needLift": 7.83,
+      "spanMinCl": -7.83,
+      "spanMaxBury": 7.83,
+      "maxGradePct": 56.4,
+      "maxGradeAtS": 159,
+      "cid": "C155",
+      "cliffDistM": 30,
+      "hump": true
+    }
+  ],
+  "bridgeGradeTop": [
+    {
+      "name": "迎宾大道",
+      "x": -2752,
+      "z": 5528,
+      "L": 572,
+      "c": 0,
+      "w": 14,
+      "eA": 47.65,
+      "eB": 28.53,
+      "baseGradePct": 3.3,
+      "needLift": 3.29,
+      "spanMinCl": 0.05,
+      "spanMaxBury": 0,
+      "maxGradePct": 64.1,
+      "maxGradeAtS": 475,
+      "cid": null,
+      "cliffDistM": null
+    },
+    {
+      "name": "燊海井路",
+      "x": -196,
+      "z": -2839,
+      "L": 171,
+      "c": 0,
+      "w": 14,
+      "eA": 73.12,
+      "eB": 0.09,
+      "baseGradePct": 42.8,
+      "needLift": 7.83,
+      "spanMinCl": -7.83,
+      "spanMaxBury": 7.83,
+      "maxGradePct": 56.4,
+      "maxGradeAtS": 159,
+      "cid": "C155",
+      "cliffDistM": 30
+    },
+    {
+      "name": "大太路",
+      "x": 3028,
+      "z": -5539,
+      "L": 21,
+      "c": 0,
+      "w": 14,
+      "eA": 0.8,
+      "eB": 0.97,
+      "baseGradePct": 0.8,
+      "needLift": 0,
+      "spanMinCl": 3.18,
+      "spanMaxBury": 0,
+      "maxGradePct": 49.4,
+      "maxGradeAtS": 3,
+      "cid": null,
+      "cliffDistM": null
+    },
+    {
+      "name": "燊海井路",
+      "x": -42,
+      "z": -2915,
+      "L": 172,
+      "c": 0,
+      "w": 14,
+      "eA": 11.64,
+      "eB": 72.73,
+      "baseGradePct": 35.5,
+      "needLift": 9.13,
+      "spanMinCl": -9.13,
+      "spanMaxBury": 9.13,
+      "maxGradePct": 49.2,
+      "maxGradeAtS": 12,
+      "cid": "C141",
+      "cliffDistM": 18
+    },
+    {
+      "name": "威自路",
+      "x": -3006,
+      "z": -3389,
+      "L": 23,
+      "c": 1,
+      "w": 11,
+      "eA": 20.73,
+      "eB": 20.24,
+      "baseGradePct": 2.1,
+      "needLift": 0,
+      "spanMinCl": 2.12,
+      "spanMaxBury": 0,
+      "maxGradePct": 31.1,
+      "maxGradeAtS": 23,
+      "cid": null,
+      "cliffDistM": null
+    },
+    {
+      "name": "北环路",
+      "x": -11791,
+      "z": -1172,
+      "L": 34,
+      "c": 0,
+      "w": 16,
+      "eA": 4.94,
+      "eB": 5.4,
+      "baseGradePct": 1.4,
+      "needLift": 0,
+      "spanMinCl": 3.17,
+      "spanMaxBury": 0,
+      "maxGradePct": 30.8,
+      "maxGradeAtS": 4,
+      "cid": null,
+      "cliffDistM": null
+    }
+  ],
+  "manualLandmarks": [
+    {
+      "id": "caideng",
+      "name": "彩灯公园",
+      "x": -3772,
+      "z": 451,
+      "r": 110,
+      "manual": true,
+      "plinth": false,
+      "worstGapM": 25.39,
+      "terrMin": 2.06,
+      "terrMax": 37.72,
+      "baseY": 33.1,
+      "cliffDistM": 31,
+      "cliffCid": "C21"
+    },
+    {
+      "id": "salt",
+      "name": "盐业历史博物馆",
+      "x": -3559,
+      "z": 911,
+      "r": 74,
+      "manual": false,
+      "plinth": true,
+      "worstGapM": 4.08,
+      "terrMin": 4.97,
+      "terrMax": 11,
+      "baseY": 11.05,
+      "cliffDistM": null,
+      "cliffCid": null
+    },
+    {
+      "id": "shenhai",
+      "name": "燊海井",
+      "x": -1917,
+      "z": -1866,
+      "r": 64,
+      "manual": false,
+      "plinth": true,
+      "worstGapM": 11.27,
+      "terrMin": 19.89,
+      "terrMax": 57.14,
+      "baseY": 55.83,
+      "cliffDistM": 31,
+      "cliffCid": "C27"
+    },
+    {
+      "id": "dinomuseum",
+      "name": "自贡恐龙博物馆",
+      "x": 2060,
+      "z": -4330,
+      "r": 104,
+      "manual": false,
+      "plinth": true,
+      "worstGapM": 8.03,
+      "terrMin": 3.3,
+      "terrMax": 24.15,
+      "baseY": 24.32,
+      "cliffDistM": 78,
+      "cliffCid": "C523"
+    },
+    {
+      "id": "fangte",
+      "name": "方特恐龙王国",
+      "x": 1864,
+      "z": -4866,
+      "r": 134,
+      "manual": true,
+      "plinth": false,
+      "worstGapM": 11.02,
+      "terrMin": 6.01,
+      "terrMax": 14.13,
+      "baseY": 13.3,
+      "cliffDistM": null,
+      "cliffCid": null
+    },
+    {
+      "id": "lanternworld",
+      "name": "中华彩灯大世界",
+      "x": 4108,
+      "z": -1258,
+      "r": 150,
+      "manual": false,
+      "plinth": true,
+      "worstGapM": 3.46,
+      "terrMin": 2.58,
+      "terrMax": 11,
+      "baseY": 10.83,
+      "cliffDistM": null,
+      "cliffCid": null
+    },
+    {
+      "id": "nanhu",
+      "name": "南湖公园",
+      "x": -2818,
+      "z": 4133,
+      "r": 100,
+      "manual": true,
+      "plinth": false,
+      "worstGapM": 11.46,
+      "terrMin": 0,
+      "terrMax": 16.41,
+      "baseY": 12.7,
+      "cliffDistM": 118,
+      "cliffCid": "C877"
+    },
+    {
+      "id": "laoyan",
+      "name": "老盐场1957",
+      "x": -2846,
+      "z": -1418,
+      "r": 88,
+      "manual": false,
+      "plinth": true,
+      "worstGapM": 0.35,
+      "terrMin": 36.9,
+      "terrMax": 41.49,
+      "baseY": 40.9,
+      "cliffDistM": null,
+      "cliffCid": null
+    },
+    {
+      "id": "ziliujing",
+      "name": "自流井区政府",
+      "x": -2952,
+      "z": 2194,
+      "r": 78,
+      "manual": false,
+      "plinth": false,
+      "worstGapM": 0,
+      "terrMin": 0.8,
+      "terrMax": 0.8,
+      "baseY": 0.8,
+      "cliffDistM": null,
+      "cliffCid": null
+    },
+    {
+      "id": "gongjing",
+      "name": "贡井老街",
+      "x": -9370,
+      "z": 1046,
+      "r": 96,
+      "manual": true,
+      "plinth": false,
+      "worstGapM": 1.49,
+      "terrMin": 18.06,
+      "terrMax": 23.95,
+      "baseY": 19.8,
+      "cliffDistM": 120,
+      "cliffCid": "C806"
+    },
+    {
+      "id": "zhangboqing",
+      "name": "张家花园",
+      "x": -8749,
+      "z": 1828,
+      "r": 72,
+      "manual": true,
+      "plinth": false,
+      "worstGapM": 24.4,
+      "terrMin": 0.01,
+      "terrMax": 37.43,
+      "baseY": 36.7,
+      "cliffDistM": 11,
+      "cliffCid": "C486"
+    },
+    {
+      "id": "aiye",
+      "name": "艾叶古镇",
+      "x": -12388,
+      "z": 409,
+      "r": 72,
+      "manual": true,
+      "plinth": false,
+      "worstGapM": 2.01,
+      "terrMin": 10.33,
+      "terrMax": 13.81,
+      "baseY": 10.7,
+      "cliffDistM": null,
+      "cliffCid": null
+    },
+    {
+      "id": "wangyemiao",
+      "name": "王爷庙",
+      "x": -3625,
+      "z": 1198,
+      "r": 58,
+      "manual": false,
+      "plinth": false,
+      "worstGapM": 0.06,
+      "terrMin": 0,
+      "terrMax": 0.1,
+      "baseY": 0.02,
+      "cliffDistM": null,
+      "cliffCid": null
+    },
+    {
+      "id": "cldmuseum",
+      "name": "中国彩灯博物馆",
+      "x": -3759,
+      "z": 623,
+      "r": 56,
+      "manual": true,
+      "plinth": false,
+      "worstGapM": 8.85,
+      "terrMin": 2.19,
+      "terrMax": 26.13,
+      "baseY": 23.3,
+      "cliffDistM": 19,
+      "cliffCid": "C557"
+    },
+    {
+      "id": "zilaostreet",
+      "name": "自流井老街",
+      "x": -3560,
+      "z": 800,
+      "r": 48,
+      "manual": false,
+      "plinth": true,
+      "worstGapM": 3.2,
+      "terrMin": 6.16,
+      "terrMax": 10.66,
+      "baseY": 11.05,
+      "cliffDistM": 164,
+      "cliffCid": "C846"
+    }
+  ]
+}
