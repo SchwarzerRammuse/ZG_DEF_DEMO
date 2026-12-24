@@ -9366,7 +9366,7 @@ vec3 winGlow = vec3(0.0);
   }
 
   // src/gameplay/actions.js
-  function createActions({ $, CELL, LM, TAU, THREE: THREE2, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, camera, clamp, clock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, monsters, nearestCar, getPlayer, rand, getRideableDinos, getScene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos, setCamPos, getCamClipT, setCamClipT, getCamDist, setCamDist, getCamShake, setCamShake }) {
+  function createActions({ $, CELL, LM, TAU, THREE: THREE2, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera, clamp, getClock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, monsters, nearestCar, getPlayer, rand, getRideableDinos, getScene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos, setCamPos, getCamClipT, setCamClipT, getCamDist, setCamDist, getCamShake, setCamShake }) {
     function setWeapon(i) {
       state.weapon = i;
       document.querySelectorAll("#weaponSlots .slot").forEach((el, k) => el.classList.toggle("active", k === i));
@@ -9527,7 +9527,7 @@ vec3 winGlow = vec3(0.0);
       spawnFx("ring", b.cx, 0.6, b.cz, Math.max(10, b.radius * 1.6), 0.5);
       addScore(320 + b.h * 8);
       sfx("collapse");
-      const dCam = Math.hypot(b.cx - camera.position.x, b.cz - camera.position.z);
+      const dCam = Math.hypot(b.cx - getCamera().position.x, b.cz - getCamera().position.z);
       setCamShake(Math.max(getCamShake(), clamp(1 - dCam / 200, 0, 1) * 0.8));
       if (b.name && b.h > 14) toast(`\u300C${b.name}\u300D\u88AB\u62C6\u9664\u4E86\uFF01`, "gold");
     }
@@ -9570,7 +9570,7 @@ vec3 winGlow = vec3(0.0);
       if (getPlayer().inCar) {
         getPlayer().hp -= dmg * 0.6;
       } else getPlayer().hp -= dmg;
-      getPlayer().lastHurt = clock.elapsed;
+      getPlayer().lastHurt = getClock().elapsed;
       setCamShake(Math.max(getCamShake(), 0.35));
       sfx("hurt");
       if (getPlayer().hp <= 0) {
@@ -11100,7 +11100,7 @@ vec3 winGlow = vec3(0.0);
     }, getCamPitch: () => camPitch, setCamPitch: (v) => {
       camPitch = v;
     }, closeMap: (...a) => closeMap(...a), openMap: (...a) => openMap(...a), pauseGame: (...a) => pauseGame(...a), resumeGame: (...a) => resumeGame(...a), resetMapView: (...a) => resetMapView(...a), zoomMapAt: (...a) => zoomMapAt(...a), cycleTime: (...a) => cycleTime(...a), interact: (...a) => interact(...a), setWeapon: (...a) => setWeapon(...a), shockwave: (...a) => shockwave(...a), toggleWave: (...a) => toggleWave(...a), toggleView: (...a) => toggleView(...a), toggleLookMode: (...a) => toggleLookMode(...a), enableFreeLook: (...a) => enableFreeLook(...a), requestLock: (...a) => requestLock(...a), syncLookClass: (...a) => syncLookClass(...a), toast: (...a) => toast(...a) });
-    const { setWeapon, toggleView, cycleTime, shockwave, interact, makeRiderFigure, mountDino, dismountDino, addScore, resetCombo, damageBuilding, spawnBuildingCollapseStage, destroyBuilding, rebuildNearby, hurtPlayer, respawnPlayer, toggleWave, spawnWave, updateWave, toast, bigBannerShow, hitMarker } = createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, camera, clamp, clock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, monsters, nearestCar, getPlayer: () => player, rand, getRideableDinos: () => rideableDinos, getScene: () => scene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos: () => camPos, setCamPos: (v) => {
+    const { setWeapon, toggleView, cycleTime, shockwave, interact, makeRiderFigure, mountDino, dismountDino, addScore, resetCombo, damageBuilding, spawnBuildingCollapseStage, destroyBuilding, rebuildNearby, hurtPlayer, respawnPlayer, toggleWave, spawnWave, updateWave, toast, bigBannerShow, hitMarker } = createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera: () => camera, clamp, getClock: () => clock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, monsters, nearestCar, getPlayer: () => player, rand, getRideableDinos: () => rideableDinos, getScene: () => scene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos: () => camPos, setCamPos: (v) => {
       camPos = v;
     }, getCamClipT: () => camClipT, setCamClipT: (v) => {
       camClipT = v;
@@ -11688,6 +11688,7 @@ void main(){
       window.__zgCtl = {
         state,
         keys,
+        hurt: (n) => hurtPlayer(n),
         setQuality: (q) => {
           if (/^(low|mid|high)$/.test(q)) applyQuality(q, true);
           return QUALITY;

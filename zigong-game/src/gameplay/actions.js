@@ -1,5 +1,5 @@
 // 玩法动作：武器/视角/骑乘/破坏/波及/守城挑战/提示横幅：createActions({...})
-export function createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, camera, clamp, clock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, monsters, nearestCar, getPlayer, rand, getRideableDinos, getScene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos, setCamPos, getCamClipT, setCamClipT, getCamDist, setCamDist, getCamShake, setCamShake }) {
+export function createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera, clamp, getClock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, monsters, nearestCar, getPlayer, rand, getRideableDinos, getScene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos, setCamPos, getCamClipT, setCamClipT, getCamDist, setCamDist, getCamShake, setCamShake }) {
 // =====================================================================
 //  ACTIONS
 // =====================================================================
@@ -126,7 +126,7 @@ function destroyBuilding(b) {
   spawnFx('ring', b.cx, 0.6, b.cz, Math.max(10, b.radius * 1.6), 0.5);
   addScore(320 + b.h * 8);
   sfx('collapse');
-  const dCam = Math.hypot(b.cx - camera.position.x, b.cz - camera.position.z);
+  const dCam = Math.hypot(b.cx - getCamera().position.x, b.cz - getCamera().position.z);
   setCamShake(Math.max(getCamShake(), clamp(1 - dCam / 200, 0, 1) * 0.8));
   if (b.name && b.h > 14) toast(`「${b.name}」被拆除了！`, 'gold');
 }
@@ -164,7 +164,7 @@ function hurtPlayer(dmg) {
   if (getPlayer().inCar) {
     getPlayer().hp -= dmg * 0.6;
   } else getPlayer().hp -= dmg;
-  getPlayer().lastHurt = clock.elapsed;
+  getPlayer().lastHurt = getClock().elapsed;
   setCamShake(Math.max(getCamShake(), 0.35));
   sfx('hurt');
   if (getPlayer().hp <= 0) {

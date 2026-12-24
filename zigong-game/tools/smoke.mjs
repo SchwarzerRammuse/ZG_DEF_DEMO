@@ -88,6 +88,33 @@ const cases = [
       if (held !== false) throw new Error('触屏跳跃后空格键位卡死');
     },
   },
+  {
+    // R11 返工：受击（真实 hurtPlayer 路径，验证 lastHurt 写入与掉血）
+    name: '静态站点版 · 受击',
+    url: pathToFileURL(path.join(root, 'dist/index.html')).href + '?autostart=1&nolock=1',
+    waitFor: () => window.__zgBooted === true && window.__zgCtl && window.__zgCtl.state.mode === 'play',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        window.__zgCtl.hurt(8);
+        return { hp: window.__zgCtl.player.hp, lastHurt: window.__zgCtl.player.lastHurt };
+      });
+      if (!(r.lastHurt > 0) || !(r.hp < 100)) throw new Error(`受击状态异常: hp=${r.hp} lastHurt=${r.lastHurt}`);
+    },
+  },
+  {
+    // R11 返工：拆楼（真实输入 keys.fire + 火箭路径，验证 destroyBuilding 读取 camera 不再抛错）
+    name: '静态站点版 · 拆楼',
+    url: pathToFileURL(path.join(root, 'dist/index.html')).href + '?autostart=1&nolock=1&at=-3896,1919.5',
+    waitFor: () => window.__zgBooted === true && window.__zgCtl && window.__zgCtl.state.mode === 'play',
+    run: async (page) => {
+      await page.evaluate(() => { window.__zgCtl.state.weapon = 1; window.__zgCtl.keys.fire = true; });
+      try {
+        await page.waitForFunction(() => window.__zgCtl.state.destroyed >= 1, { timeout: 15000, polling: 200 });
+      } finally {
+        await page.evaluate(() => { window.__zgCtl.keys.fire = false; });
+      }
+    },
+  },
 ];
 
 const browser = await puppeteer.launch({ executablePath: chromePath, headless: true, args });
