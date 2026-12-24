@@ -34,8 +34,15 @@
 - **判"噪声还是真退化"先看有几个机位 p50 变**：p50 落在 144 Hz vsync 量子（6.944 ms）整数倍上。全局负载会打多个机位，只打一个就是真退化
 - **"门禁 GATE OK" ≠ 问题解决**：白名单把 FAIL 变 OK 是挂账。核验地标门禁必须先数"实际计入口径的对象数"（`check-ground.mjs:154` 的 `if (!pl && !manual && worst > lmWorst)` 会让有台基/manual 的地标静默退出 1.5 m 口径）
 
-## 长期遗留（截至 2026-12-24）
+## 长期遗留（截至 2026-12-24 21:40）
 
-- `tag v3.8.2-legacy` = `7a5b080` 指向 docs 提交，不是 V3.8.2 末次代码提交 `86b6cb9`（连续多轮未修）
-- `bridge-whitelist.json` 3 条 hump 桥挂账中，游戏内主跨仍被埋 −9.13 / −9.02 / −7.83 m
-- caideng 彩灯公园 manual 地标高差 25.39 m，与 spawn 机位 perf FAIL 是同一病灶
+- **R10（A1）暂不收口，进 A1 返工**：3 P0 作用域泄漏（`fx/effects.js:447` scene / `gameplay/update.js:117` rebuildNearby / `input/controls.js:153` player）+ `game.js:1165` layerOffset；`build-guard` 只扫 `src/game.js`；`city/landmarks.js` 1,572 行 >800；无 `core/constants.js`；perf 未在 A1 后复测；残留 `_a1-actions-extract.mjs` `_a1-update-extract.mjs`
+- **git tag 全部消失**：本地与远端 `git tag -l` 为空（`v3.8.2-legacy` 曾指 `7a5b080` 也一并没有，`86b6cb9` 提交仍在）→ 已请豆包说明是清理还是误删；若误删建议 `git tag v3.8.2-legacy 86b6cb9`
+- `bridge-whitelist.json` 3 条 hump 桥挂账、caideng manual 25.39 m、tag 指错 等 R6–R9 挂账：A3 已销账（hump 0 / manual 仅 gongjing 1.49 + aiye 2.01 / 白名单 v5 空 / caideng 2.13）
+- `nat-eng-gate --gate` 仍为已知 FAIL（建筑 15 栋 max 5.53 m、路廊 8,778 采样 / 778 段 / 1,165 / 2,989，最大 167.5%）= A3 已归因移交 C5，**不是回归**
+- `进度主文件.md` 只记评审 session 条目（开发进度写在 `下一步开发计划.md` 与 `重构整改计划`），A1 进度 51–77 没进主文件属正常，不是缺口
+
+### 复核 A1 的可复用手法（2026-12-24 R10）
+- **esbuild 不报未声明变量、产物 vm.Script 也合法**：抽模块后必须做 AST 作用域检查（esbuild transform→esprima→作用域链，原型 `.workbuddy/tmp/scope_check.mjs`），别只信 build+smoke
+- 无头探针可直接验证交互路径：`__zgCtl.layers(true)`、`?autostart=1` 持 `e` 1.6 s、`?touch=1` 对 `#tJump` 派发 `touchstart`、`#btnMute.click()`（脚本 `.workbuddy/tmp/{a1_probe,mute_probe}.mjs`）
+- `pad-diff-probe --mode data` 会改写 tracked `tools/pad-diff-data.json` 的 `date`；`nat-eng-gate --gate` 会改写 `tools/nat-eng-gate.json` 的 `date` → 复算后 `git checkout --`
