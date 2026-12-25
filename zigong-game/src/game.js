@@ -32,7 +32,7 @@ import { createInput } from './input/controls.js';
 /* =====================================================================
    守护盐都 · ZIGONG GUARDIANS
    以 OpenStreetMap 自贡真实路网 / 建筑 / 水系为底图的 3D 开放世界沙盒
-   地图数据 © OpenStreetMap contributors · © Overture Maps Foundation (ODbL 1.0) · 建筑高度 CMAB v2 / CBMF v2 (CC BY 4.0)
+   地图数据 © OpenStreetMap contributors · © Overture Maps Foundation (ODbL 1.0；含 Esri / Microsoft / Google / USGS / East Asian 2023 / BTN ign.es / OGL Vancouver) · 建筑高度 CMAB v2 / CBMF v2 (CC BY 4.0) · 完整来源与许可见 DATA_LICENSE.md
    ===================================================================== */
 (() => {
 'use strict';
@@ -965,7 +965,7 @@ function pauseGame() {
   state.mode = 'pause';
   keys.fire = false; keys.lookDrag = false;
   for (const k in keys) keys[k] = false;
-  $('pauseInfo').innerHTML = `破坏积分 <b>${state.score}</b> · 已拆建筑 <b>${state.destroyed}</b> · 彩灯 <b>${state.lanterns}/${state.lanternTotal}</b><br>地图数据 © OpenStreetMap contributors · © Overture Maps Foundation · 建筑高度 CMAB v2 / CBMF v2 (CC BY 4.0)`;
+  $('pauseInfo').innerHTML = `破坏积分 <b>${state.score}</b> · 已拆建筑 <b>${state.destroyed}</b> · 彩灯 <b>${state.lanterns}/${state.lanternTotal}</b><br>地图数据 © OpenStreetMap contributors · © Overture Maps Foundation（ODbL 1.0；含 Esri / Microsoft / Google / USGS / East Asian 2023 / BTN ign.es / OGL Vancouver）· 建筑高度 CMAB v2 / CBMF v2（CC BY 4.0）· 完整来源见 <a href="DATA_LICENSE.md" target="_blank" rel="noopener">DATA_LICENSE.md</a>（<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>）`;
   const lookBtn = $('btnPauseLook'); if (lookBtn) lookBtn.textContent = '鼠标视角：' + (state.freeLook ? '自由' : '指针锁定');
   pauseScreen.hidden = false;
   $('touchUI').hidden = true;

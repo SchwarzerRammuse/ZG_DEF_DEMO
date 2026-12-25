@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MODEL_DISTRICT } from './landmarks.mjs';
+import { ensureFullAttr } from './attribution.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -83,6 +84,7 @@ for (const [key, ent] of Object.entries(matches)) {
 if (!data.meta.attribution || !data.meta.attribution.includes('CMAB v2')) {
   data.meta.attribution = (data.meta.attribution ? data.meta.attribution + '; ' : '') + HEIGHT_ATTR;
 }
+ensureFullAttr(data.meta);
 data.meta.counts.buildings = data.buildings.length;
 
 const afterSrc = countHsrc(data.buildings);

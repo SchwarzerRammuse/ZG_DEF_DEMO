@@ -3,18 +3,22 @@
 // 规则（A7-1 报告 + 2026-12-26 试采）：
 //   ① 仅取自贡小窗内轮廓（质心距 MODEL_DISTRICT 圆心 ≤ WINDOW_R）；
 //   ② 面积 < MIN_AREA (16 m²) 的大概率是附属小件，丢弃；非简单环丢弃；
-//   ③ 与 OSM 已有轮廓（hsrc=osm）重叠的视为 OSM 副本，跳过（OSM 优先）；
+//   ③ 与 OSM 已有轮廓重叠的视为 OSM 副本，跳过（OSM 优先）；A7-2 高度合并会改写 OSM 的 hsrc，故按保留 r 段识别 OSM
+//      （<1.6e9 且排除 infill-ziliujing 的 800,000,000..800,100,000），不能只看 hsrc='osm'；
 //   ④ 与程序 infill 重叠的：保留 Overture 真实轮廓，并删掉与之重叠面积 > INFILL_DROP_AREA 的合成 infill；
 //   ⑤ Overture 自身明显重叠的只保留先到者（按 raw 切片顺序）；
+//   ⑤b 保护带（R27 P1/P2-3）：质心落在 data.parks 公园多边形内，或距任一地标中心 ≤ LANDMARKS.r（地形/景观核心圈）的候选跳过，
+//       避免外源楼压入彩灯公园等禁建区、遮挡出生点视野；被保护候选不落盘但登记为占位阻塞块，防止后被选中的重叠候选侵入；保护带内的 Overture 不替换其下 infill。
 //   ⑥ 无 height/num_floors 时用默认高度 DEFAULT_H=13.3 m（A7-1 默认值），hsrc='overture'、conf=0.30（高度低置信度）。
-// 幂等：每次先移除本脚本旧产物（r ∈ [RID_BASE, RID_BASE+1e7)），再按 raw 切片重建；r 段 1.7e9 避开 OSM(≤1.57e9)、
-//       infill-ziliujing(1.9e9) 与 infill-blocks(2e9)，不会触发 check-stats 的「四不压」硬口径。
+// 幂等：每次先移除本脚本旧产物（r ∈ [RID_BASE, RID_BASE+1e7)，仅按 r 段识别，不依赖 hsrc——
+//       A7-2 高度合并后部分 Overture 的 hsrc 已变为 cbmf/cmab，r 段仍是唯一标识），再按 raw 切片重建；
 // 用法：node tools/merge-overture-buildings.mjs          # 只读统计，不写盘
 //       node tools/merge-overture-buildings.mjs --write  # 写回 data/game-data.json
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MODEL_DISTRICT } from './landmarks.mjs';
+import { MODEL_DISTRICT, LANDMARKS } from './landmarks.mjs';
+import { ensureFullAttr } from './attribution.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -103,8 +107,8 @@ const polyOverlap = (aFlat, bFlat) => {
   return false;
 };
 
-// ---- 1) 幂等：移除本脚本上次写入的 Overture 建筑 ----
-const isOurs = (b) => b.hsrc === 'overture' && b.r >= RID_BASE && b.r < RID_BASE + RID_SPAN;
+// ---- 1) 幂等：移除本脚本上次写入的 Overture 建筑（仅按保留 r 段识别） ----
+const isOurs = (b) => b.r >= RID_BASE && b.r < RID_BASE + RID_SPAN;
 const oldOurs = data.buildings.filter(isOurs).length;
 data.buildings = data.buildings.filter((b) => !isOurs(b));
 // 断言 r 段无碰撞
@@ -130,9 +134,19 @@ function query(bb) {
 }
 const bbHit = (a, b) => !(a[1] < b[0] || a[0] > b[1] || a[3] < b[2] || a[2] > b[3]);
 
+// 保护带：公园多边形内或地标核心圈内不接外源轮廓（R27 P1/P2-3）
+const protectReason = (x, z) => {
+  for (const pk of data.parks || []) if (Array.isArray(pk.p) && pk.p.length >= 6 && pointInPoly(x, z, pk.p)) return 'park';
+  for (const l of LANDMARKS) if (Math.hypot(x - l.x, z - l.z) <= l.r) return 'landmark';
+  return '';
+};
+// A7-2 高度合并会把 OSM 建筑的 hsrc 改成 cbmf/cmab，重跑本脚本不能只看 hsrc='osm'，改按保留 r 段识别 OSM：
+//   OSM r 段 < 1.6e9 但排除 infill-ziliujing 的 800,000,000..800,100,000；Overture=1.7e9、infill-blocks≥2e9 均排除。
+const isOsmSource = (b) => b.hsrc === 'osm' || (b.r < 1600000000 && !(b.r >= 800000000 && b.r < 800100000));
+
 // ---- 3) 选候选 ----
 const { cx, cz } = MODEL_DISTRICT;
-let inWin = 0, small = 0, nonsimple = 0, osmHit = 0, selfHit = 0;
+let inWin = 0, small = 0, nonsimple = 0, protectedSkip = 0, protectedPark = 0, protectedLandmark = 0, osmHit = 0, selfHit = 0;
 const picked = [], pickedGrid = new Map(), dropInfill = new Set();
 const pickBbs = [];
 for (let oi = 0; oi < raw.buildings.length; oi++) {
@@ -144,11 +158,24 @@ for (let oi = 0; oi < raw.buildings.length; oi++) {
   if (area(o.p) < MIN_AREA) { small++; continue; }
   if (!isSimple(o.p)) { nonsimple++; continue; }
   const bb = bbox(o.p);
+  const pc = centroid(o.p);
+  const pr = protectReason(pc[0], pc[1]);
+  if (pr) {
+    protectedSkip++; if (pr === 'park') protectedPark++; else protectedLandmark++;
+    // 保护带候选本身不落盘，但仍登记为占位阻塞块：避免后被选中的重叠 Overture 变相侵入公园/地标核心圈
+    const bi = picked.length;
+    picked.push({ oi, o, blocked: true });
+    pickBbs.push(bb);
+    for (let i = Math.floor(bb[0] / CELL); i <= Math.floor(bb[1] / CELL); i++) for (let j = Math.floor(bb[2] / CELL); j <= Math.floor(bb[3] / CELL); j++) {
+      const k = key(i, j); let a = pickedGrid.get(k); if (!a) { a = []; pickedGrid.set(k, a); } a.push(bi);
+    }
+    continue;
+  }
   let hitOsm = false, overlaps = [];
   for (const j of query(bb)) {
     if (!bbHit(bb, bbOf.get(j))) continue;
     const eb = data.buildings[j];
-    if (eb.hsrc === 'osm') { if (polyOverlap(o.p, eb.p)) { hitOsm = true; break; } }
+    if (isOsmSource(eb)) { if (polyOverlap(o.p, eb.p)) { hitOsm = true; break; } }
     else if (eb.hsrc === 'infill') {
       const ia = isConvex(eb.p) ? clipArea(o.p, eb.p) : (polyOverlap(o.p, eb.p) ? Math.min(area(o.p), area(eb.p)) * 0.5 : 0);
       if (ia > 0) overlaps.push([j, ia]);
@@ -177,7 +204,7 @@ for (let oi = 0; oi < raw.buildings.length; oi++) {
 }
 
 // ---- 4) 组装 Overture 建筑 ----
-const newB = picked.map(({ oi, o }) => {
+const newB = picked.filter((e) => !e.blocked).map(({ oi, o }) => {
   let h = DEFAULT_H, conf = DEFAULT_CONF;
   if (Number.isFinite(o.h) && o.h >= 4.5 && o.h <= 125) { h = Math.round(o.h * 10) / 10; conf = 0.60; }
   else if (Number.isFinite(o.fl) && o.fl > 0 && o.fl < 40) { h = Math.round(Math.min(125, Math.max(4.5, o.fl * 3.3)) * 10) / 10; conf = 0.45; }
@@ -191,6 +218,7 @@ data.meta.counts.buildings = data.buildings.length;
 if (!data.meta.attribution || !data.meta.attribution.includes('Overture Maps Foundation')) {
   data.meta.attribution = (data.meta.attribution ? data.meta.attribution + '; ' : '') + OVERTURE_ATTR;
 }
+ensureFullAttr(data.meta);
 
 // ---- 5) 统计 ----
 const inDistrict = (b) => { const c = centroid(b.p); return Math.hypot(c[0] - cx, c[1] - cz) <= MODEL_DISTRICT.r; };
@@ -200,7 +228,7 @@ const dAvg = db.reduce((s, b) => s + b.h, 0) / Math.max(1, db.length);
 const circle = Math.PI * MODEL_DISTRICT.r * MODEL_DISTRICT.r;
 const bySrc = {}; for (const b of data.buildings) bySrc[b.hsrc] = (bySrc[b.hsrc] || 0) + 1;
 console.log(`merge-overture-buildings: ${WRITE ? 'WRITE' : 'DRY-RUN'} raw=${raw.buildings.length} window(R=${WINDOW_R})=${inWin}`);
-console.log(`  skip: small(<${MIN_AREA}m²)=${small} nonsimple=${nonsimple} osmHit=${osmHit} selfOverlap=${selfHit}`);
+console.log(`  skip: small(<${MIN_AREA}m²)=${small} nonsimple=${nonsimple} protected=${protectedSkip} (park=${protectedPark} landmark=${protectedLandmark}) osmHit=${osmHit} selfOverlap=${selfHit}`);
 console.log(`  selected=${newB.length}  droppedInfill=${dropInfill.size}  oldOvertureRemoved=${oldOurs}  buildings ${before} -> ${data.buildings.length}`);
 console.log('  hsrc:', bySrc);
 console.log(`  MODEL_DISTRICT: ${db.length} 栋 / 覆盖率 ${((dArea / circle) * 100).toFixed(2)}% / 均高 ${dAvg.toFixed(2)} m / ≥30m ${db.filter((b) => b.h >= 30).length}`);

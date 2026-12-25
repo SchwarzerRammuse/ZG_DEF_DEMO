@@ -27,6 +27,10 @@ const noteSrc = (s) => {
   if (s === 'cbmf') hasCbmf = true;
 };
 const bySrc = {}, confMin = {}, confMax = {};
+const seenR = new Map();
+const OV_MIN = 1700000000, OV_MAX = 1710000000; // Overture 自贡小窗 r=1700000000+rawIndex，避开 2e9 四不压段
+const OV_HEIGHT_SRC = ['overture', 'cbmf', 'cmab', 'cnbh']; // 高度合并后 Overture 轮廓的 hsrc 可被实测源替换
+let overtureSeg = 0;
 let bad = 0;
 for (let i = 0; i < (D.buildings || []).length; i++) {
   const b = D.buildings[i];
@@ -35,6 +39,16 @@ for (let i = 0; i < (D.buildings || []).length; i++) {
   if (!Number.isFinite(b.h) || b.h < 4.5 || b.h > 125) err(`h=${b.h} 越界 [4.5,125]`);
   if (!Number.isInteger(b.t) || b.t < 0 || b.t > 6) err(`t=${b.t} 非 0..6 整数`);
   if (!Number.isFinite(b.r)) err(`r=${b.r} 非有限数`);
+  else {
+    if (seenR.has(b.r)) err(`r=${b.r} 重复（与 buildings[${seenR.get(b.r)}]）`); else seenR.set(b.r, i);
+    const inOv = b.r >= OV_MIN && b.r < OV_MAX;
+    if (inOv) {
+      overtureSeg++;
+      if (!OV_HEIGHT_SRC.includes(b.hsrc)) err(`r 落在 Overture 段但 hsrc=${b.hsrc}`);
+      if (b.hsrc2 !== undefined && !OV_HEIGHT_SRC.includes(b.hsrc2)) err(`r 落在 Overture 段但 hsrc2=${b.hsrc2}`);
+    }
+    if (b.hsrc === 'overture' && !inOv) err(`hsrc=overture 但 r=${b.r} 不在 Overture 段 [${OV_MIN},${OV_MAX})`);
+  }
   if (typeof b.n !== 'string') err('n 非字符串');
   if (!Object.prototype.hasOwnProperty.call(b, 'hsrc')) err('缺 hsrc');
   else if (!HSRC_ALLOWED.includes(b.hsrc)) err(`hsrc=${b.hsrc} 不在允许集合`);
@@ -53,7 +67,26 @@ for (let i = 0; i < (D.buildings || []).length; i++) {
   }
 }
 
-if (hasOverture && !/Overture Maps Foundation.*ODbL 1\.0/.test(D.meta.attribution || '')) { bad++; errors.push('meta.attribution 缺少 Overture Maps Foundation ... ODbL 1.0 署名（数据含 hsrc=overture）'); }
+if (overtureSeg > 0) hasOverture = true;
+// R27 P2-4：独立分发（单文件/dist）的内嵌 attribution 必须能独立满足 ODbL / CC BY 署名，包含完整第三方来源指针与许可链接
+if (D.meta) {
+  const attr = String(D.meta.attribution || '');
+  const need = [
+    ['DATA_LICENSE.md', 'DATA_LICENSE.md 指针'],
+    ['https://opendatacommons.org/licenses/odbl/1-0/', 'ODbL 1.0 许可链接'],
+    ['https://docs.overturemaps.org/attribution/', 'Overture attribution 链接'],
+    ['Esri Community Maps', 'Esri Community Maps 第三方来源'],
+    ['Microsoft Global ML Building Footprints', 'Microsoft 建筑足迹来源'],
+    ['Google Open Buildings', 'Google Open Buildings 来源'],
+    ['USGS 3D Elevation Program', 'USGS 3D Elevation Program 来源'],
+    ['BTN 2024 ign.es', 'BTN 2024 ign.es 来源'],
+    ['Open Government Licence – Vancouver', 'OGL Vancouver 来源'],
+    ['https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0 许可链接'],
+  ];
+  const missAttr = need.filter(([s]) => !attr.includes(s)).map(([, n]) => n);
+  if (missAttr.length) { bad++; errors.push(`meta.attribution 缺少独立分发完整署名要素：${missAttr.join('、')}`); }
+}
+if (hasOverture && !/Overture Maps Foundation.*ODbL 1\.0/.test(D.meta.attribution || '')) { bad++; errors.push('meta.attribution 缺少 Overture Maps Foundation ... ODbL 1.0 署名（数据含 Overture 段建筑）'); }
 if (hasOsm && !/© OpenStreetMap contributors \(ODbL 1\.0\)/.test(D.meta.attribution || '')) { bad++; errors.push('meta.attribution 缺少 © OpenStreetMap contributors (ODbL 1.0) 署名'); }
 if (hasCmab && !/CMAB v2[\s\S]{0,160}?CC BY 4\.0/.test(D.meta.attribution || '')) { bad++; errors.push('meta.attribution 缺少 CMAB v2 ... CC BY 4.0 署名（数据含 hsrc/hsrc2=cmab）'); }
 if (hasCbmf && !/CBMF v2[\s\S]{0,160}?CC BY 4\.0/.test(D.meta.attribution || '')) { bad++; errors.push('meta.attribution 缺少 CBMF v2 ... CC BY 4.0 署名（数据含 hsrc/hsrc2=cbmf）'); }
@@ -63,4 +96,4 @@ if (bad) {
   process.exit(1);
 }
 const parts = Object.keys(bySrc).sort().map((k) => `${k}:${bySrc[k]} (conf ${confMin[k]}–${confMax[k]})`);
-console.log(`BUILDING SCHEMA OK: ${D.buildings.length} 栋，hsrc/conf 100%；${parts.join(' / ')}；允许 hsrc=${HSRC_ALLOWED.join(',')}`);
+console.log(`BUILDING SCHEMA OK: ${D.buildings.length} 栋，hsrc/conf 100%；r 唯一 ${seenR.size}/${D.buildings.length}（Overture 段 ${overtureSeg} 栋）；${parts.join(' / ')}；允许 hsrc=${HSRC_ALLOWED.join(',')}`);

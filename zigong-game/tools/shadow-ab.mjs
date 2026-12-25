@@ -1,12 +1,15 @@
 // V4.0 B1：跨构建 A/B 画面回归工具（R14 P2-3 / R15 首检挂账）
 // 用法：node tools/shadow-ab.mjs --a <distDirA> --b <distDirB> [--out <pngDir>] [--views spawn_day,oldstreet_day,spawn_dusk,spawn_night]
 // 口径：4 个固定机位 + freeze=1 + 固定 Math.random 种子 + 1280×720；输出每机位 max/mean/over8 像素差与 pageerror 数。
-// 可选 --gate：按 A6-2 容差判定（errs=0 且 meanAbs<=2.0 / max<=130 / pctOver8<=7.0% / pctOver32<=0.3%）；跨版本 A/B 仍须人工目检。
-// r180 自比基线：A=B=dist 时四机位 meanAbs=0、over8=0、over32=0（max 允许单像素 1 LSB 浮动）。
+// 可选 --gate：按 A6-2 容差判定（errs=0 且 meanAbs<=2.0 / max<=130 / pctOver8<=7.0% / pctOver32<=0.3%）。
+// R27 P3-1：容差 gate 只适用于「同内容」A/B（A/B 的 data.js 签名一致）；数据内容不同的跨版本 A/B（如 r128→r180、A7 建筑数据变更）
+// 会因画面内容不同必然 FAIL，本工具自动判 gate N/A 并提示改用同内容自比基线或人工目检，不再误报失败。
+// r180 同内容自比基线：A=B=dist 时四机位 meanAbs=0、over8=0、over32=0（max 允许单像素 1 LSB 浮动）。
 // 典型：node tools/shadow-ab.mjs --a ../.workbuddy/tmp/pre_b1 --b dist   （或自建 A=旧提交 dist、B=当前 dist）
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer-core';
 
@@ -35,6 +38,13 @@ const viewNames = arg('--views', 'spawn_day,oldstreet_day,spawn_dusk,spawn_night
 const resolveIndex = (p) => { const abs = path.resolve(p); return fs.existsSync(abs) && fs.statSync(abs).isDirectory() ? path.join(abs, 'index.html') : abs; };
 const indexA = resolveIndex(A), indexB = resolveIndex(B);
 for (const f of [indexA, indexB]) if (!fs.existsSync(f)) { console.error('找不到 A/B 入口: ' + f); process.exit(1); }
+// 内容签名：dist 取 data.js（同内容不同代码仍用同一容差 gate）；单文件无 data.js 时退回整文件哈希
+const contentSig = (indexFile) => {
+  const dataFile = path.join(path.dirname(indexFile), 'data.js');
+  const buf = fs.existsSync(dataFile) ? fs.readFileSync(dataFile) : fs.readFileSync(indexFile);
+  return crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
+};
+const sigA = contentSig(indexA), sigB = contentSig(indexB), sameContent = sigA === sigB;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await puppeteer.launch({
@@ -94,6 +104,9 @@ console.log(JSON.stringify({ a: indexA, b: indexB, outDir, maxDiff: maxAll, view
 let fail = 0;
 if (rows.some((r) => r.errsA || r.errsB)) fail++;
 if (args.includes('--gate')) {
+  if (!sameContent) {
+    console.log(`shadow-ab gate N/A：A/B 数据内容签名不同（A=${sigA} / B=${sigB}），跨内容容差 gate 不适用；请改用同内容自比基线或人工目检。`);
+  } else {
   const TOL = { meanAbs: 2.0, max: 130, pctOver8: 7.0, pctOver32: 0.3 };
   for (const r of rows) {
     const pctOver32 = +(r.over32 / r.px * 100).toFixed(3);
@@ -101,6 +114,7 @@ if (args.includes('--gate')) {
     console.log(`  ${ok ? 'PASS' : 'FAIL'} ${r.view.padEnd(20)} mean=${r.meanAbs} max=${r.max} over8=${r.pctOver8}% over32=${pctOver32}%`);
     if (!ok) fail++;
   }
-  console.log(fail ? 'shadow-ab gate FAILED' : 'shadow-ab gate PASSED（容差 gate；跨版本仍须人工目检）');
+  console.log(fail ? 'shadow-ab gate FAILED' : `shadow-ab gate PASSED（同内容签名 ${sigA}；容差 gate）`);
+  }
 }
 if (fail) process.exit(1);

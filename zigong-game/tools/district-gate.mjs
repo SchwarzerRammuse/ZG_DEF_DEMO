@@ -16,8 +16,15 @@ const RUNTIME = argv.includes('--runtime');
 const HAS_OUT = argv.includes('--out');
 const OUT = path.resolve(root, arg('--out', 'tools/district-gate.json'));
 // R19 P2-2 街区基线下限（C2 上调目标时同步抬阈值，不暗改）
-// 2026-12-26 A7-2：CMAB/CBMF 实测高度接入后，模范街区均高由默认高度口径 13.4 m 变为实测 11.3 m（旧 13.0 门槛来自默认 13.3 m，非真实高度），基线同步重定为 11.0。
-const MIN = { buildings: 233, coveragePct: 5.30, avgHeight: 11.0, tall30: 2, roadsWays: 95, roadsKm: 15.0, terrainNodes: 270, coreInside: 5, hsrcOrConf: 233 };
+// 2026-12-26 A7-2：CMAB/CBMF 实测高度接入后，模范街区均高由默认高度口径 13.4 m 变为实测约 11.4 m（旧 13.0 门槛来自默认 13.3 m，非真实高度）。
+// R27 P2-1：11.0 m 是「实测高度口径下的临时下限」，不是 C2 长期目标；恢复条件：C2 完成轮廓/高度补齐后按 A7-1 目标
+// （覆盖率≥20%、均高 15–18 m、≥30 m 5–8 栋）复评并上调，届时 avgHeight 至少恢复至 13.0 m（旧默认高度门槛）再按实测重定。
+const AVG_HEIGHT_BASELINE = {
+  min: 11.0,
+  kind: '实测高度口径下的临时下限（非 C2 长期目标）',
+  recoveryCondition: 'C2 轮廓/高度补齐后按 A7-1 目标（覆盖率≥20%、均高 15–18 m、≥30 m 5–8 栋）复评上调；avgHeight 至少恢复至 13.0 m（旧默认高度门槛），再按实测结果重定',
+};
+const MIN = { buildings: 233, coveragePct: 5.30, avgHeight: AVG_HEIGHT_BASELINE.min, tall30: 2, roadsWays: 95, roadsKm: 15.0, terrainNodes: 270, coreInside: 5, hsrcOrConf: 233 };
 const D = JSON.parse(fs.readFileSync(path.join(root, 'data/game-data.json'), 'utf8'));
 const { cx, cz, r } = MODEL_DISTRICT;
 const inCircle = (x, z, margin = 0) => Math.hypot(x - cx, z - cz) <= r + margin;
@@ -134,7 +141,7 @@ if (RUNTIME) {
   runtime = { camera: camQ, machine: process.env.COMPUTERNAME || '', perf: info.perf, urban: info.urban, errs };
 }
 
-const out = { date: new Date().toISOString(), schema: 'district-gate-v1', note: '建筑覆盖率按质心在圆内口径；与 check-stats 的 box 口径不同；离线统计与 runtime 混存仅作证据，runtime 非门禁基线', offline, runtime };
+const out = { date: new Date().toISOString(), schema: 'district-gate-v1', note: '建筑覆盖率按质心在圆内口径；与 check-stats 的 box 口径不同；离线统计与 runtime 混存仅作证据，runtime 非门禁基线', avgHeightBaseline: AVG_HEIGHT_BASELINE, offline, runtime };
 const WRITE = !GATE || HAS_OUT;
 if (WRITE) fs.writeFileSync(OUT, JSON.stringify(out, null, 2) + '\n');
 
@@ -143,6 +150,7 @@ console.log(`模范街区 (${cx}, ${cz}) R=${r} m = ${offline.areaKm2} km²`);
 console.log(`建筑 ${b.insideByCentroid} 栋 / 基底 ${b.footprintKm2} km² / 覆盖率 ${b.coveragePct}%（质心口径）；高度已知 ${b.heightKnown}，均高 ${b.avgHeight} m，≥30 m ${b.tall30}，hsrc/conf ${b.hsrcOrConf}`);
 console.log(`地标圈内 ${offline.landmarks.inside.length} / 核心 ${offline.landmarks.coreInside}/${coreIds.length}${missingCore.length ? ' 缺 ' + missingCore.join(',') : ''}`);
 console.log(`道路 ${offline.roads.ways} 条 / ${offline.roads.kmInside} km；水面 ${water.n} 片 ${water.km2} km²；公园 ${parks.n} 片 ${parks.km2} km²；绿地 ${greens.n} 片 ${greens.km2} km²`);
+console.log(`均高基线 ${MIN.avgHeight} m 为${AVG_HEIGHT_BASELINE.kind}；恢复条件：${AVG_HEIGHT_BASELINE.recoveryCondition}`);
 console.log(`地形节点 ${offline.terrain.nodes}：${offline.terrain.min}..${offline.terrain.max} m（均 ${offline.terrain.mean}）；h<1.0 ${offline.terrain.flatUnder1Pct}%；坡度≥20% ${offline.terrain.steepGE20Pct}%`);
 if (runtime) console.log(`运行期：${JSON.stringify(runtime.perf)} errs=${runtime.errs.length}`);
 console.log(WRITE ? `写入 ${path.relative(root, OUT)}` : '未写盘（--gate 无 --out；入库 JSON 保持不变）');

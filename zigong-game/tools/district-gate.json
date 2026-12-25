@@ -1,7 +1,12 @@
 {
-  "date": "2026-12-25T17:35:24.072Z",
+  "date": "2026-12-25T18:09:55.011Z",
   "schema": "district-gate-v1",
   "note": "建筑覆盖率按质心在圆内口径；与 check-stats 的 box 口径不同；离线统计与 runtime 混存仅作证据，runtime 非门禁基线",
+  "avgHeightBaseline": {
+    "min": 11,
+    "kind": "实测高度口径下的临时下限（非 C2 长期目标）",
+    "recoveryCondition": "C2 轮廓/高度补齐后按 A7-1 目标（覆盖率≥20%、均高 15–18 m、≥30 m 5–8 栋）复评上调；avgHeight 至少恢复至 13.0 m（旧默认高度门槛），再按实测结果重定"
+  },
   "offline": {
     "district": {
       "id": "model-district",
@@ -12,13 +17,13 @@
     },
     "areaKm2": 0.8495,
     "buildings": {
-      "insideByCentroid": 580,
-      "footprintKm2": 0.1102,
-      "coveragePct": 12.97,
-      "heightKnown": 580,
-      "avgHeight": 11.3,
+      "insideByCentroid": 535,
+      "footprintKm2": 0.1019,
+      "coveragePct": 11.99,
+      "heightKnown": 535,
+      "avgHeight": 11.4,
       "tall30": 4,
-      "hsrcOrConf": 580,
+      "hsrcOrConf": 535,
       "top10": [
         {
           "x": -4022.4,
