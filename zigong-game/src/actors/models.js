@@ -1,6 +1,6 @@
 // V4.0 A1 模块拆分 · actors/models：恐龙（雕像/可骑）与玩家角色模型构建
 // 原 game.js 的 makeDinoModel / spawnRideableDino / makePlayerModel 逐字迁出；rideableDinos 传入同一数组引用。
-export function createActorModels({ THREE, box, findSpawnNear, groundNear, buildingAt, groundH, TAU, getScene, rideableDinos }) {
+export function createActorModels({ THREE, box, findSpawnNear, groundNear, buildingAt, groundH, TAU, getScene, getRideableDinos }) {
   // =====================================================================
   //  DINO MODEL (statue + rideable + mount)
   // =====================================================================
@@ -89,10 +89,11 @@ export function createActorModels({ THREE, box, findSpawnNear, groundNear, build
     const model = makeDinoModel(0xd97a3e, 0xf2d5a0, false);
     model.scale.set(1.15, 1.15, 1.15);
     model.position.set(pos[0], groundH(pos[0], pos[1]), pos[1]);
-    model.rotation.y = Math.random() * TAU;
+    // V4.0 B1：朝向改为按落点确定性推导（不再消费 Math.random），避免模板化减少 UUID 随机调用后可见对象序列漂移
+    model.rotation.y = ((pos[0] * 0.013 + pos[1] * 0.007) % TAU + TAU) % TAU;
     getScene().add(model);
     const d = { model, x: pos[0], z: pos[1], heading: model.rotation.y, mounted: false, name, walkT: 0 };
-    rideableDinos.push(d);
+    getRideableDinos().push(d);
     return d;
   }
 

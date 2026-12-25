@@ -21,15 +21,17 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
   function buildRawCarModel(type, color, noLights) {
     const g = new THREE.Group();
     g.rotation.order = 'YXZ';
-    const bodyMat = new THREE.MeshLambertMaterial({ color });
+    const bodyMat = new THREE.MeshLambertMaterial({ color }); bodyMat.userData.role = 'body';
     // V3.8.1: 合并车身材质桶（bodyDark/glass 并入主色/深色，减少每车 Mesh 桶数 10→7）
-    const darkMat = new THREE.MeshLambertMaterial({ color: 0x171b20 });
+    const darkMat = new THREE.MeshLambertMaterial({ color: 0x171b20 }); darkMat.userData.role = 'dark';
     const bodyDark = bodyMat;
     const glassMat = darkMat;
     const tireMat = new THREE.MeshLambertMaterial({ color: 0x13161a });
     const hubMat = new THREE.MeshLambertMaterial({ color: 0x9aa2ab });
-    const headMat = new THREE.MeshBasicMaterial({ color: 0xfff0c2 });
-    const tailMat = new THREE.MeshBasicMaterial({ color: 0x8a1d16 });   // V3.8.2 C：尾灯独立材质（V3.8.1 曾与前灯共用，刹车时前灯被改成暗红）
+    const headMat = new THREE.MeshBasicMaterial({ color: 0xfff0c2 }); headMat.userData.role = 'head';
+    const tailMat = new THREE.MeshBasicMaterial({ color: 0x8a1d16 }); tailMat.userData.role = 'tail';   // V3.8.2 C：尾灯独立材质（V3.8.1 曾与前灯共用，刹车时前灯被改成暗红）
+    const stripeMat = new THREE.MeshLambertMaterial({ color: 0xffc43a }); stripeMat.userData.role = 'stripe';
+    const taxiMat = new THREE.MeshLambertMaterial({ color: 0xfff2b0 }); taxiMat.userData.role = 'taxi';
     const len = type.len, w = type.w, h = type.h;
     const wy = 0.44;
     const wheelGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.32, 14); wheelGeo.rotateZ(Math.PI / 2);
@@ -39,7 +41,7 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
       g.add(box(w, h * 0.82, len, bodyMat, 0, fy + h * 0.45, 0));
       g.add(box(w * 1.01, h * 0.26, len * 0.96, glassMat, 0, fy + h * 0.62, 0));
       g.add(box(w * 0.9, h * 0.2, 0.12, glassMat, 0, fy + h * 0.58, len / 2 + 0.02));
-      g.add(box(w * 0.98, 0.22, len * 0.99, new THREE.MeshLambertMaterial({ color: 0xffc43a }), 0, fy + h * 0.18, 0));
+      g.add(box(w * 0.98, 0.22, len * 0.99, stripeMat, 0, fy + h * 0.18, 0));
       g.add(box(w * 0.6, 0.22, len * 0.3, darkMat, 0, fy + h * 0.95, -len * 0.1));
       g.add(box(w * 0.9, 0.3, 0.18, darkMat, 0, fy + 0.3, len / 2 + 0.05));
       g.add(box(w * 0.9, 0.3, 0.18, darkMat, 0, fy + 0.3, -len / 2 - 0.05));
@@ -68,7 +70,7 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
         g.add(box(w * 0.22, 0.13, 0.08, tailMat, sx * w * 0.32, bodyY + low * 0.72, -len / 2 - 0.04));
         g.add(box(0.18, 0.12, 0.1, bodyDark, sx * (w / 2 + 0.08), bodyY + low + cabH * 0.42, cabZ + cabLen * 0.42));
       }
-      if (type.taxi) g.add(box(0.72, 0.2, 0.42, new THREE.MeshLambertMaterial({ color: 0xfff2b0 }), 0, bodyY + low + cabH + 0.12, cabZ));
+      if (type.taxi) g.add(box(0.72, 0.2, 0.42, taxiMat, 0, bodyY + low + cabH + 0.12, cabZ));
       if (type.sports) {
         g.add(box(w * 0.92, 0.07, 0.34, darkMat, 0, bodyY + low + 0.34, -len / 2 + 0.18));
         for (const sx of [-1, 1]) g.add(box(0.1, 0.26, 0.1, darkMat, sx * w * 0.38, bodyY + low + 0.2, -len / 2 + 0.18));
@@ -90,7 +92,6 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
     g.userData.wheels = wheels;
     g.userData.frontPivots = frontPivots;
     g.userData.tailMat = tailMat;
-    g.userData.headMat = headMat;
     if (!noLights) attachHeadlights(g, type);   // V3.8.1: 停放车辆不预建车灯（进车时再挂），省 116 Mesh
     mergeStaticGroup(g);   // V3.8.1 车身按材质合批（模板提取用）
     return g;
@@ -112,6 +113,8 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
   const _IDENT = new THREE.Matrix4();
 
   function roleOfMaterial(mat) {
+    // 模板构建时已在材质 userData.role 显式标注角色；颜色仅在外部/旧材质缺标注时兜底。
+    if (mat && mat.userData && mat.userData.role) return mat.userData.role;
     const hex = mat && mat.color ? mat.color.getHex() : 0;
     if (mat && mat.isMeshBasicMaterial) return hex === 0xfff0c2 ? 'head' : 'tail';
     if (hex === 0xffffff) return 'body';
@@ -120,6 +123,11 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
     if (hex === 0xffc43a) return 'stripe';
     return null;
   }
+  // 容量按车数推导并留余量：每车型-材质桶容量 = 停放 58 + 车流 18 + 8 预留（后续加车不溢出）；
+  // 车轮批次 = 4 轮 × (58+18) + 64 预留（16 辆余量）。
+  const PARKED_CAR_COUNT = 58, TRAFFIC_COUNT = 18;
+  const CAR_BATCH_CAP = PARKED_CAR_COUNT + TRAFFIC_COUNT + 8;
+  const WHEEL_BATCH_CAP = (PARKED_CAR_COUNT + TRAFFIC_COUNT) * 4 + 64;
   function getCarTemplate(type) {
     let tpl = carTemplates.get(type.name);
     if (tpl) return tpl;
@@ -143,7 +151,7 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
     const mat = carRoleMats[role];
     if (!geo || !mat) return null;
     const colored = role === 'body' || role === 'tail';
-    b = createInstancedBatch({ THREE, geometry: geo, material: mat, capacity: 128, colored, castShadow: false, receiveShadow: false, name: `car:${key}` });
+    b = createInstancedBatch({ THREE, geometry: geo, material: mat, capacity: CAR_BATCH_CAP, colored, castShadow: false, receiveShadow: false, name: `car:${key}` });
     getScene().add(b.mesh);
     carBatches.set(key, b);
     allCarBatches.push(b);
@@ -153,7 +161,7 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
     if (wheelBatch) return wheelBatch;
     const wg = new THREE.CylinderGeometry(0.44, 0.44, 0.32, 14); wg.rotateZ(Math.PI / 2);
     const wm = new THREE.MeshLambertMaterial({ color: 0x13161a });
-    wheelBatch = createInstancedBatch({ THREE, geometry: wg, material: wm, capacity: 512, colored: false, castShadow: false, receiveShadow: false, name: 'car:wheels' });
+    wheelBatch = createInstancedBatch({ THREE, geometry: wg, material: wm, capacity: WHEEL_BATCH_CAP, colored: false, castShadow: false, receiveShadow: false, name: 'car:wheels' });
     getScene().add(wheelBatch.mesh);
     allCarBatches.push(wheelBatch);
     return wheelBatch;
@@ -191,23 +199,39 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
     const tailPart = parts.find((p) => p.role === 'tail');
     const tailState = { hex: 0x8a1d16 };
     g.userData.tailMat = { color: { setHex(h) { if (tailState.hex === h) return; tailState.hex = h; if (tailPart) tailPart.batch.setColorAt(tailPart.slot, h); } } };   // 尾灯颜色写入实例色
-    g.userData.headMat = { color: { setHex() {} } };
-    g.userData.carBatch = { model: g, parts, wheels: wheelSlots, lastModel: null, lastWheels: new Array(wheelSlots.length).fill(null) };
+    g.userData.carBatch = { model: g, parts, wheels: wheelSlots, frontPivots, lastModel: null, lastWheels: new Array(wheelSlots.length).fill(null), sig: new Float64Array(6 + wheelSlots.length + frontPivots.length) };
     if (!noLights) attachHeadlights(g, type);
     return g;
   }
 
   function _matClose(a, b) {
-    // 实例矩阵按 float32 存储；大世界坐标（数千米）float64→float32 量化误差可达 5e-4，故容差取 2e-3（2 mm）
+    // 实例矩阵按 float32 存储；大世界坐标（工程范围约 ±8,000 m）float64→float32 量化误差约 8,000×6e-8 ≈ 5e-4，
+    // 故容差取 2e-3（2 mm，约 4× 余量）避免静止车因量化噪声每帧重复上传。
     for (let i = 0; i < 16; i++) if (Math.abs(a[i] - b[i]) > 2e-3) return false;
     return true;
   }
-  // 每帧同步：只把发生变化的车辆矩阵/车轮矩阵写入批次，flush() 用 updateRange 局部上传。
+  // 轻量姿态签名：位置/旋转 + 4 轮自转 + 前轮转向；未变化（58 辆停放车 + 静止车流）直接跳过，不做 matrixWorld 递归与矩阵比较。
+  function _poseSigChanged(g, e) {
+    const s = e.sig, p = g.position, r = g.rotation;
+    let ch = false, k = 0;
+    if (s[0] !== p.x) ch = true; s[0] = p.x;
+    if (s[1] !== p.y) ch = true; s[1] = p.y;
+    if (s[2] !== p.z) ch = true; s[2] = p.z;
+    if (s[3] !== r.x) ch = true; s[3] = r.x;
+    if (s[4] !== r.y) ch = true; s[4] = r.y;
+    if (s[5] !== r.z) ch = true; s[5] = r.z;
+    k = 6;
+    for (let i = 0; i < e.wheels.length; i++) { const v = e.wheels[i].proxy.rotation.x; if (s[k] !== v) ch = true; s[k] = v; k++; }
+    for (let i = 0; i < e.frontPivots.length; i++) { const v = e.frontPivots[i].rotation.y; if (s[k] !== v) ch = true; s[k] = v; k++; }
+    return ch;
+  }
+  // 每帧同步：停放/静止车跳过；仅变化的车更新矩阵，且只对 dirty 批次调用 flush()（updateRange 局部上传）。
   function syncCarBatches() {
     const syncOne = (car) => {
       const g = car && car.model;
       const e = g && g.userData && g.userData.carBatch;
       if (!e) return;
+      if (!_poseSigChanged(g, e)) return;
       g.updateMatrixWorld(true);
       const me = g.matrixWorld.elements;
       if (!e.lastModel || !_matClose(e.lastModel, me)) {
@@ -219,15 +243,14 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
         const wm = ws.proxy.matrixWorld.elements;
         if (!e.lastWheels[i] || !_matClose(e.lastWheels[i], wm)) {
           e.lastWheels[i] = new Float32Array(wm);
-          wb.setMatrixAt(ws.slot, ws.proxy.matrixWorld);
+          wheelBatch.setMatrixAt(ws.slot, ws.proxy.matrixWorld);
         }
       }
     };
-    const wb = wheelBatch;
-    if (!wb) return;
+    if (!wheelBatch) return;
     for (const car of cars) syncOne(car);
     for (const tr of traffic) syncOne(tr);
-    for (const b of allCarBatches) b.flush();
+    for (const b of allCarBatches) if (b.hasChanges()) b.flush();
   }
   function carBatchStats() {
     return { totalBatches: allCarBatches.length, batches: allCarBatches.map((b) => b.stats()) };
@@ -238,7 +261,7 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
     const candidates = DATA.roads.filter((r) => r.c <= 2 && r.w >= 5 && r.p.length >= 6 && /[\u4e00-\u9fa5]/.test(r.n));
     let placed = 0, guard = 0;
     const used = new Set();
-    while (placed < 58 && guard++ < 4000) {
+    while (placed < PARKED_CAR_COUNT && guard++ < 4000) {
       const r = candidates[Math.floor(rng() * candidates.length)];
       if (!r || used.has(r)) continue;
       used.add(r);
@@ -272,7 +295,7 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
     const rng = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
     const cands = DATA.roads.filter((r) => r.c <= 1 && r.w >= 9 && r.p.length >= 18);
     let guard = 0;
-    while (traffic.length < 18 && cands.length && guard++ < 400) {
+    while (traffic.length < TRAFFIC_COUNT && cands.length && guard++ < 400) {
       const k = Math.floor(rng() * cands.length);
       const r = cands[k];
       let L = 0;

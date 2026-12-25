@@ -1,7 +1,7 @@
 // V4.0 A1 模块拆分 · city/landmark-helpers：地标材质/几何缓存辅助、静态合批与落位台基
 // 原 game.js 的 basicGlow / lambert / box / cyl / groundNear / mergeStaticGroup / addLandmarkBase 与 PLINTH_MAT / PLINTH_MAX_H 逐字迁出。
 // glowRefs 由外部传入并保持同一引用（applyTime 夜间循环仍读取 game.js 中的 glowRefs）。
-export function createLandmarkHelpers({ THREE, glowRefs, buildingAt, TAU, terrSample, PAD_INFO, LM_R, getScene, landmarkGroups, window }) {
+export function createLandmarkHelpers({ THREE, glowRefs, buildingAt, TAU, terrSample, PAD_INFO, LM_R, getScene, getLandmarkGroups, window }) {
   function basicGlow(hex, opacity) {
     const m = new THREE.MeshBasicMaterial({ color: hex, transparent: opacity !== undefined, opacity: opacity !== undefined ? opacity : 1 });
     glowRefs.push({ mat: m, base: new THREE.Color(hex), kind: 'glow' });
@@ -176,7 +176,7 @@ export function createLandmarkHelpers({ THREE, glowRefs, buildingAt, TAU, terrSa
     });
     scene.add(group);
     group.userData.zgLandmark = { id: lm.id, name: lm.name, x: lm.x, z: lm.z, r: LM_R[lm.id] || 60, padBase: baseY, plinth, manual, bboxOutlier: outlier, fullRange };
-    landmarkGroups.push({ lm, group });
+    getLandmarkGroups().push({ lm, group });
   }
 
   return { basicGlow, lambert, box, cyl, groundNear, mergeStaticGroup, addLandmarkBase };

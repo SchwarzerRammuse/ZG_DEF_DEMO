@@ -17,9 +17,9 @@ export function createBuildings({ DATA, clamp, pointInPoly }) {
 
   const buildings = [];
   const bGrid = new Map();          // 90m grid: cell -> [indices]
-  const clusters = new Map();       // 320m grid: key -> {ids, mesh}
+  const clusters = new Map();       // V4.0 B1：72 m cell（与 A4 空间索引同口径）-> {key, ids, mesh(仅损伤 overlay)}
   const dirtyClusters = new Set();
-  const CELL = 90, CLUSTER = 640;   // V3.8.1: 320→640m 减少 sparse cluster Mesh / draw calls
+  const CELL = 90, CLUSTER = 72;   // V3.8.1 建造网格 90 m；V4.0 B1 建筑批次/脏重建单元由 640 m 改为 72 m cell
   let minX = -8500, maxX = 7800, minZ = -11000, maxZ = 8200;
 
   function prepareBuildings() {

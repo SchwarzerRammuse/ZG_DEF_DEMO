@@ -1,6 +1,6 @@
 // V4.0 A1 模块拆分 · city/cluster-geometry：建筑集群几何生成、屋顶细节与脏集群增量重建
 // 原 game.js 的 roofQuad / roofTri / roofBox、buildClusterGeometry、buildClusterMesh、markClusterDirty、flushDirtyClusters 逐字迁出。
-export function createClusterGeometry({ THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, CLUSTER, clusters, dirtyClusters }) {
+export function createClusterGeometry({ THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, CLUSTER, clusters, dirtyClusters, spatialIndex, BUILD_CELL = 72, TILE_CELLS = 30 }) {
   // ---------- 屋顶几何辅助（roofMat 顶点色，全部并入 cluster 的第二组材质）----------
   function roofQuad(A, p0, p1, p2, p3, nx, ny, nz, r, g, b) {
     const base = A.pos.length / 3;
@@ -25,18 +25,20 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
     roofQuad(A, P(1, -1, -1), P(-1, -1, -1), P(-1, 1, -1), P(1, 1, -1), -vx, 0, -vz, r * 0.88, g * 0.88, b * 0.88); // -V
   }
 
-  function buildClusterGeometry(cl) {
+  function newAcc() {
+    return { pos: [], nor: [], uv: [], col: [], idx: [], fUv: [], fB: [], fTop: [], R: { pos: [], nor: [], col: [], idx: [] } };
+  }
+  // 把单栋建筑写入累加器 A（facade 在 A.pos/fUv/fB/fTop/idx，屋顶在 A.R）；返回本栋索引/顶点增量。
+  function emitBuilding(b, A) {
     const FULL_DETAIL = qProfile(getQuality()).roofDetail === 'full';   // V3.8.1: mid/low 省屋顶小构件（空调/通风器/脊兽），降三角面
-    const pos = [], nor = [], uv = [], col = [], idx = [];
-    const fUv = [], fB = [], fTop = [];
-    const R = { pos: [], nor: [], col: [], idx: [] };
-    let sideCount = 0;
-    for (const bi of cl.ids) {
-      const b = buildings[bi];
-      if (!b.alive) continue;
-      const pStart = pos.length, rStart = R.pos.length;
-      const h = effH(b);
-      if (h < 0.5) continue;
+    const pos = A.pos, nor = A.nor, uv = A.uv, col = A.col, idx = A.idx, fUv = A.fUv, fB = A.fB, fTop = A.fTop;
+    const R = A.R;
+    const fIdxStart = idx.length, rIdxStart = R.idx.length;
+    const fVertStart = pos.length / 3, rVertStart = R.pos.length / 3;
+    const pStart = pos.length, rStart = R.pos.length;
+    const h = effH(b);
+    if (h < 0.5) return null;
+    {
       // 地形适配：取建筑轮廓 + 中心的地面高程极值，楼体落在最高角上，低侧用基座（挡土裙脚）补到最低角以下
       let tmin = 1e9, tmax = -1e9;
       for (let i = 0; i < b.pts.length; i += 2) { const tv = terrSample(b.pts[i], b.pts[i + 1]); if (tv < tmin) tmin = tv; if (tv > tmax) tmax = tv; }
@@ -74,7 +76,6 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
         }
         col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
         idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-        sideCount += 6;
         acc += len;
       }
       // ---- 屋顶：矩形足印的低层住宅/公建做坡屋顶（川南灰瓦/红瓦），其余平屋顶 ----
@@ -240,6 +241,19 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
         for (let k = rStart + 1; k < R.pos.length; k += 3) R.pos[k] += by;
       }
     }
+    return {
+      facadeTris: (idx.length - fIdxStart) / 3,
+      roofTris: (R.idx.length - rIdxStart) / 3,
+      facadeVerts: pos.length / 3 - fVertStart,
+      roofVerts: R.pos.length / 3 - rVertStart,
+      facadeIdx: idx.length - fIdxStart,
+      roofIdx: R.idx.length - rIdxStart,
+    };
+  }
+
+  // 合并累加器 A 为双 group BufferGeometry（仅 overlay / 旧调用；基础静态几何走 buildBaseGeo 拆两 mesh 以保材质）
+  function combineAcc(A) {
+    const pos = A.pos, nor = A.nor, uv = A.uv, col = A.col, idx = A.idx, fUv = A.fUv, fB = A.fB, fTop = A.fTop, R = A.R;
     const geo = new THREE.BufferGeometry();
     const rpos = R.pos, rnor = R.nor, rcol = R.col, ridx = R.idx;
     const allPos = rpos.length ? pos.concat(rpos) : pos;
@@ -248,7 +262,6 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
     geo.setAttribute('position', new THREE.Float32BufferAttribute(allPos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(allNor, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(allCol, 3));
-    // 程序化立面属性：aUv = 沿墙米数 / 高度米数；aB = seed, style, floorH, bayW；aTop = 该楼总高
     const roofVerts = rpos.length / 3;
     geo.setAttribute('aUv', new THREE.Float32BufferAttribute(fUv.concat(new Float32Array(roofVerts * 2)), 2));
     geo.setAttribute('aB', new THREE.Float32BufferAttribute(fB.concat(new Float32Array(roofVerts * 4)), 4));
@@ -271,20 +284,219 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
     return geo;
   }
 
+  function buildClusterGeometry(cl, opts) {
+    const onlyDamaged = !!(opts && opts.onlyDamaged);
+    const A = newAcc();
+    for (const bi of cl.ids) {
+      const b = buildings[bi];
+      if (!b || !b.alive) continue;
+      if (onlyDamaged && b.stage === 0) continue;
+      emitBuilding(b, A);
+    }
+    return combineAcc(A);
+  }
+
+  // 基础静态几何：按 tile（TILE_CELLS × 72 m）合并，使全部 9,735 栋建筑仅 ~2×N tile 个 draw call；
+  // 每栋在原 index buffer 占连续区间，损坏/重建时只在原处清零/恢复区间并局部 updateRange 上传，另建 72 m cell overlay。
+  const baseTiles = [];
+  const hiddenBld = new Set();
+  let baseFacadeTris = 0, baseRoofTris = 0;
+
+  function buildBaseGeo(A, name) {
+    let facadeGeo = null, roofGeo = null;
+    if (A.pos.length) {
+      facadeGeo = new THREE.BufferGeometry();
+      facadeGeo.setAttribute('position', new THREE.Float32BufferAttribute(A.pos, 3));
+      facadeGeo.setAttribute('normal', new THREE.Float32BufferAttribute(A.nor, 3));
+      facadeGeo.setAttribute('color', new THREE.Float32BufferAttribute(A.col, 3));
+      facadeGeo.setAttribute('uv', new THREE.Float32BufferAttribute(A.uv, 2));
+      facadeGeo.setAttribute('aUv', new THREE.Float32BufferAttribute(A.fUv, 2));
+      facadeGeo.setAttribute('aB', new THREE.Float32BufferAttribute(A.fB, 4));
+      facadeGeo.setAttribute('aTop', new THREE.Float32BufferAttribute(A.fTop, 1));
+      facadeGeo.setIndex(A.idx);
+      facadeGeo.computeBoundingSphere();
+    }
+    if (A.R.pos.length) {
+      roofGeo = new THREE.BufferGeometry();
+      roofGeo.setAttribute('position', new THREE.Float32BufferAttribute(A.R.pos, 3));
+      roofGeo.setAttribute('normal', new THREE.Float32BufferAttribute(A.R.nor, 3));
+      roofGeo.setAttribute('color', new THREE.Float32BufferAttribute(A.R.col, 3));
+      roofGeo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(A.R.pos.length / 3 * 2), 2));
+      roofGeo.setIndex(A.R.idx);
+      roofGeo.computeBoundingSphere();
+    }
+    return { facadeGeo, roofGeo };
+  }
+
+  function makeBaseMesh(geo, mat, name) {
+    if (!geo) return null;
+    const m = new THREE.Mesh(geo, mat);
+    m.frustumCulled = true;
+    m.castShadow = true; m.receiveShadow = true;
+    m.name = name;
+    getScene().add(m);
+    return m;
+  }
+
+  function clearBaseTiles() {
+    const scene = getScene();
+    for (const tile of baseTiles) {
+      for (const m of [tile.facadeMesh, tile.roofMesh]) {
+        if (m) { scene.remove(m); m.geometry.dispose(); }
+      }
+    }
+    baseTiles.length = 0;
+    baseFacadeTris = baseRoofTris = 0;
+  }
+
+  function buildAllBuildings() {
+    clearBaseTiles();
+    hiddenBld.clear();
+    baseFacadeTris = baseRoofTris = 0;
+    for (const cl of clusters.values()) {
+      if (cl.mesh) { getScene().remove(cl.mesh); cl.mesh.geometry.dispose(); cl.mesh = null; }
+    }
+    dirtyClusters.clear();
+    if (spatialIndex) spatialIndex.reset();
+    const tileCells = new Map();
+    for (const [ck, cl] of clusters) {
+      const parts = ck.split(',');
+      const gx = +parts[0], gz = +parts[1];
+      const tx = Math.floor(gx / TILE_CELLS), tz = Math.floor(gz / TILE_CELLS);
+      const tk = tx + ',' + tz;
+      let tc = tileCells.get(tk);
+      if (!tc) { tc = { tx, tz, cells: [] }; tileCells.set(tk, tc); }
+      tc.cells.push({ gx, gz, cl });
+    }
+    const tileKeys = Array.from(tileCells.keys()).sort((a, b) => {
+      const A = a.split(',').map(Number), B = b.split(',').map(Number);
+      return A[1] - B[1] || A[0] - B[0];
+    });
+    for (const tk of tileKeys) {
+      const tc = tileCells.get(tk);
+      tc.cells.sort((a, b) => a.gz - b.gz || a.gx - b.gx);
+      const A = newAcc();
+      const tile = {
+        key: tk, facadeMesh: null, roofMesh: null,
+        fDirtyLo: Infinity, fDirtyHi: -1, rDirtyLo: Infinity, rDirtyHi: -1,
+      };
+      let ft = 0, rt = 0;
+      for (const cell of tc.cells) {
+        for (const bi of cell.cl.ids) {
+          const b = buildings[bi];
+          if (!b || !b.alive) continue;
+          const fStart = A.idx.length, rStart = A.R.idx.length;
+          const rec = emitBuilding(b, A);
+          if (!rec) continue;
+          b._base = {
+            tile, fStart, fCount: rec.facadeIdx, rStart, rCount: rec.roofIdx,
+            fBackup: A.idx.slice(fStart, fStart + rec.facadeIdx),
+            rBackup: A.R.idx.slice(rStart, rStart + rec.roofIdx),
+            hidden: false,
+          };
+          ft += rec.facadeTris; rt += rec.roofTris;
+          if (spatialIndex) spatialIndex.addBuilding(cell.gx, cell.gz, { tris: rec.facadeTris + rec.roofTris, facadeTris: rec.facadeTris, roofTris: rec.roofTris, verts: rec.facadeVerts + rec.roofVerts });
+        }
+      }
+      if (!A.pos.length && !A.R.pos.length) continue;
+      const g = buildBaseGeo(A, tk);
+      tile.facadeMesh = makeBaseMesh(g.facadeGeo, getFacadeMat(), 'bldBase:facade:' + tk);
+      tile.roofMesh = makeBaseMesh(g.roofGeo, getRoofMat(), 'bldBase:roof:' + tk);
+      if (tile.facadeMesh) tile.facadeMesh.userData.zgFrustumTag = 'bldBase';
+      if (tile.roofMesh) tile.roofMesh.userData.zgFrustumTag = 'bldBase';
+      baseTiles.push(tile);
+      baseFacadeTris += ft; baseRoofTris += rt;
+    }
+  }
+
+  function markTileDirty(tile, attr, lo, hi) {
+    if (attr === 'f') { if (lo < tile.fDirtyLo) tile.fDirtyLo = lo; if (hi > tile.fDirtyHi) tile.fDirtyHi = hi; }
+    else { if (lo < tile.rDirtyLo) tile.rDirtyLo = lo; if (hi > tile.rDirtyHi) tile.rDirtyHi = hi; }
+  }
+  function flushBaseUpdates() {
+    for (const tile of baseTiles) {
+      for (const kind of ['f', 'r']) {
+        const lo = kind === 'f' ? tile.fDirtyLo : tile.rDirtyLo;
+        const hi = kind === 'f' ? tile.fDirtyHi : tile.rDirtyHi;
+        if (hi < lo) continue;
+        const mesh = kind === 'f' ? tile.facadeMesh : tile.roofMesh;
+        if (mesh) {
+          const attr = mesh.geometry.index;
+          attr.updateRange.offset = lo;
+          attr.updateRange.count = hi - lo + 1;
+          attr.needsUpdate = true;
+        }
+        if (kind === 'f') { tile.fDirtyLo = Infinity; tile.fDirtyHi = -1; }
+        else { tile.rDirtyLo = Infinity; tile.rDirtyHi = -1; }
+      }
+    }
+  }
+  function hideBuilding(b) {
+    const base = b && b._base;
+    if (!base || base.hidden) return;
+    const fArr = base.tile.facadeMesh && base.tile.facadeMesh.geometry.index.array;
+    const rArr = base.tile.roofMesh && base.tile.roofMesh.geometry.index.array;
+    if (fArr && base.fCount) {
+      fArr.fill(0, base.fStart, base.fStart + base.fCount);
+      markTileDirty(base.tile, 'f', base.fStart, base.fStart + base.fCount - 1);
+    }
+    if (rArr && base.rCount) {
+      rArr.fill(0, base.rStart, base.rStart + base.rCount);
+      markTileDirty(base.tile, 'r', base.rStart, base.rStart + base.rCount - 1);
+    }
+    base.hidden = true;
+    hiddenBld.add(b);
+  }
+  function restoreBuilding(b) {
+    const base = b && b._base;
+    if (!base || !base.hidden) return;
+    const fArr = base.tile.facadeMesh && base.tile.facadeMesh.geometry.index.array;
+    const rArr = base.tile.roofMesh && base.tile.roofMesh.geometry.index.array;
+    if (fArr && base.fCount) {
+      fArr.set(base.fBackup, base.fStart);
+      markTileDirty(base.tile, 'f', base.fStart, base.fStart + base.fCount - 1);
+    }
+    if (rArr && base.rCount) {
+      rArr.set(base.rBackup, base.rStart);
+      markTileDirty(base.tile, 'r', base.rStart, base.rStart + base.rCount - 1);
+    }
+    base.hidden = false;
+    hiddenBld.delete(b);
+  }
+
   function buildClusterMesh(cl) {
     const scene = getScene();
+    for (const bi of cl.ids) {
+      const b = buildings[bi];
+      if (!b) continue;
+      const pristine = b.alive && b.stage === 0;
+      if (pristine) { if (b._base && b._base.hidden) restoreBuilding(b); }
+      else { if (b._base && !b._base.hidden) hideBuilding(b); }
+    }
+    flushBaseUpdates();
     if (cl.mesh) { scene.remove(cl.mesh); cl.mesh.geometry.dispose(); cl.mesh = null; }
-    const geo = buildClusterGeometry(cl);
+    const geo = buildClusterGeometry(cl, { onlyDamaged: true });
     if (!geo.attributes.position.count) { geo.dispose(); return; }
     const mesh = new THREE.Mesh(geo, [getFacadeMat(), getRoofMat()]);
     mesh.frustumCulled = true;
     mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.name = 'bldOverlay:' + cl.key;
     cl.mesh = mesh;
     scene.add(mesh);
   }
 
+  function resetBuildingBatches() {
+    for (const b of Array.from(hiddenBld)) restoreBuilding(b);
+    flushBaseUpdates();
+    const scene = getScene();
+    for (const cl of clusters.values()) {
+      if (cl.mesh) { scene.remove(cl.mesh); cl.mesh.geometry.dispose(); cl.mesh = null; }
+    }
+    dirtyClusters.clear();
+  }
+
   function markClusterDirty(b) {
-    const ck = `${Math.floor(b.cx / CLUSTER)},${Math.floor(b.cz / CLUSTER)}`;
+    const ck = `${Math.floor(b.cx / BUILD_CELL)},${Math.floor(b.cz / BUILD_CELL)}`;
     const cl = clusters.get(ck);
     if (cl) dirtyClusters.add(cl);
   }
@@ -297,5 +509,31 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
     }
   }
 
-  return { buildClusterGeometry, buildClusterMesh, markClusterDirty, flushDirtyClusters };
+  function clusterStats() {
+    let overlays = 0, overlayTris = 0;
+    for (const cl of clusters.values()) {
+      if (cl.mesh) {
+        overlays++;
+        const idx = cl.mesh.geometry.index;
+        overlayTris += idx ? idx.count / 3 : 0;
+      }
+    }
+    return {
+      cellSize: BUILD_CELL,
+      tileCells: TILE_CELLS,
+      tileSize: BUILD_CELL * TILE_CELLS,
+      buildingCells: clusters.size,
+      baseTiles: baseTiles.length,
+      baseMeshes: baseTiles.reduce((n, t) => n + (t.facadeMesh ? 1 : 0) + (t.roofMesh ? 1 : 0), 0),
+      baseFacadeTris,
+      baseRoofTris,
+      baseTris: baseFacadeTris + baseRoofTris,
+      hiddenBuildings: hiddenBld.size,
+      overlayMeshes: overlays,
+      overlayTris,
+      dirtyCells: dirtyClusters.size,
+    };
+  }
+
+  return { buildClusterGeometry, buildAllBuildings, buildClusterMesh, resetBuildingBatches, markClusterDirty, flushDirtyClusters, clusterStats };
 }

@@ -1,6 +1,6 @@
-// V4.0 A1 二次返工（R11 P1）：晚绑定变量不得按值传入 create* 工厂
-// 检查 game.js 顶层 let/var（renderer/scene/camera/clock/player 等模块求值时尚未赋值的变量）
-// 是否在 createX({...}) 参数里以裸标识符出现；必须用 getX: () => x 形式。
+// V4.0 A1 二次返工（R11 P1）：晚绑定/可变变量不得按值传入 create* 工厂
+// 检查 game.js 顶层全部 let/var（含数组等可变状态）是否在 createX({...}) 参数里以裸标识符出现；
+// 必须用 getX: () => x 形式（或 const 常量/对象内嵌方法）。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,9 +29,8 @@ const body = iife && iife.expression.callee && iife.expression.callee.body && ii
 if (!body) { console.log('late-bind check: 未找到顶层 IIFE'); process.exit(1); }
 for (const st of body) {
   if (st.type === 'VariableDeclaration' && st.kind !== 'const') {
-    // 只把「声明时未赋初值」的顶层 let/var 视为晚绑定（绑定在 boot() 等后续阶段才赋值）
+    // V4.0 B1 首检挂账：覆盖全部顶层 let/var（不再只筛声明时未赋初值的晚绑定）
     for (const d of st.declarations) {
-      if (d.init != null) continue;
       const ids = []; names(d.id, ids); ids.forEach((n) => late.add(n));
     }
   }

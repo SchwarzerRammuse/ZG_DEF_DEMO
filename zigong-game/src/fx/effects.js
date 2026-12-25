@@ -1,7 +1,7 @@
 // V4.0 A1 模块拆分 · fx/effects：碎片、烟雾/爆炸粒子、闪电、投射物、怪物与彩灯拾取物
 // 原 game.js 的 DEBRIS_MAX / debris* / flashes / puffs / flashLights / projPool / projectiles / monsters / LANTERN_COLORS
 // 与 initDebris … spawnPickups 逐字迁出；window.__zg* 内联状态保持模块内闭包。
-export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buildingAt, getScene, getCamera, getPlayer, getCamShake, setCamShake, getFacadeNight, state, pickups, buildings, bGrid, CELL, effH, groundNear, lambert, cyl, makeCanvas, damageBuilding, hitMarker, hurtPlayer, toast, panicPeds, addScore, sfx }) {
+export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buildingAt, getScene, getCamera, getPlayer, getCamShake, setCamShake, getFacadeNight, state, getPickups, buildings, bGrid, CELL, effH, groundNear, lambert, cyl, makeCanvas, damageBuilding, hitMarker, hurtPlayer, toast, panicPeds, addScore, sfx }) {
   // =====================================================================
   //  DEBRIS / FX / PROJECTILES
   // =====================================================================
@@ -523,7 +523,8 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
       beam.position.y = 8.5; g.add(beam);
       g.position.set(gpos[0], groundH(gpos[0], gpos[1]), gpos[1]);
       getScene().add(g);
-      pickups.push({ group: g, x: gpos[0], z: gpos[1], taken: false, phase: Math.random() * TAU });
+      // V4.0 B1：拾取物相位由计数确定性推导，不再消费 Math.random（保持 freeze/A-B 可复现）
+      getPickups().push({ group: g, x: gpos[0], z: gpos[1], taken: false, phase: (count * 1.7) % TAU });
       count++;
     }
   }

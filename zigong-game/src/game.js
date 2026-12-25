@@ -11,6 +11,7 @@ import { createFacadeMaterial } from './render/facade-material.js';
 import { createShadowCache } from './render/shadow-cache.js';
 import { createBuildings } from './city/buildings.js';
 import { createClusterGeometry } from './city/cluster-geometry.js';
+import { createSpatialIndex, BUILD_CELL } from './city/spatial-index.js';
 import { createLandmarkHelpers } from './city/landmark-helpers.js';
 import { createLandmarkUtils } from './city/landmark-utils.js';
 import { createLandmarks } from './city/landmarks.js';
@@ -67,6 +68,7 @@ const bigBanner = $('bigBanner');
 const _dataEl = $('map-data');
 const DATA = _dataEl ? JSON.parse(_dataEl.textContent) : window.__MAP_DATA_TEXT__;
 const { buildings, bGrid, clusters, dirtyClusters, CELL, CLUSTER, hash01, prepareBuildings, buildingsNear, buildingAt } = createBuildings({ DATA, clamp, pointInPoly });
+const spatialIndex = createSpatialIndex();   // V4.0 A4：72 m cell 建筑统计 + frustumCulled 审计
 // ---- 真实高程地形（SRTM → 山城台地高度场，见 tools/process-terrain.mjs）----
 // V3.7 起高程序列以 Int16(0.1 m) 小端 base64 存于 terrain.hb（省体积）；兼容旧版 terrain.h 数组
 const TERR = decodeTerrain(DATA.terrain);
@@ -377,8 +379,8 @@ const tmpV = null; // created after THREE loads (THREE is loaded as global)
 //  BUILDING RECORDS（已迁至 city/buildings.js：createBuildings({ DATA, clamp, pointInPoly })）
 // =====================================================================
 const effH = (b) => (b.alive ? b.h * (1 - 0.24 * b.stage) : 0);
-const { buildClusterGeometry, buildClusterMesh, markClusterDirty, flushDirtyClusters } = createClusterGeometry({
-  THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality: () => QUALITY, getFacadeMat: () => facadeMat, getRoofMat: () => roofMat, getScene: () => scene, CLUSTER, clusters, dirtyClusters,
+const { buildClusterGeometry, buildAllBuildings, buildClusterMesh, resetBuildingBatches, markClusterDirty, flushDirtyClusters, clusterStats } = createClusterGeometry({
+  THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality: () => QUALITY, getFacadeMat: () => facadeMat, getRoofMat: () => roofMat, getScene: () => scene, CLUSTER, clusters, dirtyClusters, spatialIndex, BUILD_CELL, TILE_CELLS: 20,
 });
 
 // =====================================================================
@@ -428,7 +430,7 @@ const glowRefs = []; // emissive-ish materials adjusted at night
 let ferrisWheel = null, bigLanterns = [], landmarkGroups = [], pickups = [], rideableDinos = [];
 
 const { basicGlow, lambert, box, cyl, groundNear, mergeStaticGroup, addLandmarkBase } = createLandmarkHelpers({
-  THREE, glowRefs, buildingAt, TAU, terrSample, PAD_INFO, LM_R, getScene: () => scene, landmarkGroups, window,
+  THREE, glowRefs, buildingAt, TAU, terrSample, PAD_INFO, LM_R, getScene: () => scene, getLandmarkGroups: () => landmarkGroups, window,
 });
 const { beamBetween, cylBetween, signPlane, makeChineseRoof, archShellGeo, doubleLambert, nearestRiverAt, riverBankSegs, lmTexMat, PLANK_M, LATTICE_M, WOODWALL_M, STONE_TEX_M } = createLandmarkUtils({
   THREE, DATA, glowRefs, makeSignTexture, makeCanvas, box,
@@ -436,7 +438,7 @@ const { beamBetween, cylBetween, signPlane, makeChineseRoof, archShellGeo, doubl
 // 地标落位台基（addLandmarkBase）与静态合批（mergeStaticGroup）已迁至 city/landmark-helpers.js
 // 15 处地标生成已迁至 city/landmarks.js：createLandmarks({...})（buildLandmarkCaideng … buildLandmarkAiye）
 // 恐龙/玩家模型构建已迁至 actors/models.js：createActorModels({...})
-const { makeDinoModel, spawnRideableDino, makePlayerModel } = createActorModels({ THREE, box, findSpawnNear, groundNear, buildingAt, groundH, TAU, getScene: () => scene, rideableDinos });
+const { makeDinoModel, spawnRideableDino, makePlayerModel } = createActorModels({ THREE, box, findSpawnNear, groundNear, buildingAt, groundH, TAU, getScene: () => scene, getRideableDinos: () => rideableDinos });
 const { buildLandmarkCaideng, buildLandmarkSalt, buildLandmarkShenhai, buildLandmarkDinoMuseum, buildLandmarkFangte, buildLandmarkLanternWorld, buildLandmarkNanhu, buildLandmarkLaoyan, buildLandmarkGov, buildLandmarkWangyemiao, buildLandmarkCldMuseum, buildLandmarkZiliujingOldStreet, buildLandmarkGongjing, buildLandmarkZhangGarden, buildLandmarkAiye } = createLandmarks({
   THREE, DATA, LM, TAU, lerp, terrSample, window, setFerrisWheel: (v) => { ferrisWheel = v; },
   makeSign, makeCanvas, makeChineseRoof, signPlane, beamBetween, archShellGeo, doubleLambert,
@@ -627,7 +629,7 @@ function exitCar() {
 
 // 碎片/特效/投射物/怪物/拾取物已迁至 fx/effects.js：createEffects({...})
 const { initDebris, spawnDebris, spawnDebrisBurst, spawnBuildingCollapse, initFx, spawnPuff, spawnFlashLight, spawnExplosionFx, spawnFx, updateFx, spawnDust, initProjectiles, fireProjectile, updateProjectiles, explode, spawnMonster, damageMonster, updateMonsters, spawnPickups, monsters } = createEffects({
-  THREE, DATA, LM, TAU, rand, clamp, groundH, buildingAt, getScene: () => scene, getCamera: () => camera, getPlayer: () => player, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, getFacadeNight: () => facadeNight, state, pickups, buildings, bGrid, CELL, effH, groundNear, lambert, cyl, makeCanvas, damageBuilding: (...a) => damageBuilding(...a), hitMarker: (...a) => hitMarker(...a), hurtPlayer: (...a) => hurtPlayer(...a), toast: (...a) => toast(...a), panicPeds, addScore: (...a) => addScore(...a), sfx,
+  THREE, DATA, LM, TAU, rand, clamp, groundH, buildingAt, getScene: () => scene, getCamera: () => camera, getPlayer: () => player, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, getFacadeNight: () => facadeNight, state, getPickups: () => pickups, buildings, bGrid, CELL, effH, groundNear, lambert, cyl, makeCanvas, damageBuilding: (...a) => damageBuilding(...a), hitMarker: (...a) => hitMarker(...a), hurtPlayer: (...a) => hurtPlayer(...a), toast: (...a) => toast(...a), panicPeds, addScore: (...a) => addScore(...a), sfx,
 });
 
 
@@ -875,10 +877,10 @@ function applyTime() {
 }
 
 // HUD / 小地图 / 大地图已迁至 ui/hud.js：createHud({...})
-const { renderBigMap, buildBigMapScreen, initMinimap, drawMinimap, updateHUD, refreshAreaName, updateHint, mapView, clickablePOIs, zoomMapAt, resetMapView } = createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer: () => player, cars, monsters, pickups, TIME_MODES, state, nearestCar, rideableDinos, closeMap, teleportTo, getCamYaw: () => camYaw });
+const { renderBigMap, buildBigMapScreen, initMinimap, drawMinimap, updateHUD, refreshAreaName, updateHint, mapView, clickablePOIs, zoomMapAt, resetMapView } = createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer: () => player, cars, monsters, getPickups: () => pickups, TIME_MODES, state, nearestCar, getRideableDinos: () => rideableDinos, closeMap, teleportTo, getCamYaw: () => camYaw });
 
 // 逐帧更新已迁至 gameplay/update.js：createUpdate({...})
-const { getMoveInput, updatePlayer, animateDino, firePulse, fireRocket, getAimDir, getShotDir, getShotOrigin, updateCar, updateDinos, isInWater, updatePickups, updateAmbient, updateGame } = createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, getCamYaw: () => camYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, pickups, rand, rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer: () => player, getCamera: () => camera, getClock: () => clock, getFerrisWheel: () => ferrisWheel, pointInPoly, rebuildNearby });
+const { getMoveInput, updatePlayer, animateDino, firePulse, fireRocket, getAimDir, getShotDir, getShotOrigin, updateCar, updateDinos, isInWater, updatePickups, updateAmbient, updateGame } = createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, getCamYaw: () => camYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups: () => pickups, rand, getRideableDinos: () => rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer: () => player, getCamera: () => camera, getClock: () => clock, getFerrisWheel: () => ferrisWheel, pointInPoly, rebuildNearby });
 
 // =====================================================================
 //  FLOW: START / PAUSE / MAP / LOAD
@@ -1099,17 +1101,12 @@ async function boot() {
   buildScenery();
   setLoad(46, '正在堆叠盐都楼群 0%');
   await tick();
-  // build clusters in batches
-  const clList = Array.from(clusters.values());
-  let done = 0;
-  for (const cl of clList) {
-    buildClusterMesh(cl);
-    done++;
-    if (done % 12 === 0) {
-      setLoad(46 + (done / clList.length) * 34, `正在堆叠盐都楼群 ${Math.round((done / clList.length) * 100)}%`);
-      await tick();
-    }
-  }
+  // V4.0 B1：建筑基础几何按 tile 合并（72 m cell 分桶、每栋 index 区间可局部隐藏/恢复），损伤用 72 m cell overlay
+  setLoad(50, '正在合并盐都楼群 0%');
+  await tick();
+  buildAllBuildings();
+  setLoad(80, `正在合并盐都楼群 100%（${clusterStats().baseTiles} tile / ${clusterStats().buildingCells} cell）`);
+  await tick();
   setLoad(82, '正在点亮彩灯与地标');
   await tick();
   buildLandmarkCaideng(LM[0]);
@@ -1162,6 +1159,9 @@ async function boot() {
     setQuality: (q) => { if (/^(low|mid|high)$/.test(q)) applyQuality(q, true); return QUALITY; },
     gpu: () => window.__zgGPU || '',
     carBatches: () => carBatchStats(),   // V4.0 B1：车辆批次分配/局部上传区间（instanced-batch updateRange）
+    buildingBatches: () => clusterStats(),   // V4.0 B1：建筑基础 tile / 隐藏建筑 / 72 m cell overlay
+    spatialIndex: () => spatialIndex.snapshot(),
+    frustumAudit: () => spatialIndex.auditScene(scene),
     perf: () => {
       let mc = 0, inst = 0, caster = 0, cm = 0, grpM = 0, directM = 0;
       scene.traverse((o) => { if (o.isMesh || o.isSprite) mc++; if (o.isInstancedMesh) inst++; if (o.isMesh && o.castShadow) caster++; });
@@ -1217,7 +1217,7 @@ async function boot() {
   if (postBtn) { postBtn.textContent = '后处理：' + (postEnabled ? '开' : '关'); postBtn.addEventListener('click', () => togglePostFX()); }
   const lookBtn0 = $('btnPauseLook');
   if (lookBtn0) lookBtn0.addEventListener('click', () => { toggleLookMode(); lookBtn0.textContent = '鼠标视角：' + (state.freeLook ? '自由' : '指针锁定'); });
-  $('btnPauseRestart').addEventListener('click', () => { pauseScreen.hidden = true; state.mode = 'play'; state.score = 0; state.destroyed = 0; state.kills = 0; state.lanterns = 0; state.waveActive = false; state.wave = 0; for (const m of monsters) scene.remove(m.model); monsters.length = 0; for (const p of pickups) { p.taken = false; p.group.visible = true; } for (const b of buildings) { b.alive = true; b.hp = b.hpMax; b.stage = 0; } for (const cl of clusters.values()) buildClusterMesh(cl); teleportTo(LM[0].x, LM[0].z, true); resumeGame(); toast('街区已重置', 'mint'); });
+  $('btnPauseRestart').addEventListener('click', () => { pauseScreen.hidden = true; state.mode = 'play'; state.score = 0; state.destroyed = 0; state.kills = 0; state.lanterns = 0; state.waveActive = false; state.wave = 0; for (const m of monsters) scene.remove(m.model); monsters.length = 0; for (const p of pickups) { p.taken = false; p.group.visible = true; } for (const b of buildings) { b.alive = true; b.hp = b.hpMax; b.stage = 0; } resetBuildingBatches(); teleportTo(LM[0].x, LM[0].z, true); resumeGame(); toast('街区已重置', 'mint'); });
   // pause when map screen closed with Esc handled in keydown
 
   lastFrame = performance.now();
@@ -1271,3 +1271,4 @@ boot().catch((err) => {
 });
 
 })();
+

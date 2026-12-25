@@ -3616,7 +3616,7 @@ vec3 winGlow = vec3(0.0);
     const bGrid = /* @__PURE__ */ new Map();
     const clusters = /* @__PURE__ */ new Map();
     const dirtyClusters = /* @__PURE__ */ new Set();
-    const CELL = 90, CLUSTER = 640;
+    const CELL = 90, CLUSTER = 72;
     let minX = -8500, maxX = 7800, minZ = -11e3, maxZ = 8200;
     function prepareBuildings() {
       const seen = /* @__PURE__ */ new Set();
@@ -3754,7 +3754,7 @@ vec3 winGlow = vec3(0.0);
   }
 
   // src/city/cluster-geometry.js
-  function createClusterGeometry({ THREE: THREE2, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, CLUSTER, clusters, dirtyClusters }) {
+  function createClusterGeometry({ THREE: THREE2, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, CLUSTER, clusters, dirtyClusters, spatialIndex, BUILD_CELL: BUILD_CELL2 = 72, TILE_CELLS = 30 }) {
     function roofQuad(A, p0, p1, p2, p3, nx, ny, nz, r, g, b) {
       const base = A.pos.length / 3;
       A.pos.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], p3[0], p3[1], p3[2]);
@@ -3782,18 +3782,19 @@ vec3 winGlow = vec3(0.0);
       roofQuad(A, P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1), vx, 0, vz, r * 0.97, g * 0.97, b * 0.97);
       roofQuad(A, P(1, -1, -1), P(-1, -1, -1), P(-1, 1, -1), P(1, 1, -1), -vx, 0, -vz, r * 0.88, g * 0.88, b * 0.88);
     }
-    function buildClusterGeometry(cl) {
+    function newAcc() {
+      return { pos: [], nor: [], uv: [], col: [], idx: [], fUv: [], fB: [], fTop: [], R: { pos: [], nor: [], col: [], idx: [] } };
+    }
+    function emitBuilding(b, A) {
       const FULL_DETAIL = qProfile(getQuality()).roofDetail === "full";
-      const pos = [], nor = [], uv = [], col = [], idx = [];
-      const fUv = [], fB = [], fTop = [];
-      const R = { pos: [], nor: [], col: [], idx: [] };
-      let sideCount = 0;
-      for (const bi of cl.ids) {
-        const b = buildings[bi];
-        if (!b.alive) continue;
-        const pStart = pos.length, rStart = R.pos.length;
-        const h = effH(b);
-        if (h < 0.5) continue;
+      const pos = A.pos, nor = A.nor, uv = A.uv, col = A.col, idx = A.idx, fUv = A.fUv, fB = A.fB, fTop = A.fTop;
+      const R = A.R;
+      const fIdxStart = idx.length, rIdxStart = R.idx.length;
+      const fVertStart = pos.length / 3, rVertStart = R.pos.length / 3;
+      const pStart = pos.length, rStart = R.pos.length;
+      const h = effH(b);
+      if (h < 0.5) return null;
+      {
         let tmin = 1e9, tmax = -1e9;
         for (let i = 0; i < b.pts.length; i += 2) {
           const tv = terrSample(b.pts[i], b.pts[i + 1]);
@@ -3838,7 +3839,6 @@ vec3 winGlow = vec3(0.0);
           }
           col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
           idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-          sideCount += 6;
           acc += len;
         }
         const hsh = (k) => hash01(b.rid * 0.713 + k * 3.17);
@@ -4024,6 +4024,17 @@ vec3 winGlow = vec3(0.0);
           for (let k = rStart + 1; k < R.pos.length; k += 3) R.pos[k] += by;
         }
       }
+      return {
+        facadeTris: (idx.length - fIdxStart) / 3,
+        roofTris: (R.idx.length - rIdxStart) / 3,
+        facadeVerts: pos.length / 3 - fVertStart,
+        roofVerts: R.pos.length / 3 - rVertStart,
+        facadeIdx: idx.length - fIdxStart,
+        roofIdx: R.idx.length - rIdxStart
+      };
+    }
+    function combineAcc(A) {
+      const pos = A.pos, nor = A.nor, uv = A.uv, col = A.col, idx = A.idx, fUv = A.fUv, fB = A.fB, fTop = A.fTop, R = A.R;
       const geo = new THREE2.BufferGeometry();
       const rpos = R.pos, rnor = R.nor, rcol = R.col, ridx = R.idx;
       const allPos = rpos.length ? pos.concat(rpos) : pos;
@@ -4053,14 +4064,228 @@ vec3 winGlow = vec3(0.0);
       geo.computeBoundingSphere();
       return geo;
     }
+    function buildClusterGeometry(cl, opts) {
+      const onlyDamaged = !!(opts && opts.onlyDamaged);
+      const A = newAcc();
+      for (const bi of cl.ids) {
+        const b = buildings[bi];
+        if (!b || !b.alive) continue;
+        if (onlyDamaged && b.stage === 0) continue;
+        emitBuilding(b, A);
+      }
+      return combineAcc(A);
+    }
+    const baseTiles = [];
+    const hiddenBld = /* @__PURE__ */ new Set();
+    let baseFacadeTris = 0, baseRoofTris = 0;
+    function buildBaseGeo(A, name) {
+      let facadeGeo = null, roofGeo = null;
+      if (A.pos.length) {
+        facadeGeo = new THREE2.BufferGeometry();
+        facadeGeo.setAttribute("position", new THREE2.Float32BufferAttribute(A.pos, 3));
+        facadeGeo.setAttribute("normal", new THREE2.Float32BufferAttribute(A.nor, 3));
+        facadeGeo.setAttribute("color", new THREE2.Float32BufferAttribute(A.col, 3));
+        facadeGeo.setAttribute("uv", new THREE2.Float32BufferAttribute(A.uv, 2));
+        facadeGeo.setAttribute("aUv", new THREE2.Float32BufferAttribute(A.fUv, 2));
+        facadeGeo.setAttribute("aB", new THREE2.Float32BufferAttribute(A.fB, 4));
+        facadeGeo.setAttribute("aTop", new THREE2.Float32BufferAttribute(A.fTop, 1));
+        facadeGeo.setIndex(A.idx);
+        facadeGeo.computeBoundingSphere();
+      }
+      if (A.R.pos.length) {
+        roofGeo = new THREE2.BufferGeometry();
+        roofGeo.setAttribute("position", new THREE2.Float32BufferAttribute(A.R.pos, 3));
+        roofGeo.setAttribute("normal", new THREE2.Float32BufferAttribute(A.R.nor, 3));
+        roofGeo.setAttribute("color", new THREE2.Float32BufferAttribute(A.R.col, 3));
+        roofGeo.setAttribute("uv", new THREE2.Float32BufferAttribute(new Float32Array(A.R.pos.length / 3 * 2), 2));
+        roofGeo.setIndex(A.R.idx);
+        roofGeo.computeBoundingSphere();
+      }
+      return { facadeGeo, roofGeo };
+    }
+    function makeBaseMesh(geo, mat, name) {
+      if (!geo) return null;
+      const m = new THREE2.Mesh(geo, mat);
+      m.frustumCulled = true;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.name = name;
+      getScene().add(m);
+      return m;
+    }
+    function clearBaseTiles() {
+      const scene = getScene();
+      for (const tile of baseTiles) {
+        for (const m of [tile.facadeMesh, tile.roofMesh]) {
+          if (m) {
+            scene.remove(m);
+            m.geometry.dispose();
+          }
+        }
+      }
+      baseTiles.length = 0;
+      baseFacadeTris = baseRoofTris = 0;
+    }
+    function buildAllBuildings() {
+      clearBaseTiles();
+      hiddenBld.clear();
+      baseFacadeTris = baseRoofTris = 0;
+      for (const cl of clusters.values()) {
+        if (cl.mesh) {
+          getScene().remove(cl.mesh);
+          cl.mesh.geometry.dispose();
+          cl.mesh = null;
+        }
+      }
+      dirtyClusters.clear();
+      if (spatialIndex) spatialIndex.reset();
+      const tileCells = /* @__PURE__ */ new Map();
+      for (const [ck, cl] of clusters) {
+        const parts = ck.split(",");
+        const gx = +parts[0], gz = +parts[1];
+        const tx = Math.floor(gx / TILE_CELLS), tz = Math.floor(gz / TILE_CELLS);
+        const tk = tx + "," + tz;
+        let tc = tileCells.get(tk);
+        if (!tc) {
+          tc = { tx, tz, cells: [] };
+          tileCells.set(tk, tc);
+        }
+        tc.cells.push({ gx, gz, cl });
+      }
+      const tileKeys = Array.from(tileCells.keys()).sort((a, b) => {
+        const A = a.split(",").map(Number), B = b.split(",").map(Number);
+        return A[1] - B[1] || A[0] - B[0];
+      });
+      for (const tk of tileKeys) {
+        const tc = tileCells.get(tk);
+        tc.cells.sort((a, b) => a.gz - b.gz || a.gx - b.gx);
+        const A = newAcc();
+        const tile = {
+          key: tk,
+          facadeMesh: null,
+          roofMesh: null,
+          fDirtyLo: Infinity,
+          fDirtyHi: -1,
+          rDirtyLo: Infinity,
+          rDirtyHi: -1
+        };
+        let ft = 0, rt = 0;
+        for (const cell of tc.cells) {
+          for (const bi of cell.cl.ids) {
+            const b = buildings[bi];
+            if (!b || !b.alive) continue;
+            const fStart = A.idx.length, rStart = A.R.idx.length;
+            const rec = emitBuilding(b, A);
+            if (!rec) continue;
+            b._base = {
+              tile,
+              fStart,
+              fCount: rec.facadeIdx,
+              rStart,
+              rCount: rec.roofIdx,
+              fBackup: A.idx.slice(fStart, fStart + rec.facadeIdx),
+              rBackup: A.R.idx.slice(rStart, rStart + rec.roofIdx),
+              hidden: false
+            };
+            ft += rec.facadeTris;
+            rt += rec.roofTris;
+            if (spatialIndex) spatialIndex.addBuilding(cell.gx, cell.gz, { tris: rec.facadeTris + rec.roofTris, facadeTris: rec.facadeTris, roofTris: rec.roofTris, verts: rec.facadeVerts + rec.roofVerts });
+          }
+        }
+        if (!A.pos.length && !A.R.pos.length) continue;
+        const g = buildBaseGeo(A, tk);
+        tile.facadeMesh = makeBaseMesh(g.facadeGeo, getFacadeMat(), "bldBase:facade:" + tk);
+        tile.roofMesh = makeBaseMesh(g.roofGeo, getRoofMat(), "bldBase:roof:" + tk);
+        if (tile.facadeMesh) tile.facadeMesh.userData.zgFrustumTag = "bldBase";
+        if (tile.roofMesh) tile.roofMesh.userData.zgFrustumTag = "bldBase";
+        baseTiles.push(tile);
+        baseFacadeTris += ft;
+        baseRoofTris += rt;
+      }
+    }
+    function markTileDirty(tile, attr, lo, hi) {
+      if (attr === "f") {
+        if (lo < tile.fDirtyLo) tile.fDirtyLo = lo;
+        if (hi > tile.fDirtyHi) tile.fDirtyHi = hi;
+      } else {
+        if (lo < tile.rDirtyLo) tile.rDirtyLo = lo;
+        if (hi > tile.rDirtyHi) tile.rDirtyHi = hi;
+      }
+    }
+    function flushBaseUpdates() {
+      for (const tile of baseTiles) {
+        for (const kind of ["f", "r"]) {
+          const lo = kind === "f" ? tile.fDirtyLo : tile.rDirtyLo;
+          const hi = kind === "f" ? tile.fDirtyHi : tile.rDirtyHi;
+          if (hi < lo) continue;
+          const mesh = kind === "f" ? tile.facadeMesh : tile.roofMesh;
+          if (mesh) {
+            const attr = mesh.geometry.index;
+            attr.updateRange.offset = lo;
+            attr.updateRange.count = hi - lo + 1;
+            attr.needsUpdate = true;
+          }
+          if (kind === "f") {
+            tile.fDirtyLo = Infinity;
+            tile.fDirtyHi = -1;
+          } else {
+            tile.rDirtyLo = Infinity;
+            tile.rDirtyHi = -1;
+          }
+        }
+      }
+    }
+    function hideBuilding(b) {
+      const base = b && b._base;
+      if (!base || base.hidden) return;
+      const fArr = base.tile.facadeMesh && base.tile.facadeMesh.geometry.index.array;
+      const rArr = base.tile.roofMesh && base.tile.roofMesh.geometry.index.array;
+      if (fArr && base.fCount) {
+        fArr.fill(0, base.fStart, base.fStart + base.fCount);
+        markTileDirty(base.tile, "f", base.fStart, base.fStart + base.fCount - 1);
+      }
+      if (rArr && base.rCount) {
+        rArr.fill(0, base.rStart, base.rStart + base.rCount);
+        markTileDirty(base.tile, "r", base.rStart, base.rStart + base.rCount - 1);
+      }
+      base.hidden = true;
+      hiddenBld.add(b);
+    }
+    function restoreBuilding(b) {
+      const base = b && b._base;
+      if (!base || !base.hidden) return;
+      const fArr = base.tile.facadeMesh && base.tile.facadeMesh.geometry.index.array;
+      const rArr = base.tile.roofMesh && base.tile.roofMesh.geometry.index.array;
+      if (fArr && base.fCount) {
+        fArr.set(base.fBackup, base.fStart);
+        markTileDirty(base.tile, "f", base.fStart, base.fStart + base.fCount - 1);
+      }
+      if (rArr && base.rCount) {
+        rArr.set(base.rBackup, base.rStart);
+        markTileDirty(base.tile, "r", base.rStart, base.rStart + base.rCount - 1);
+      }
+      base.hidden = false;
+      hiddenBld.delete(b);
+    }
     function buildClusterMesh(cl) {
       const scene = getScene();
+      for (const bi of cl.ids) {
+        const b = buildings[bi];
+        if (!b) continue;
+        const pristine = b.alive && b.stage === 0;
+        if (pristine) {
+          if (b._base && b._base.hidden) restoreBuilding(b);
+        } else {
+          if (b._base && !b._base.hidden) hideBuilding(b);
+        }
+      }
+      flushBaseUpdates();
       if (cl.mesh) {
         scene.remove(cl.mesh);
         cl.mesh.geometry.dispose();
         cl.mesh = null;
       }
-      const geo = buildClusterGeometry(cl);
+      const geo = buildClusterGeometry(cl, { onlyDamaged: true });
       if (!geo.attributes.position.count) {
         geo.dispose();
         return;
@@ -4069,11 +4294,25 @@ vec3 winGlow = vec3(0.0);
       mesh.frustumCulled = true;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      mesh.name = "bldOverlay:" + cl.key;
       cl.mesh = mesh;
       scene.add(mesh);
     }
+    function resetBuildingBatches() {
+      for (const b of Array.from(hiddenBld)) restoreBuilding(b);
+      flushBaseUpdates();
+      const scene = getScene();
+      for (const cl of clusters.values()) {
+        if (cl.mesh) {
+          scene.remove(cl.mesh);
+          cl.mesh.geometry.dispose();
+          cl.mesh = null;
+        }
+      }
+      dirtyClusters.clear();
+    }
     function markClusterDirty(b) {
-      const ck = `${Math.floor(b.cx / CLUSTER)},${Math.floor(b.cz / CLUSTER)}`;
+      const ck = `${Math.floor(b.cx / BUILD_CELL2)},${Math.floor(b.cz / BUILD_CELL2)}`;
       const cl = clusters.get(ck);
       if (cl) dirtyClusters.add(cl);
     }
@@ -4085,11 +4324,120 @@ vec3 winGlow = vec3(0.0);
         if (++n >= maxN) break;
       }
     }
-    return { buildClusterGeometry, buildClusterMesh, markClusterDirty, flushDirtyClusters };
+    function clusterStats() {
+      let overlays = 0, overlayTris = 0;
+      for (const cl of clusters.values()) {
+        if (cl.mesh) {
+          overlays++;
+          const idx = cl.mesh.geometry.index;
+          overlayTris += idx ? idx.count / 3 : 0;
+        }
+      }
+      return {
+        cellSize: BUILD_CELL2,
+        tileCells: TILE_CELLS,
+        tileSize: BUILD_CELL2 * TILE_CELLS,
+        buildingCells: clusters.size,
+        baseTiles: baseTiles.length,
+        baseMeshes: baseTiles.reduce((n, t) => n + (t.facadeMesh ? 1 : 0) + (t.roofMesh ? 1 : 0), 0),
+        baseFacadeTris,
+        baseRoofTris,
+        baseTris: baseFacadeTris + baseRoofTris,
+        hiddenBuildings: hiddenBld.size,
+        overlayMeshes: overlays,
+        overlayTris,
+        dirtyCells: dirtyClusters.size
+      };
+    }
+    return { buildClusterGeometry, buildAllBuildings, buildClusterMesh, resetBuildingBatches, markClusterDirty, flushDirtyClusters, clusterStats };
+  }
+
+  // src/city/spatial-index.js
+  var BUILD_CELL = 72;
+  function createSpatialIndex() {
+    const cells = /* @__PURE__ */ new Map();
+    let buildings = 0, tris = 0, facadeTris = 0, roofTris = 0, verts = 0;
+    function reset() {
+      cells.clear();
+      buildings = tris = facadeTris = roofTris = verts = 0;
+    }
+    function addBuilding(gx, gz, rec) {
+      const key = gx + "," + gz;
+      let c = cells.get(key);
+      if (!c) {
+        c = { key, gx, gz, buildings: 0, tris: 0, facadeTris: 0, roofTris: 0, verts: 0 };
+        cells.set(key, c);
+      }
+      c.buildings++;
+      c.tris += rec.tris;
+      c.facadeTris += rec.facadeTris;
+      c.roofTris += rec.roofTris;
+      c.verts += rec.verts || 0;
+      buildings++;
+      tris += rec.tris;
+      facadeTris += rec.facadeTris;
+      roofTris += rec.roofTris;
+      verts += rec.verts || 0;
+    }
+    function snapshot() {
+      const list = Array.from(cells.values());
+      let maxCellTris = 0, maxCell = null;
+      for (const c of list) if (c.tris > maxCellTris) {
+        maxCellTris = c.tris;
+        maxCell = c.key;
+      }
+      list.sort((a, b) => b.tris - a.tris);
+      return {
+        cellSize: BUILD_CELL,
+        cells: list.length,
+        buildings,
+        tris,
+        facadeTris,
+        roofTris,
+        verts,
+        maxCellTris,
+        maxCell,
+        topCells: list.slice(0, 5).map((c) => ({ key: c.key, buildings: c.buildings, tris: c.tris, facadeTris: c.facadeTris, roofTris: c.roofTris }))
+      };
+    }
+    function auditScene(scene) {
+      let culled = 0, unculled = 0;
+      const groups = /* @__PURE__ */ new Map();
+      scene.traverse((o) => {
+        if (!o.geometry || !(o.isMesh || o.isPoints || o.isSprite)) return;
+        if (o.frustumCulled !== false) {
+          culled++;
+          return;
+        }
+        unculled++;
+        let label = o.name || "";
+        if (!label) {
+          if (/^InstancedMesh$/.test(o.type)) label = "InstancedMesh(instanced-batch/scenery)";
+          else if (o.isInstancedMesh) label = "instanced";
+          else if (o.isPoints) label = "Points(halo)";
+          else if (o.isSprite) label = "Sprite";
+          else {
+            const pos = o.geometry.attributes && o.geometry.attributes.position;
+            label = "Mesh " + (pos ? pos.count : 0) + "v/" + (o.material && o.material.type || "?");
+          }
+        }
+        let g = groups.get(label);
+        if (!g) {
+          g = { label, meshes: 0, tris: 0 };
+          groups.set(label, g);
+        }
+        g.meshes++;
+        const idx = o.geometry.index, p = o.geometry.attributes && o.geometry.attributes.position;
+        g.tris += idx ? idx.count / 3 : p ? p.count / 3 : 0;
+      });
+      const unculledGroups = Array.from(groups.values()).map((g) => ({ label: g.label, meshes: g.meshes, tris: Math.round(g.tris) })).sort((a, b) => b.tris - a.tris);
+      return { culled, unculled, total: culled + unculled, unculledGroups };
+    }
+    return { reset, addBuilding, snapshot, auditScene };
   }
 
   // src/city/landmark-helpers.js
-  function createLandmarkHelpers({ THREE: THREE2, glowRefs, buildingAt, TAU, terrSample, PAD_INFO, LM_R, getScene, landmarkGroups, window: window2 }) {
+  function createLandmarkHelpers({ THREE: THREE2, glowRefs, buildingAt, TAU, terrSample, PAD_INFO, LM_R, getScene, getLandmarkGroups, window: window2 }) {
     function basicGlow(hex, opacity) {
       const m = new THREE2.MeshBasicMaterial({ color: hex, transparent: opacity !== void 0, opacity: opacity !== void 0 ? opacity : 1 });
       glowRefs.push({ mat: m, base: new THREE2.Color(hex), kind: "glow" });
@@ -4303,7 +4651,7 @@ vec3 winGlow = vec3(0.0);
       });
       scene.add(group);
       group.userData.zgLandmark = { id: lm.id, name: lm.name, x: lm.x, z: lm.z, r: LM_R[lm.id] || 60, padBase: baseY, plinth, manual, bboxOutlier: outlier, fullRange };
-      landmarkGroups.push({ lm, group });
+      getLandmarkGroups().push({ lm, group });
     }
     return { basicGlow, lambert, box, cyl, groundNear, mergeStaticGroup, addLandmarkBase };
   }
@@ -7204,11 +7552,93 @@ vec3 winGlow = vec3(0.0);
     return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, getWaterMat: () => waterMat, layerOffset };
   }
 
+  // src/render/instanced-batch.js
+  function createInstancedBatch({ THREE: THREE2, geometry, material, capacity, colored = false, castShadow = false, receiveShadow = true, name = "" }) {
+    const mesh = new THREE2.InstancedMesh(geometry, material, capacity);
+    mesh.name = name;
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    const matAttr = mesh.instanceMatrix;
+    matAttr.setUsage(THREE2.DynamicDrawUsage);
+    let colAttr = null;
+    if (colored) {
+      mesh.instanceColor = new THREE2.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+      colAttr = mesh.instanceColor;
+      colAttr.setUsage(THREE2.DynamicDrawUsage);
+    }
+    const _color = new THREE2.Color();
+    let dirtyLo = Infinity, dirtyHi = -1;
+    let colorLo = Infinity, colorHi = -1;
+    let allocated = 0;
+    let uploads = 0;
+    let lastRange = null;
+    function alloc() {
+      if (allocated >= capacity) throw new Error(`InstancedBatch ${name} \u5BB9\u91CF\u8017\u5C3D (${capacity})`);
+      return allocated++;
+    }
+    function markMatrix(i) {
+      if (i < dirtyLo) dirtyLo = i;
+      if (i > dirtyHi) dirtyHi = i;
+    }
+    function markColor(i) {
+      if (!colAttr) return;
+      if (i < colorLo) colorLo = i;
+      if (i > colorHi) colorHi = i;
+    }
+    function setMatrixAt(i, matrix) {
+      mesh.setMatrixAt(i, matrix);
+      markMatrix(i);
+    }
+    function setColorAt(i, hex) {
+      if (!colAttr) return;
+      _color.setHex(hex);
+      mesh.setColorAt(i, _color);
+      markColor(i);
+    }
+    function hasChanges() {
+      return dirtyHi >= dirtyLo || !!colAttr && colorHi >= colorLo;
+    }
+    function flush() {
+      mesh.count = allocated;
+      let uploaded = false;
+      if (dirtyHi >= dirtyLo) {
+        const off = dirtyLo * 16, cnt = (dirtyHi - dirtyLo + 1) * 16;
+        matAttr.updateRange.offset = off;
+        matAttr.updateRange.count = cnt;
+        matAttr.needsUpdate = true;
+        uploads++;
+        lastRange = { lo: dirtyLo, hi: dirtyHi, count: dirtyHi - dirtyLo + 1 };
+        uploaded = true;
+        dirtyLo = Infinity;
+        dirtyHi = -1;
+      }
+      if (colAttr && colorHi >= colorLo) {
+        const off = colorLo * 3, cnt = (colorHi - colorLo + 1) * 3;
+        colAttr.updateRange.offset = off;
+        colAttr.updateRange.count = cnt;
+        colAttr.needsUpdate = true;
+        colorLo = Infinity;
+        colorHi = -1;
+      }
+      return uploaded;
+    }
+    function stats() {
+      return { name, capacity, allocated, count: mesh.count, uploads, lastRange };
+    }
+    return { mesh, alloc, setMatrixAt, setColorAt, hasChanges, flush, stats };
+  }
+
   // src/world/scenery.js
   function createScenery({ THREE: THREE2, DATA, LM, TAU, terrSample, groundH, buildingAt, pointInPoly: pointInPoly2, isInWater, BR, bridgeDeckAt, TN_SEGS, inTunnel, getQuality, getScene, getState, getPlayer, TIME_MODES, makeCanvas, makeGlowTexture, makeBeamTexture, knockLamp, LAMPS }) {
     let lampGlowMat = null, lampMeshes = null, lampPoolMat = null, lampPoolMesh = null;
     let headConeGeo = null, headPoolGeo = null, headConeMat = null, headPoolMat = null;
     const carLights = [];
+    let headConeBatch = null, headPoolBatch = null;
+    const HEADLIGHT_CAP = 32;
+    const _hlZero = new THREE2.Matrix4().makeScale(0, 0, 0);
+    const _hlM = new THREE2.Matrix4();
     function buildScenery() {
       let seedNum = 998244353;
       const rng = () => {
@@ -7382,6 +7812,17 @@ vec3 winGlow = vec3(0.0);
         getScene().add(lampPoolMesh);
       }
     }
+    function ensureHeadlightBatches() {
+      if (headConeBatch) return;
+      headConeBatch = createInstancedBatch({ THREE: THREE2, geometry: headConeGeo, material: headConeMat, capacity: HEADLIGHT_CAP, castShadow: false, receiveShadow: false, name: "car:headCone" });
+      headPoolBatch = createInstancedBatch({ THREE: THREE2, geometry: headPoolGeo, material: headPoolMat, capacity: HEADLIGHT_CAP, castShadow: false, receiveShadow: false, name: "car:headPool" });
+      headConeBatch.mesh.renderOrder = 4;
+      headPoolBatch.mesh.renderOrder = 3;
+      headConeBatch.mesh.visible = false;
+      headPoolBatch.mesh.visible = false;
+      getScene().add(headConeBatch.mesh);
+      getScene().add(headPoolBatch.mesh);
+    }
     function attachHeadlights(g, type) {
       if (!headConeGeo) {
         headConeGeo = new THREE2.ConeGeometry(2.9, 13, 14, 1, true);
@@ -7392,25 +7833,29 @@ vec3 winGlow = vec3(0.0);
         headPoolGeo.rotateX(-Math.PI / 2);
         headPoolMat = new THREE2.MeshBasicMaterial({ map: makeGlowTexture(), color: 16769712, transparent: true, opacity: 0, blending: THREE2.AdditiveBlending, depthWrite: false, fog: false });
       }
-      const cone = new THREE2.Mesh(headConeGeo, headConeMat);
-      cone.position.set(0, 0.74, type.len / 2 - 0.02);
-      cone.renderOrder = 4;
-      g.add(cone);
-      const pool = new THREE2.Mesh(headPoolGeo, headPoolMat);
-      pool.position.set(0, 0.17, type.len / 2 + 6.2);
-      pool.scale.set(7.2, 1, 11.5);
-      pool.renderOrder = 3;
-      g.add(pool);
-      cone.visible = false;
-      pool.visible = false;
-      cone.userData.dynamic = true;
-      pool.userData.dynamic = true;
-      const entry = { cone, pool, model: g, always: false };
+      ensureHeadlightBatches();
+      const coneLocal = new THREE2.Matrix4().makeTranslation(0, 0.74, type.len / 2 - 0.02);
+      const poolLocal = new THREE2.Matrix4().compose(
+        new THREE2.Vector3(0, 0.17, type.len / 2 + 6.2),
+        new THREE2.Quaternion(),
+        new THREE2.Vector3(7.2, 1, 11.5)
+      );
+      const entry = {
+        model: g,
+        always: false,
+        coneSlot: headConeBatch.alloc(),
+        poolSlot: headPoolBatch.alloc(),
+        coneLocal,
+        poolLocal,
+        shown: false
+      };
+      headConeBatch.setMatrixAt(entry.coneSlot, _hlZero);
+      headPoolBatch.setMatrixAt(entry.poolSlot, _hlZero);
       carLights.push(entry);
       g.userData.lights = entry;
     }
     function updateCarLights() {
-      if (!carLights.length) return;
+      if (!carLights.length || !headConeBatch) return;
       const T = TIME_MODES[getState().timeIdx];
       const nk = T.night >= 0.5 ? 1 : T.night > 0.15 ? 0.5 : 0;
       const pcModel = getPlayer() && getPlayer().inCar ? getPlayer().inCar.model : null;
@@ -7418,19 +7863,32 @@ vec3 winGlow = vec3(0.0);
         headConeMat.opacity = 0.13 * nk;
         headPoolMat.opacity = 0.34 * nk;
       }
+      let anyOn = false;
       for (const cl of carLights) {
         const on = nk > 0 && (cl.always || cl.model === pcModel);
-        if (cl.cone.visible !== on) {
-          cl.cone.visible = on;
-          cl.pool.visible = on;
+        if (on) {
+          anyOn = true;
+          cl.model.updateMatrixWorld();
+          headConeBatch.setMatrixAt(cl.coneSlot, _hlM.multiplyMatrices(cl.model.matrixWorld, cl.coneLocal));
+          headPoolBatch.setMatrixAt(cl.poolSlot, _hlM.multiplyMatrices(cl.model.matrixWorld, cl.poolLocal));
+          cl.shown = true;
+        } else if (cl.shown) {
+          headConeBatch.setMatrixAt(cl.coneSlot, _hlZero);
+          headPoolBatch.setMatrixAt(cl.poolSlot, _hlZero);
+          cl.shown = false;
         }
       }
+      const vis = nk > 0 && anyOn;
+      headConeBatch.mesh.visible = vis;
+      headPoolBatch.mesh.visible = vis;
+      if (headConeBatch.hasChanges()) headConeBatch.flush();
+      if (headPoolBatch.hasChanges()) headPoolBatch.flush();
     }
     return { buildScenery, attachHeadlights, updateCarLights, getLampGlowMat: () => lampGlowMat, getLampMeshes: () => lampMeshes, getLampPoolMat: () => lampPoolMat, getLampPoolMesh: () => lampPoolMesh };
   }
 
   // src/actors/models.js
-  function createActorModels({ THREE: THREE2, box, findSpawnNear, groundNear, buildingAt, groundH, TAU, getScene, rideableDinos }) {
+  function createActorModels({ THREE: THREE2, box, findSpawnNear, groundNear, buildingAt, groundH, TAU, getScene, getRideableDinos }) {
     function makeDinoModel(colBody, colBelly, isStatue) {
       const g = new THREE2.Group();
       const bodyMat = new THREE2.MeshLambertMaterial({ color: colBody });
@@ -7522,10 +7980,10 @@ vec3 winGlow = vec3(0.0);
       const model = makeDinoModel(14252606, 15914400, false);
       model.scale.set(1.15, 1.15, 1.15);
       model.position.set(pos[0], groundH(pos[0], pos[1]), pos[1]);
-      model.rotation.y = Math.random() * TAU;
+      model.rotation.y = ((pos[0] * 0.013 + pos[1] * 7e-3) % TAU + TAU) % TAU;
       getScene().add(model);
       const d = { model, x: pos[0], z: pos[1], heading: model.rotation.y, mounted: false, name, walkT: 0 };
-      rideableDinos.push(d);
+      getRideableDinos().push(d);
       return d;
     }
     function makePlayerModel() {
@@ -7579,84 +8037,6 @@ vec3 winGlow = vec3(0.0);
     return { makeDinoModel, spawnRideableDino, makePlayerModel };
   }
 
-  // src/render/instanced-batch.js
-  function createInstancedBatch({ THREE: THREE2, geometry, material, capacity, colored = false, castShadow = false, receiveShadow = true, name = "" }) {
-    const mesh = new THREE2.InstancedMesh(geometry, material, capacity);
-    mesh.name = name;
-    mesh.count = 0;
-    mesh.frustumCulled = false;
-    mesh.castShadow = castShadow;
-    mesh.receiveShadow = receiveShadow;
-    const matAttr = mesh.instanceMatrix;
-    matAttr.setUsage(THREE2.DynamicDrawUsage);
-    let colAttr = null;
-    if (colored) {
-      mesh.instanceColor = new THREE2.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
-      colAttr = mesh.instanceColor;
-      colAttr.setUsage(THREE2.DynamicDrawUsage);
-    }
-    const _color = new THREE2.Color();
-    let dirtyLo = Infinity, dirtyHi = -1;
-    let colorLo = Infinity, colorHi = -1;
-    let allocated = 0;
-    let uploads = 0;
-    let lastRange = null;
-    function alloc() {
-      if (allocated >= capacity) throw new Error(`InstancedBatch ${name} \u5BB9\u91CF\u8017\u5C3D (${capacity})`);
-      return allocated++;
-    }
-    function markMatrix(i) {
-      if (i < dirtyLo) dirtyLo = i;
-      if (i > dirtyHi) dirtyHi = i;
-    }
-    function markColor(i) {
-      if (!colAttr) return;
-      if (i < colorLo) colorLo = i;
-      if (i > colorHi) colorHi = i;
-    }
-    function setMatrixAt(i, matrix) {
-      mesh.setMatrixAt(i, matrix);
-      markMatrix(i);
-    }
-    function setColorAt(i, hex) {
-      if (!colAttr) return;
-      _color.setHex(hex);
-      mesh.setColorAt(i, _color);
-      markColor(i);
-    }
-    function finishAlloc() {
-      mesh.count = allocated;
-    }
-    function flush() {
-      mesh.count = allocated;
-      let uploaded = false;
-      if (dirtyHi >= dirtyLo) {
-        const off = dirtyLo * 16, cnt = (dirtyHi - dirtyLo + 1) * 16;
-        matAttr.updateRange.offset = off;
-        matAttr.updateRange.count = cnt;
-        matAttr.needsUpdate = true;
-        uploads++;
-        lastRange = { lo: dirtyLo, hi: dirtyHi, count: dirtyHi - dirtyLo + 1 };
-        uploaded = true;
-        dirtyLo = Infinity;
-        dirtyHi = -1;
-      }
-      if (colAttr && colorHi >= colorLo) {
-        const off = colorLo * 3, cnt = (colorHi - colorLo + 1) * 3;
-        colAttr.updateRange.offset = off;
-        colAttr.updateRange.count = cnt;
-        colAttr.needsUpdate = true;
-        colorLo = Infinity;
-        colorHi = -1;
-      }
-      return uploaded;
-    }
-    function stats() {
-      return { name, capacity, allocated, count: mesh.count, uploads, lastRange };
-    }
-    return { mesh, alloc, finishAlloc, setMatrixAt, setColorAt, flush, stats };
-  }
-
   // src/actors/vehicles.js
   function createVehicles({ THREE: THREE2, box, DATA, cars, traffic, getPeds, getPlayer, getScene, state, getCamShake, setCamShake, groundH, buildingAt, clamp, rand, TAU, lerp, attachHeadlights, mergeStaticGroup, spawnPuff, hitPeds, knockLamp, spawnDebrisBurst, addScore, toast, sfx, LAMPS }) {
     const CAR_TYPES = [
@@ -7671,13 +8051,21 @@ vec3 winGlow = vec3(0.0);
       const g = new THREE2.Group();
       g.rotation.order = "YXZ";
       const bodyMat = new THREE2.MeshLambertMaterial({ color });
+      bodyMat.userData.role = "body";
       const darkMat = new THREE2.MeshLambertMaterial({ color: 1514272 });
+      darkMat.userData.role = "dark";
       const bodyDark = bodyMat;
       const glassMat = darkMat;
       const tireMat = new THREE2.MeshLambertMaterial({ color: 1250842 });
       const hubMat = new THREE2.MeshLambertMaterial({ color: 10134187 });
       const headMat = new THREE2.MeshBasicMaterial({ color: 16773314 });
+      headMat.userData.role = "head";
       const tailMat = new THREE2.MeshBasicMaterial({ color: 9051414 });
+      tailMat.userData.role = "tail";
+      const stripeMat = new THREE2.MeshLambertMaterial({ color: 16761914 });
+      stripeMat.userData.role = "stripe";
+      const taxiMat = new THREE2.MeshLambertMaterial({ color: 16773808 });
+      taxiMat.userData.role = "taxi";
       const len = type.len, w = type.w, h = type.h;
       const wy = 0.44;
       const wheelGeo = new THREE2.CylinderGeometry(0.44, 0.44, 0.32, 14);
@@ -7689,7 +8077,7 @@ vec3 winGlow = vec3(0.0);
         g.add(box(w, h * 0.82, len, bodyMat, 0, fy + h * 0.45, 0));
         g.add(box(w * 1.01, h * 0.26, len * 0.96, glassMat, 0, fy + h * 0.62, 0));
         g.add(box(w * 0.9, h * 0.2, 0.12, glassMat, 0, fy + h * 0.58, len / 2 + 0.02));
-        g.add(box(w * 0.98, 0.22, len * 0.99, new THREE2.MeshLambertMaterial({ color: 16761914 }), 0, fy + h * 0.18, 0));
+        g.add(box(w * 0.98, 0.22, len * 0.99, stripeMat, 0, fy + h * 0.18, 0));
         g.add(box(w * 0.6, 0.22, len * 0.3, darkMat, 0, fy + h * 0.95, -len * 0.1));
         g.add(box(w * 0.9, 0.3, 0.18, darkMat, 0, fy + 0.3, len / 2 + 0.05));
         g.add(box(w * 0.9, 0.3, 0.18, darkMat, 0, fy + 0.3, -len / 2 - 0.05));
@@ -7718,7 +8106,7 @@ vec3 winGlow = vec3(0.0);
           g.add(box(w * 0.22, 0.13, 0.08, tailMat, sx * w * 0.32, bodyY + low * 0.72, -len / 2 - 0.04));
           g.add(box(0.18, 0.12, 0.1, bodyDark, sx * (w / 2 + 0.08), bodyY + low + cabH * 0.42, cabZ + cabLen * 0.42));
         }
-        if (type.taxi) g.add(box(0.72, 0.2, 0.42, new THREE2.MeshLambertMaterial({ color: 16773808 }), 0, bodyY + low + cabH + 0.12, cabZ));
+        if (type.taxi) g.add(box(0.72, 0.2, 0.42, taxiMat, 0, bodyY + low + cabH + 0.12, cabZ));
         if (type.sports) {
           g.add(box(w * 0.92, 0.07, 0.34, darkMat, 0, bodyY + low + 0.34, -len / 2 + 0.18));
           for (const sx of [-1, 1]) g.add(box(0.1, 0.26, 0.1, darkMat, sx * w * 0.38, bodyY + low + 0.2, -len / 2 + 0.18));
@@ -7746,7 +8134,6 @@ vec3 winGlow = vec3(0.0);
       g.userData.wheels = wheels;
       g.userData.frontPivots = frontPivots;
       g.userData.tailMat = tailMat;
-      g.userData.headMat = headMat;
       if (!noLights) attachHeadlights(g, type);
       mergeStaticGroup(g);
       return g;
@@ -7768,6 +8155,7 @@ vec3 winGlow = vec3(0.0);
     let wheelBatch = null;
     const _IDENT = new THREE2.Matrix4();
     function roleOfMaterial(mat) {
+      if (mat && mat.userData && mat.userData.role) return mat.userData.role;
       const hex = mat && mat.color ? mat.color.getHex() : 0;
       if (mat && mat.isMeshBasicMaterial) return hex === 16773314 ? "head" : "tail";
       if (hex === 16777215) return "body";
@@ -7776,6 +8164,9 @@ vec3 winGlow = vec3(0.0);
       if (hex === 16761914) return "stripe";
       return null;
     }
+    const PARKED_CAR_COUNT = 58, TRAFFIC_COUNT = 18;
+    const CAR_BATCH_CAP = PARKED_CAR_COUNT + TRAFFIC_COUNT + 8;
+    const WHEEL_BATCH_CAP = (PARKED_CAR_COUNT + TRAFFIC_COUNT) * 4 + 64;
     function getCarTemplate(type) {
       let tpl = carTemplates.get(type.name);
       if (tpl) return tpl;
@@ -7799,7 +8190,7 @@ vec3 winGlow = vec3(0.0);
       const mat = carRoleMats[role];
       if (!geo || !mat) return null;
       const colored = role === "body" || role === "tail";
-      b = createInstancedBatch({ THREE: THREE2, geometry: geo, material: mat, capacity: 128, colored, castShadow: false, receiveShadow: false, name: `car:${key}` });
+      b = createInstancedBatch({ THREE: THREE2, geometry: geo, material: mat, capacity: CAR_BATCH_CAP, colored, castShadow: false, receiveShadow: false, name: `car:${key}` });
       getScene().add(b.mesh);
       carBatches.set(key, b);
       allCarBatches.push(b);
@@ -7810,7 +8201,7 @@ vec3 winGlow = vec3(0.0);
       const wg = new THREE2.CylinderGeometry(0.44, 0.44, 0.32, 14);
       wg.rotateZ(Math.PI / 2);
       const wm = new THREE2.MeshLambertMaterial({ color: 1250842 });
-      wheelBatch = createInstancedBatch({ THREE: THREE2, geometry: wg, material: wm, capacity: 512, colored: false, castShadow: false, receiveShadow: false, name: "car:wheels" });
+      wheelBatch = createInstancedBatch({ THREE: THREE2, geometry: wg, material: wm, capacity: WHEEL_BATCH_CAP, colored: false, castShadow: false, receiveShadow: false, name: "car:wheels" });
       getScene().add(wheelBatch.mesh);
       allCarBatches.push(wheelBatch);
       return wheelBatch;
@@ -7853,9 +8244,7 @@ vec3 winGlow = vec3(0.0);
         tailState.hex = h;
         if (tailPart) tailPart.batch.setColorAt(tailPart.slot, h);
       } } };
-      g.userData.headMat = { color: { setHex() {
-      } } };
-      g.userData.carBatch = { model: g, parts, wheels: wheelSlots, lastModel: null, lastWheels: new Array(wheelSlots.length).fill(null) };
+      g.userData.carBatch = { model: g, parts, wheels: wheelSlots, frontPivots, lastModel: null, lastWheels: new Array(wheelSlots.length).fill(null), sig: new Float64Array(6 + wheelSlots.length + frontPivots.length) };
       if (!noLights) attachHeadlights(g, type);
       return g;
     }
@@ -7863,11 +8252,42 @@ vec3 winGlow = vec3(0.0);
       for (let i = 0; i < 16; i++) if (Math.abs(a[i] - b[i]) > 2e-3) return false;
       return true;
     }
+    function _poseSigChanged(g, e) {
+      const s = e.sig, p = g.position, r = g.rotation;
+      let ch = false, k = 0;
+      if (s[0] !== p.x) ch = true;
+      s[0] = p.x;
+      if (s[1] !== p.y) ch = true;
+      s[1] = p.y;
+      if (s[2] !== p.z) ch = true;
+      s[2] = p.z;
+      if (s[3] !== r.x) ch = true;
+      s[3] = r.x;
+      if (s[4] !== r.y) ch = true;
+      s[4] = r.y;
+      if (s[5] !== r.z) ch = true;
+      s[5] = r.z;
+      k = 6;
+      for (let i = 0; i < e.wheels.length; i++) {
+        const v = e.wheels[i].proxy.rotation.x;
+        if (s[k] !== v) ch = true;
+        s[k] = v;
+        k++;
+      }
+      for (let i = 0; i < e.frontPivots.length; i++) {
+        const v = e.frontPivots[i].rotation.y;
+        if (s[k] !== v) ch = true;
+        s[k] = v;
+        k++;
+      }
+      return ch;
+    }
     function syncCarBatches() {
       const syncOne = (car) => {
         const g = car && car.model;
         const e = g && g.userData && g.userData.carBatch;
         if (!e) return;
+        if (!_poseSigChanged(g, e)) return;
         g.updateMatrixWorld(true);
         const me = g.matrixWorld.elements;
         if (!e.lastModel || !_matClose(e.lastModel, me)) {
@@ -7879,15 +8299,14 @@ vec3 winGlow = vec3(0.0);
           const wm = ws.proxy.matrixWorld.elements;
           if (!e.lastWheels[i] || !_matClose(e.lastWheels[i], wm)) {
             e.lastWheels[i] = new Float32Array(wm);
-            wb.setMatrixAt(ws.slot, ws.proxy.matrixWorld);
+            wheelBatch.setMatrixAt(ws.slot, ws.proxy.matrixWorld);
           }
         }
       };
-      const wb = wheelBatch;
-      if (!wb) return;
+      if (!wheelBatch) return;
       for (const car of cars) syncOne(car);
       for (const tr of traffic) syncOne(tr);
-      for (const b of allCarBatches) b.flush();
+      for (const b of allCarBatches) if (b.hasChanges()) b.flush();
     }
     function carBatchStats() {
       return { totalBatches: allCarBatches.length, batches: allCarBatches.map((b) => b.stats()) };
@@ -7903,7 +8322,7 @@ vec3 winGlow = vec3(0.0);
       const candidates = DATA.roads.filter((r) => r.c <= 2 && r.w >= 5 && r.p.length >= 6 && /[\u4e00-\u9fa5]/.test(r.n));
       let placed = 0, guard = 0;
       const used = /* @__PURE__ */ new Set();
-      while (placed < 58 && guard++ < 4e3) {
+      while (placed < PARKED_CAR_COUNT && guard++ < 4e3) {
         const r = candidates[Math.floor(rng() * candidates.length)];
         if (!r || used.has(r)) continue;
         used.add(r);
@@ -7938,7 +8357,7 @@ vec3 winGlow = vec3(0.0);
       };
       const cands = DATA.roads.filter((r) => r.c <= 1 && r.w >= 9 && r.p.length >= 18);
       let guard = 0;
-      while (traffic.length < 18 && cands.length && guard++ < 400) {
+      while (traffic.length < TRAFFIC_COUNT && cands.length && guard++ < 400) {
         const k = Math.floor(rng() * cands.length);
         const r = cands[k];
         let L = 0;
@@ -8498,7 +8917,7 @@ vec3 winGlow = vec3(0.0);
   }
 
   // src/fx/effects.js
-  function createEffects({ THREE: THREE2, DATA, LM, TAU, rand, clamp, groundH, buildingAt, getScene, getCamera, getPlayer, getCamShake, setCamShake, getFacadeNight, state, pickups, buildings, bGrid, CELL, effH, groundNear, lambert, cyl, makeCanvas, damageBuilding, hitMarker, hurtPlayer, toast, panicPeds, addScore, sfx }) {
+  function createEffects({ THREE: THREE2, DATA, LM, TAU, rand, clamp, groundH, buildingAt, getScene, getCamera, getPlayer, getCamShake, setCamShake, getFacadeNight, state, getPickups, buildings, bGrid, CELL, effH, groundNear, lambert, cyl, makeCanvas, damageBuilding, hitMarker, hurtPlayer, toast, panicPeds, addScore, sfx }) {
     const DEBRIS_MAX = 1e3;
     let debrisMesh;
     const debris = [];
@@ -9108,7 +9527,7 @@ vec3 winGlow = vec3(0.0);
         g.add(beam);
         g.position.set(gpos[0], groundH(gpos[0], gpos[1]), gpos[1]);
         getScene().add(g);
-        pickups.push({ group: g, x: gpos[0], z: gpos[1], taken: false, phase: Math.random() * TAU });
+        getPickups().push({ group: g, x: gpos[0], z: gpos[1], taken: false, phase: count * 1.7 % TAU });
         count++;
       }
     }
@@ -9235,7 +9654,7 @@ vec3 winGlow = vec3(0.0);
   }
 
   // src/ui/hud.js
-  function createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer, cars, monsters, pickups, TIME_MODES, state, nearestCar, rideableDinos, closeMap, teleportTo, getCamYaw }) {
+  function createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer, cars, monsters, getPickups, TIME_MODES, state, nearestCar, getRideableDinos, closeMap, teleportTo, getCamYaw }) {
     let bigMapCanvas;
     const MAP_SIZE = 3e3;
     const _MB = DATA.meta.bounds;
@@ -9583,7 +10002,7 @@ vec3 winGlow = vec3(0.0);
         ctx.stroke();
       }
       ctx.fillStyle = "#ffe36a";
-      for (const p of pickups) {
+      for (const p of getPickups()) {
         if (p.taken) continue;
         const [cx, cz] = w2m(p.x, p.z);
         if (Math.abs(cx - mx) > 95 || Math.abs(cz - mz) > 95) continue;
@@ -9663,7 +10082,7 @@ vec3 winGlow = vec3(0.0);
         $("dinoText").textContent = "\u9A7E\u9A76\u4E2D";
       } else {
         const car = nearestCar(6.5);
-        const dinoNear = rideableDinos.some((d) => Math.hypot(d.x - getPlayer().pos.x, d.z - getPlayer().pos.z) < 11);
+        const dinoNear = getRideableDinos().some((d) => Math.hypot(d.x - getPlayer().pos.x, d.z - getPlayer().pos.z) < 11);
         $("dinoFill").style.width = dinoNear ? "100%" : "0%";
         $("dinoText").textContent = dinoNear ? "\u53EF\u9A91\u4E58" : car ? "\u53EF\u4E0A\u8F66" : "\u6B65\u884C";
       }
@@ -9703,7 +10122,7 @@ vec3 winGlow = vec3(0.0);
       let h;
       if (getPlayer().inCar) h = "W \u6CB9\u95E8 \xB7 S \u5239\u8F66/\u5012\u8F66 \xB7 A/D \u8F6C\u5411 \xB7 \u7A7A\u683C \u624B\u5239 \xB7 F \u4E0B\u8F66 \xB7 H \u9E23\u7B1B";
       else if (getPlayer().onDino) h = "WASD \u9A70\u9A8B \xB7 Shift \u75BE\u5954 \xB7 \u5DE6\u952E \u55B7\u5410\u9F99\u606F \xB7 \u7A7A\u683C \u8DF3\u8DC3 \xB7 F \u4E0B\u5750\u9A91";
-      else if (rideableDinos.some((d) => Math.hypot(d.x - getPlayer().pos.x, d.z - getPlayer().pos.z) < 11)) h = "F \u9A91\u4E58\u76D0\u90FD\u9738\u738B\u9F99 \xB7 \u5DE6\u952E \u5F00\u706B \xB7 1/2 \u5207\u6362\u6B66\u5668 \xB7 J \u5F00\u542F\u6311\u6218";
+      else if (getRideableDinos().some((d) => Math.hypot(d.x - getPlayer().pos.x, d.z - getPlayer().pos.z) < 11)) h = "F \u9A91\u4E58\u76D0\u90FD\u9738\u738B\u9F99 \xB7 \u5DE6\u952E \u5F00\u706B \xB7 1/2 \u5207\u6362\u6B66\u5668 \xB7 J \u5F00\u542F\u6311\u6218";
       else if (nearestCar(6.5)) h = "F \u4E0A\u8F66 \xB7 \u5DE6\u952E \u5F00\u706B \xB7 1/2 \u5207\u6362\u6B66\u5668 \xB7 E \u6309\u4F4F\u91CD\u5EFA \xB7 J \u5F00\u542F\u6311\u6218";
       else h = "WASD \u79FB\u52A8 \xB7 Shift \u5954\u8DD1 \xB7 \u5DE6\u952E \u5F00\u706B \xB7 F \u4E92\u52A8 \xB7 E \u6309\u4F4F\u91CD\u5EFA \xB7 J \u5F00\u542F\u6311\u6218";
       if (h !== lastHint) {
@@ -10046,7 +10465,7 @@ vec3 winGlow = vec3(0.0);
   }
 
   // src/gameplay/update.js
-  function createUpdate({ DATA, THREE: THREE2, addScore, buildingAt, getCamShake, setCamShake, getCamYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, pickups, rand, rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer, getCamera, getClock, getFerrisWheel, pointInPoly: pointInPoly2, rebuildNearby }) {
+  function createUpdate({ DATA, THREE: THREE2, addScore, buildingAt, getCamShake, setCamShake, getCamYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups, rand, getRideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer, getCamera, getClock, getFerrisWheel, pointInPoly: pointInPoly2, rebuildNearby }) {
     function getMoveInput() {
       let ix = 0, iy = 0;
       if (keys["w"] || keys["arrowup"]) iy += 1;
@@ -10335,7 +10754,7 @@ vec3 winGlow = vec3(0.0);
       }
     }
     function updateDinos(dt) {
-      for (const d of rideableDinos) {
+      for (const d of getRideableDinos()) {
         if (d.mounted) continue;
         d.model.position.set(d.x, groundH(d.x, d.z), d.z);
         d.model.rotation.y = d.heading;
@@ -10367,7 +10786,7 @@ vec3 winGlow = vec3(0.0);
     function updatePickups(dt) {
       const px = getPlayer().inCar ? getPlayer().inCar.x : getPlayer().pos.x;
       const pz = getPlayer().inCar ? getPlayer().inCar.z : getPlayer().pos.z;
-      for (const p of pickups) {
+      for (const p of getPickups()) {
         if (p.taken) continue;
         if ((p.x - px) ** 2 + (p.z - pz) ** 2 < 4.2 * 4.2) {
           p.taken = true;
@@ -10388,7 +10807,7 @@ vec3 winGlow = vec3(0.0);
       updateLamps(dt);
       updateCarLights();
       updatePeds(dt);
-      for (const p of pickups) {
+      for (const p of getPickups()) {
         if (p.taken) continue;
         p.phase += dt * 0.8;
         p.group.rotation.y += dt * 0.8;
@@ -10700,6 +11119,7 @@ vec3 winGlow = vec3(0.0);
     const _dataEl = $("map-data");
     const DATA = _dataEl ? JSON.parse(_dataEl.textContent) : window.__MAP_DATA_TEXT__;
     const { buildings, bGrid, clusters, dirtyClusters, CELL, CLUSTER, hash01, prepareBuildings, buildingsNear, buildingAt } = createBuildings({ DATA, clamp, pointInPoly });
+    const spatialIndex = createSpatialIndex();
     const TERR = decodeTerrain(DATA.terrain);
     function terrSample(x, z) {
       return sampleTerrain(TERR, x, z);
@@ -11024,7 +11444,7 @@ vec3 winGlow = vec3(0.0);
     let player, camYaw = 0, camPitch = 0.34, camDist = 8.5, camShake = 0;
     const tmpV = null;
     const effH = (b) => b.alive ? b.h * (1 - 0.24 * b.stage) : 0;
-    const { buildClusterGeometry, buildClusterMesh, markClusterDirty, flushDirtyClusters } = createClusterGeometry({
+    const { buildClusterGeometry, buildAllBuildings, buildClusterMesh, resetBuildingBatches, markClusterDirty, flushDirtyClusters, clusterStats } = createClusterGeometry({
       THREE,
       buildings,
       effH,
@@ -11038,7 +11458,10 @@ vec3 winGlow = vec3(0.0);
       getScene: () => scene,
       CLUSTER,
       clusters,
-      dirtyClusters
+      dirtyClusters,
+      spatialIndex,
+      BUILD_CELL,
+      TILE_CELLS: 20
     });
     function makeSign(text, sub, w, h, bg, fg) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeSignTexture(text, sub, bg, fg), transparent: true, depthWrite: false }));
@@ -11103,7 +11526,7 @@ vec3 winGlow = vec3(0.0);
       PAD_INFO,
       LM_R,
       getScene: () => scene,
-      landmarkGroups,
+      getLandmarkGroups: () => landmarkGroups,
       window
     });
     const { beamBetween, cylBetween, signPlane, makeChineseRoof, archShellGeo, doubleLambert, nearestRiverAt, riverBankSegs, lmTexMat, PLANK_M, LATTICE_M, WOODWALL_M, STONE_TEX_M } = createLandmarkUtils({
@@ -11114,7 +11537,7 @@ vec3 winGlow = vec3(0.0);
       makeCanvas,
       box
     });
-    const { makeDinoModel, spawnRideableDino, makePlayerModel } = createActorModels({ THREE, box, findSpawnNear, groundNear, buildingAt, groundH, TAU, getScene: () => scene, rideableDinos });
+    const { makeDinoModel, spawnRideableDino, makePlayerModel } = createActorModels({ THREE, box, findSpawnNear, groundNear, buildingAt, groundH, TAU, getScene: () => scene, getRideableDinos: () => rideableDinos });
     const { buildLandmarkCaideng, buildLandmarkSalt, buildLandmarkShenhai, buildLandmarkDinoMuseum, buildLandmarkFangte, buildLandmarkLanternWorld, buildLandmarkNanhu, buildLandmarkLaoyan, buildLandmarkGov, buildLandmarkWangyemiao, buildLandmarkCldMuseum, buildLandmarkZiliujingOldStreet, buildLandmarkGongjing, buildLandmarkZhangGarden, buildLandmarkAiye } = createLandmarks({
       THREE,
       DATA,
@@ -11431,7 +11854,7 @@ vec3 winGlow = vec3(0.0);
       },
       getFacadeNight: () => facadeNight,
       state,
-      pickups,
+      getPickups: () => pickups,
       buildings,
       bGrid,
       CELL,
@@ -11722,10 +12145,10 @@ void main(){
       if (shadowCache) shadowCache.markDirty("time");
       document.body.style.background = "#" + T.fog.toString(16).padStart(6, "0");
     }
-    const { renderBigMap, buildBigMapScreen, initMinimap, drawMinimap, updateHUD, refreshAreaName, updateHint, mapView, clickablePOIs, zoomMapAt, resetMapView } = createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer: () => player, cars, monsters, pickups, TIME_MODES, state, nearestCar, rideableDinos, closeMap, teleportTo, getCamYaw: () => camYaw });
+    const { renderBigMap, buildBigMapScreen, initMinimap, drawMinimap, updateHUD, refreshAreaName, updateHint, mapView, clickablePOIs, zoomMapAt, resetMapView } = createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer: () => player, cars, monsters, getPickups: () => pickups, TIME_MODES, state, nearestCar, getRideableDinos: () => rideableDinos, closeMap, teleportTo, getCamYaw: () => camYaw });
     const { getMoveInput, updatePlayer, animateDino, firePulse, fireRocket, getAimDir, getShotDir, getShotOrigin, updateCar, updateDinos, isInWater, updatePickups, updateAmbient, updateGame } = createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake: () => camShake, setCamShake: (v) => {
       camShake = v;
-    }, getCamYaw: () => camYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, pickups, rand, rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer: () => player, getCamera: () => camera, getClock: () => clock, getFerrisWheel: () => ferrisWheel, pointInPoly, rebuildNearby });
+    }, getCamYaw: () => camYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups: () => pickups, rand, getRideableDinos: () => rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer: () => player, getCamera: () => camera, getClock: () => clock, getFerrisWheel: () => ferrisWheel, pointInPoly, rebuildNearby });
     function syncLookClass() {
       document.body.classList.toggle("freelook", !!(state.freeLook && state.mode === "play" && !state.isTouch));
     }
@@ -11983,16 +12406,11 @@ void main(){
       buildScenery();
       setLoad(46, "\u6B63\u5728\u5806\u53E0\u76D0\u90FD\u697C\u7FA4 0%");
       await tick();
-      const clList = Array.from(clusters.values());
-      let done = 0;
-      for (const cl of clList) {
-        buildClusterMesh(cl);
-        done++;
-        if (done % 12 === 0) {
-          setLoad(46 + done / clList.length * 34, `\u6B63\u5728\u5806\u53E0\u76D0\u90FD\u697C\u7FA4 ${Math.round(done / clList.length * 100)}%`);
-          await tick();
-        }
-      }
+      setLoad(50, "\u6B63\u5728\u5408\u5E76\u76D0\u90FD\u697C\u7FA4 0%");
+      await tick();
+      buildAllBuildings();
+      setLoad(80, `\u6B63\u5728\u5408\u5E76\u76D0\u90FD\u697C\u7FA4 100%\uFF08${clusterStats().baseTiles} tile / ${clusterStats().buildingCells} cell\uFF09`);
+      await tick();
       setLoad(82, "\u6B63\u5728\u70B9\u4EAE\u5F69\u706F\u4E0E\u5730\u6807");
       await tick();
       buildLandmarkCaideng(LM[0]);
@@ -12056,6 +12474,10 @@ void main(){
         gpu: () => window.__zgGPU || "",
         carBatches: () => carBatchStats(),
         // V4.0 B1：车辆批次分配/局部上传区间（instanced-batch updateRange）
+        buildingBatches: () => clusterStats(),
+        // V4.0 B1：建筑基础 tile / 隐藏建筑 / 72 m cell overlay
+        spatialIndex: () => spatialIndex.snapshot(),
+        frustumAudit: () => spatialIndex.auditScene(scene),
         perf: () => {
           let mc = 0, inst = 0, caster = 0, cm = 0, grpM = 0, directM = 0;
           scene.traverse((o) => {
@@ -12217,7 +12639,7 @@ void main(){
           b.hp = b.hpMax;
           b.stage = 0;
         }
-        for (const cl of clusters.values()) buildClusterMesh(cl);
+        resetBuildingBatches();
         teleportTo(LM[0].x, LM[0].z, true);
         resumeGame();
         toast("\u8857\u533A\u5DF2\u91CD\u7F6E", "mint");

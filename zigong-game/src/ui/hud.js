@@ -1,6 +1,6 @@
 import { REBUILD_HOLD_SEC } from '../core/constants.js';
 // HUD / 小地图 / 大地图：createHud({...})
-export function createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer, cars, monsters, pickups, TIME_MODES, state, nearestCar, rideableDinos, closeMap, teleportTo, getCamYaw }) {
+export function createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer, cars, monsters, getPickups, TIME_MODES, state, nearestCar, getRideableDinos, closeMap, teleportTo, getCamYaw }) {
   let bigMapCanvas;
 // =====================================================================
 //  HUD / MINIMAP / MAP
@@ -267,7 +267,7 @@ function drawMinimap() {
   }
   // pickups
   ctx.fillStyle = '#ffe36a';
-  for (const p of pickups) {
+  for (const p of getPickups()) {
     if (p.taken) continue;
     const [cx, cz] = w2m(p.x, p.z);
     if (Math.abs(cx - mx) > 95 || Math.abs(cz - mz) > 95) continue;
@@ -319,7 +319,7 @@ function updateHUD(dt) {
   // dino bar
   if (getPlayer().onDino) { $('dinoFill').style.width = '100%'; $('dinoText').textContent = '骑乘中'; }
   else if (getPlayer().inCar) { $('dinoFill').style.width = '100%'; $('dinoText').textContent = '驾驶中'; }
-  else { const car = nearestCar(6.5); const dinoNear = rideableDinos.some((d) => Math.hypot(d.x - getPlayer().pos.x, d.z - getPlayer().pos.z) < 11); $('dinoFill').style.width = dinoNear ? '100%' : '0%'; $('dinoText').textContent = dinoNear ? '可骑乘' : (car ? '可上车' : '步行'); }
+  else { const car = nearestCar(6.5); const dinoNear = getRideableDinos().some((d) => Math.hypot(d.x - getPlayer().pos.x, d.z - getPlayer().pos.z) < 11); $('dinoFill').style.width = dinoNear ? '100%' : '0%'; $('dinoText').textContent = dinoNear ? '可骑乘' : (car ? '可上车' : '步行'); }
   // clock
   const T = TIME_MODES[state.timeIdx];
   $('clockText').textContent = `${T.name} ${T.clock}`;
@@ -361,7 +361,7 @@ function updateHint() {
   let h;
   if (getPlayer().inCar) h = 'W 油门 · S 刹车/倒车 · A/D 转向 · 空格 手刹 · F 下车 · H 鸣笛';
   else if (getPlayer().onDino) h = 'WASD 驰骋 · Shift 疾奔 · 左键 喷吐龙息 · 空格 跳跃 · F 下坐骑';
-  else if (rideableDinos.some((d) => Math.hypot(d.x - getPlayer().pos.x, d.z - getPlayer().pos.z) < 11)) h = 'F 骑乘盐都霸王龙 · 左键 开火 · 1/2 切换武器 · J 开启挑战';
+  else if (getRideableDinos().some((d) => Math.hypot(d.x - getPlayer().pos.x, d.z - getPlayer().pos.z) < 11)) h = 'F 骑乘盐都霸王龙 · 左键 开火 · 1/2 切换武器 · J 开启挑战';
   else if (nearestCar(6.5)) h = 'F 上车 · 左键 开火 · 1/2 切换武器 · E 按住重建 · J 开启挑战';
   else h = 'WASD 移动 · Shift 奔跑 · 左键 开火 · F 互动 · E 按住重建 · J 开启挑战';
   if (h !== lastHint) { lastHint = h; $('hintBar').textContent = h; }

@@ -77,11 +77,20 @@ const cases = [
         const p = window.__zgCtl.perf();
         const cb = window.__zgCtl.carBatches();
         const wb = cb.batches.find((b) => b.name === 'car:wheels');
-        return { meshes: p.meshes, carMeshes: p.carMeshes, inst: p.inst, total: cb.totalBatches, wheel: wb };
+        const bb = window.__zgCtl.buildingBatches();
+        const si = window.__zgCtl.spatialIndex();
+        const fa = window.__zgCtl.frustumAudit();
+        return { meshes: p.meshes, carMeshes: p.carMeshes, inst: p.inst, total: cb.totalBatches, wheel: wb, bb, si, fa };
       });
-      if (!(b1.total >= 20) || !b1.wheel || b1.wheel.count !== b1.wheel.allocated) throw new Error(`B1 车辆批次异常: ${JSON.stringify(b1)}`);
-      if (!(b1.meshes < 1600) || !(b1.carMeshes < 120) || !(b1.inst >= 25)) throw new Error(`B1 车辆 Mesh 未收敛: ${JSON.stringify(b1)}`);
+      if (!(b1.total >= 22) || b1.total > 26 || !b1.wheel || b1.wheel.count !== b1.wheel.allocated || !(b1.wheel.capacity >= b1.wheel.count)) throw new Error(`B1 车辆批次异常: ${JSON.stringify(b1.wheel || b1.total)}`);
+      // 阈值按公司机实测留 15–20% 余量（meshes 1183 / carMeshes 0 / inst 33）；意图是防止车辆或车灯退回逐车 Mesh
+      if (!(b1.meshes < 1400) || !(b1.carMeshes < 40) || !(b1.inst >= 30)) throw new Error(`B1 车辆 Mesh 未收敛: ${JSON.stringify({ meshes: b1.meshes, carMeshes: b1.carMeshes, inst: b1.inst })}`);
       if (!b1.wheel.lastRange || !(b1.wheel.lastRange.count > 0) || !(b1.wheel.lastRange.count < b1.wheel.count)) throw new Error(`B1 车轮批次未做局部上传: ${JSON.stringify(b1.wheel)}`);
+      // V4.0 B1：建筑基础 tile（72 m cell 分桶，1440 m tile 合并）+ A4 空间索引/frustumCulled 审计
+      if (!b1.bb || b1.bb.cellSize !== 72 || !(b1.bb.baseTiles > 0) || !(b1.bb.baseTiles <= 100) || !(b1.bb.baseMeshes <= 200) || !(b1.bb.baseTris > 600000)) throw new Error(`B1 建筑批次异常: ${JSON.stringify(b1.bb)}`);
+      if (b1.bb.hiddenBuildings !== 0 || b1.bb.overlayMeshes !== 0) throw new Error(`B1 初始隐藏/overlay 非零: ${JSON.stringify(b1.bb)}`);
+      if (!b1.si || b1.si.cellSize !== 72 || !(b1.si.cells > 3000) || b1.si.buildings < 9000 || b1.si.tris !== b1.bb.baseTris) throw new Error(`A4 空间索引异常: ${JSON.stringify(b1.si)}`);
+      if (!b1.fa || !(b1.fa.culled > 0) || !(b1.fa.unculled > 0) || !(b1.fa.unculledGroups.length > 0)) throw new Error(`A4 frustumCulled 审计异常: ${JSON.stringify(b1.fa)}`);
       const beforeUpd = sc.updates, timeBefore = (sc.byReason && sc.byReason.time) || 0;
       await page.evaluate(() => document.getElementById('btnPauseTime').click());
       try {
@@ -110,10 +119,10 @@ const cases = [
         return { x: c.x, z: c.z, spin: e ? e.wheels[0].proxy.rotation.x : 0 };
       });
       const dist = Math.hypot(b.x - a.x, b.z - a.z);
-      if (!a.cb || a.cb.totalBatches < 20) throw new Error(`B1 车辆批次未建立: ${JSON.stringify(a.cb)}`);
+      if (!a.cb || a.cb.totalBatches < 22) throw new Error(`B1 车辆批次未建立: ${JSON.stringify(a.cb)}`);
       if (!(dist > 2)) throw new Error(`B1 车辆驾驶位移异常: ${dist.toFixed(2)} m`);
       if (!(Math.abs(b.spin - a.spin) > 0.5)) throw new Error(`B1 车轮旋转未同步: ${a.spin} → ${b.spin}`);
-      if (!(a.perf.meshes < 1600) || !(a.perf.carMeshes < 120)) throw new Error(`B1 车辆 Mesh 未收敛: meshes=${a.perf.meshes} carMeshes=${a.perf.carMeshes}`);
+      if (!(a.perf.meshes < 1400) || !(a.perf.carMeshes < 40)) throw new Error(`B1 车辆 Mesh 未收敛: meshes=${a.perf.meshes} carMeshes=${a.perf.carMeshes}`);
     },
   },
   {
@@ -158,6 +167,18 @@ const cases = [
       } finally {
         await page.evaluate(() => { window.__zgCtl.keys.fire = false; });
       }
+      // V4.0 B1：拆楼 → 基础 tile index 隐藏该栋（全毁时无几何无需 overlay；受损存活才生成 72 m cell overlay）；长按 E 重建后恢复
+      const dmg = await page.evaluate(() => window.__zgCtl.buildingBatches());
+      if (!(dmg.hiddenBuildings >= 1) || dmg.overlayMeshes > dmg.hiddenBuildings) throw new Error(`B1 拆楼隐藏/overlay 异常: ${JSON.stringify(dmg)}`);
+      await page.keyboard.down('KeyE');
+      try {
+        await page.waitForFunction((n) => window.__zgCtl.buildingBatches().hiddenBuildings < n, { timeout: 10000, polling: 200 }, dmg.hiddenBuildings);
+      } finally {
+        await page.keyboard.up('KeyE');
+      }
+      const rep = await page.evaluate(() => window.__zgCtl.buildingBatches());
+      if (!(rep.hiddenBuildings < dmg.hiddenBuildings)) throw new Error(`B1 重建后未恢复基础几何: ${JSON.stringify({ dmg, rep })}`);
+      if (!(rep.overlayMeshes <= dmg.overlayMeshes)) throw new Error(`B1 重建后 overlay 未减少: ${JSON.stringify({ dmg, rep })}`);
     },
   },
 ];

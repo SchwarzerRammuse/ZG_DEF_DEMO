@@ -46,8 +46,8 @@ export function createInstancedBatch({ THREE, geometry, material, capacity, colo
     mesh.setColorAt(i, _color);
     markColor(i);
   }
-  function finishAlloc() {
-    mesh.count = allocated;
+  function hasChanges() {
+    return dirtyHi >= dirtyLo || (!!colAttr && colorHi >= colorLo);
   }
   function flush() {
     mesh.count = allocated;
@@ -74,5 +74,5 @@ export function createInstancedBatch({ THREE, geometry, material, capacity, colo
   function stats() {
     return { name, capacity, allocated, count: mesh.count, uploads, lastRange };
   }
-  return { mesh, alloc, finishAlloc, setMatrixAt, setColorAt, flush, stats };
+  return { mesh, alloc, setMatrixAt, setColorAt, hasChanges, flush, stats };
 }

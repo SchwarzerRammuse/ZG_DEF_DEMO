@@ -1,6 +1,6 @@
 import { REBUILD_HOLD_SEC } from '../core/constants.js';
 // 逐帧更新：玩家/载具/恐龙/拾取物/怪物与总调度：createUpdate({...})
-export function createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake, setCamShake, getCamYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, pickups, rand, rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer, getCamera, getClock, getFerrisWheel, pointInPoly, rebuildNearby }) {
+export function createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake, setCamShake, getCamYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups, rand, getRideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer, getCamera, getClock, getFerrisWheel, pointInPoly, rebuildNearby }) {
 // =====================================================================
 //  GAME UPDATE
 // =====================================================================
@@ -265,7 +265,7 @@ function updateCar(dt) {
 }
 
 function updateDinos(dt) {
-  for (const d of rideableDinos) {
+  for (const d of getRideableDinos()) {
     if (d.mounted) continue;
     d.model.position.set(d.x, groundH(d.x, d.z), d.z);
     d.model.rotation.y = d.heading;
@@ -292,7 +292,7 @@ function isInWater(x, z) {
 function updatePickups(dt) {
   const px = getPlayer().inCar ? getPlayer().inCar.x : getPlayer().pos.x;
   const pz = getPlayer().inCar ? getPlayer().inCar.z : getPlayer().pos.z;
-  for (const p of pickups) {
+  for (const p of getPickups()) {
     if (p.taken) continue;
     if ((p.x - px) ** 2 + (p.z - pz) ** 2 < 4.2 * 4.2) {
       p.taken = true; p.group.visible = false;
@@ -313,7 +313,7 @@ function updateAmbient(dt) {
   updateLamps(dt);
   updateCarLights();
   updatePeds(dt);
-  for (const p of pickups) {
+  for (const p of getPickups()) {
     if (p.taken) continue;
     p.phase += dt * 0.8;
     p.group.rotation.y += dt * 0.8;

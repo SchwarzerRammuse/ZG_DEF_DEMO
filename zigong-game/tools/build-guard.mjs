@@ -56,7 +56,9 @@ export function assertSourceTree(srcDir) {
   walk(srcDir);
   for (const file of out.sort()) {
     const rel = path.relative(path.resolve(srcDir, '..'), file).replace(/\\/g, '/');
-    checkSourceText(rel, fs.readFileSync(file, 'utf8'));
+    const code = fs.readFileSync(file, 'utf8');
+    if (!code.endsWith('\n')) throw new Error(`A2 guard: ${rel} 末尾缺少换行符（POSIX 行尾约定）`);
+    checkSourceText(rel, code);
   }
   return out.length;
 }

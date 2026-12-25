@@ -1,10 +1,16 @@
 // V4.0 A1 模块拆分 · world/scenery：行道树/路灯 InstancedMesh 合批、路灯光斑与车辆头灯
 // 原 game.js 的 LAMPS / lampMeshes / lampPoolMat / lampPoolMesh / headCone* / headPool* / carLights
 // 与 buildScenery / attachHeadlights / updateCarLights 逐字迁出。
+// V4.0 B1：车灯（锥形光束 + 地面光斑）由每车 2 Mesh 改为两支 InstancedMesh 批次（容量 32：18 AI + 玩家当前车 + 余量）。
+import { createInstancedBatch } from '../render/instanced-batch.js';
 export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, buildingAt, pointInPoly, isInWater, BR, bridgeDeckAt, TN_SEGS, inTunnel, getQuality, getScene, getState, getPlayer, TIME_MODES, makeCanvas, makeGlowTexture, makeBeamTexture, knockLamp, LAMPS }) {
   let lampGlowMat = null, lampMeshes = null, lampPoolMat = null, lampPoolMesh = null;
   let headConeGeo = null, headPoolGeo = null, headConeMat = null, headPoolMat = null;
   const carLights = [];
+  let headConeBatch = null, headPoolBatch = null;
+  const HEADLIGHT_CAP = 32;   // 18 AI 车流 + 玩家当前 1 辆 + 13 余量
+  const _hlZero = new THREE.Matrix4().makeScale(0, 0, 0);
+  const _hlM = new THREE.Matrix4();
   // =====================================================================
   //  SCENERY: 树木 + 路灯（InstancedMesh 合批）
   // =====================================================================
@@ -146,6 +152,14 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
 
   // 车灯光束贴图：顶点（车头，v=1）亮 → 远端（v=0）淡出
   // 车辆前照灯：锥形光束 + 车头地面光斑（Additive，夜间由 updateCarLights 点亮）
+  function ensureHeadlightBatches() {
+    if (headConeBatch) return;
+    headConeBatch = createInstancedBatch({ THREE, geometry: headConeGeo, material: headConeMat, capacity: HEADLIGHT_CAP, castShadow: false, receiveShadow: false, name: 'car:headCone' });
+    headPoolBatch = createInstancedBatch({ THREE, geometry: headPoolGeo, material: headPoolMat, capacity: HEADLIGHT_CAP, castShadow: false, receiveShadow: false, name: 'car:headPool' });
+    headConeBatch.mesh.renderOrder = 4; headPoolBatch.mesh.renderOrder = 3;
+    headConeBatch.mesh.visible = false; headPoolBatch.mesh.visible = false;
+    getScene().add(headConeBatch.mesh); getScene().add(headPoolBatch.mesh);
+  }
   function attachHeadlights(g, type) {
     if (!headConeGeo) {
       headConeGeo = new THREE.ConeGeometry(2.9, 13, 14, 1, true);
@@ -155,32 +169,49 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
       headPoolGeo = new THREE.PlaneGeometry(1, 1); headPoolGeo.rotateX(-Math.PI / 2);
       headPoolMat = new THREE.MeshBasicMaterial({ map: makeGlowTexture(), color: 0xffe2b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
     }
-    const cone = new THREE.Mesh(headConeGeo, headConeMat);
-    cone.position.set(0, 0.74, type.len / 2 - 0.02);
-    cone.renderOrder = 4;
-    g.add(cone);
-    const pool = new THREE.Mesh(headPoolGeo, headPoolMat);
-    pool.position.set(0, 0.17, type.len / 2 + 6.2);
-    pool.scale.set(7.2, 1, 11.5);
-    pool.renderOrder = 3;
-    g.add(pool);
-    cone.visible = false; pool.visible = false;
-    cone.userData.dynamic = true; pool.userData.dynamic = true;
-    const entry = { cone, pool, model: g, always: false };
+    ensureHeadlightBatches();
+    const coneLocal = new THREE.Matrix4().makeTranslation(0, 0.74, type.len / 2 - 0.02);
+    const poolLocal = new THREE.Matrix4().compose(
+      new THREE.Vector3(0, 0.17, type.len / 2 + 6.2),
+      new THREE.Quaternion(),
+      new THREE.Vector3(7.2, 1, 11.5),
+    );
+    const entry = {
+      model: g, always: false,
+      coneSlot: headConeBatch.alloc(), poolSlot: headPoolBatch.alloc(),
+      coneLocal, poolLocal, shown: false,
+    };
+    headConeBatch.setMatrixAt(entry.coneSlot, _hlZero);
+    headPoolBatch.setMatrixAt(entry.poolSlot, _hlZero);
     carLights.push(entry);
     g.userData.lights = entry;
   }
-  // 只在夜间 / 黄昏点亮：AI 车流（always）+ 玩家当前驾驶的车
+  // 只在夜间 / 黄昏点亮：AI 车流（always）+ 玩家当前驾驶的车；每帧只对 on 的实例写 model.matrixWorld × 局部矩阵
   function updateCarLights() {
-    if (!carLights.length) return;
+    if (!carLights.length || !headConeBatch) return;
     const T = TIME_MODES[getState().timeIdx];
     const nk = T.night >= 0.5 ? 1 : (T.night > 0.15 ? 0.5 : 0);
     const pcModel = getPlayer() && getPlayer().inCar ? getPlayer().inCar.model : null;
     if (headConeMat) { headConeMat.opacity = 0.13 * nk; headPoolMat.opacity = 0.34 * nk; }
+    let anyOn = false;
     for (const cl of carLights) {
       const on = nk > 0 && (cl.always || cl.model === pcModel);
-      if (cl.cone.visible !== on) { cl.cone.visible = on; cl.pool.visible = on; }
+      if (on) {
+        anyOn = true;
+        cl.model.updateMatrixWorld();
+        headConeBatch.setMatrixAt(cl.coneSlot, _hlM.multiplyMatrices(cl.model.matrixWorld, cl.coneLocal));
+        headPoolBatch.setMatrixAt(cl.poolSlot, _hlM.multiplyMatrices(cl.model.matrixWorld, cl.poolLocal));
+        cl.shown = true;
+      } else if (cl.shown) {
+        headConeBatch.setMatrixAt(cl.coneSlot, _hlZero);
+        headPoolBatch.setMatrixAt(cl.poolSlot, _hlZero);
+        cl.shown = false;
+      }
     }
+    const vis = nk > 0 && anyOn;
+    headConeBatch.mesh.visible = vis; headPoolBatch.mesh.visible = vis;
+    if (headConeBatch.hasChanges()) headConeBatch.flush();
+    if (headPoolBatch.hasChanges()) headPoolBatch.flush();
   }
 
   return { buildScenery, attachHeadlights, updateCarLights, getLampGlowMat: () => lampGlowMat, getLampMeshes: () => lampMeshes, getLampPoolMat: () => lampPoolMat, getLampPoolMesh: () => lampPoolMesh };
