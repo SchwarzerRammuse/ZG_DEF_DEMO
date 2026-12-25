@@ -126,3 +126,8 @@
 - `tools/perf-result.json` 已为干净家机 GTX 1050 Ti / high 基线（trisAvgCached 1,770,920/1,690,233/1,465,447/1,304,860，均值 1,557,865）；R17 mid 门槛口径仍独立，勿与 high 基线混用。
 - `flicker:v3` 默认 maxPct+0.10pp 门禁并输出临时文件；`perf-baseline.json` 新增 fpsGate（仅 GTX 1050 Ti 硬门槛，其他 GPU 仅 WARN）；`shadow-ab --gate` 容差 meanAbs≤2.0/max≤130/over8≤7%/over32≤0.3%；`tools/dist-stamp.mjs` 为 stamp 单一实现。
 - **取证纠正**：`verify:ground --gate` 只读（`WRITE=!(GATE&&!argv.includes('--out'))`）；刷新 3 个桥/水诊断 JSON 仅 date 的是 `npm run verify:data`，不要误归因。
+
+### R26（2026-12-25 22:45）：A5b 构件样板楼通过（P0/P1/P2=0，进入 A7-2）
+- `src/city/sample-house.js` 用 A5a 接口生成 3 层 38 件样板楼，独立 Group 7 Mesh / 456 tris，默认延迟创建不入 scene；`?a5b=1` 或 `__zgCtl.sampleHouse.*` 开启，demolish/rebuild 靠 index 备份恢复 + FNV checksum（dc20183f/3f7b699f）。
+- 落点 `(-3650,850)`：最近道路 57.30 m（中华路）、最近建筑边界 46.00 m；文档原写「57 m 内无道路无建筑」精度略泛（P3-R26-1）。
+- R25 P3×4 已销账；`hang-list.json` 仅剩 H-003（C5 移交）；待办清单实点 21 条（R26 校正自 R23 沿用的「20 条」少计 1 条偏差）。
