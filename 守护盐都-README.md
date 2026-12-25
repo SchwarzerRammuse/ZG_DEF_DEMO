@@ -564,3 +564,9 @@ node tools/build-data.mjs      # 仅在改了原始数据时需要
 - 门禁：`check-ground --gate` 对带台基地标改为"台基覆盖校验"，`manual` / `bboxOutlier` 走 WARN；`check-stats` 标头改读 `package.json` version。
 - 详见 `重构整改计划_V4.0_2026-12-24.md`（A3 节 V4.2 修订）与 `下一步开发计划.md`「进度更新 27」。
 - 线性地标（自流井老街 / 贡井老街 / 艾叶古镇）范围远超台地与门禁口径，A/B 证明是 V3.8.2 就存在的沿线失配（最大被埋 19–35 m）；现由 `tools/landmark-probe.mjs` 与 `check-ground` 量化并 WARN，修复见任务卡 #24（建议放阶段 C）。
+
+## V4.0 阶段 B 进展（2026-12-25）
+
+- **A1 模块拆分**：`src/game.js` 7,526 行 → 约 1,250 行，拆出 35 个 ESM 模块（`src/{core,terrain,render,city,world,actors,fx,audio,ui,gameplay,input}`）；`npm run check` 四道防线（build-guard / check-scope / check-late-bind / data）+ `smoke` 7 条用例。
+- **B3 静态阴影缓存**（R14 收口通过）：新增 `src/render/shadow-cache.js`，`shadowMap.autoUpdate=false`，按时间/画质/移动脏标记 + 速度自适应间隔刷新；`__zgCtl.perf().shadowCache` 可查 `updates/frames/updateRatio/...`。
+- **B1 批次化微切片（车辆）**：新增 `src/render/instanced-batch.js`；76 辆车（58 停放 + 18 车流）合并为 **23 个 InstancedMesh 批次**（车身按车型×材质桶 + 全车轮 1 批），保留车辆代理 Group 的 `wheels/frontPivots/tailMat` 接口，`syncCarBatches()` 仅同步变化实例并用 r128 `updateRange` 局部上传；`__zgCtl.carBatches()` 可查批次分配与上传区间。实测 `meshes 1,941→1,319`、`carMeshes 681→36`、spawn `callsAvg 580/max 631`（B3 基准 756，−23%）；建筑 cluster / 地标 / 拾取物批次与 LOD 剔除待后续（详见 `下一步开发计划.md` 进度更新 83）。

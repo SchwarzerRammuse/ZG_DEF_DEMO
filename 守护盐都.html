@@ -7579,6 +7579,84 @@ vec3 winGlow = vec3(0.0);
     return { makeDinoModel, spawnRideableDino, makePlayerModel };
   }
 
+  // src/render/instanced-batch.js
+  function createInstancedBatch({ THREE: THREE2, geometry, material, capacity, colored = false, castShadow = false, receiveShadow = true, name = "" }) {
+    const mesh = new THREE2.InstancedMesh(geometry, material, capacity);
+    mesh.name = name;
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    const matAttr = mesh.instanceMatrix;
+    matAttr.setUsage(THREE2.DynamicDrawUsage);
+    let colAttr = null;
+    if (colored) {
+      mesh.instanceColor = new THREE2.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+      colAttr = mesh.instanceColor;
+      colAttr.setUsage(THREE2.DynamicDrawUsage);
+    }
+    const _color = new THREE2.Color();
+    let dirtyLo = Infinity, dirtyHi = -1;
+    let colorLo = Infinity, colorHi = -1;
+    let allocated = 0;
+    let uploads = 0;
+    let lastRange = null;
+    function alloc() {
+      if (allocated >= capacity) throw new Error(`InstancedBatch ${name} \u5BB9\u91CF\u8017\u5C3D (${capacity})`);
+      return allocated++;
+    }
+    function markMatrix(i) {
+      if (i < dirtyLo) dirtyLo = i;
+      if (i > dirtyHi) dirtyHi = i;
+    }
+    function markColor(i) {
+      if (!colAttr) return;
+      if (i < colorLo) colorLo = i;
+      if (i > colorHi) colorHi = i;
+    }
+    function setMatrixAt(i, matrix) {
+      mesh.setMatrixAt(i, matrix);
+      markMatrix(i);
+    }
+    function setColorAt(i, hex) {
+      if (!colAttr) return;
+      _color.setHex(hex);
+      mesh.setColorAt(i, _color);
+      markColor(i);
+    }
+    function finishAlloc() {
+      mesh.count = allocated;
+    }
+    function flush() {
+      mesh.count = allocated;
+      let uploaded = false;
+      if (dirtyHi >= dirtyLo) {
+        const off = dirtyLo * 16, cnt = (dirtyHi - dirtyLo + 1) * 16;
+        matAttr.updateRange.offset = off;
+        matAttr.updateRange.count = cnt;
+        matAttr.needsUpdate = true;
+        uploads++;
+        lastRange = { lo: dirtyLo, hi: dirtyHi, count: dirtyHi - dirtyLo + 1 };
+        uploaded = true;
+        dirtyLo = Infinity;
+        dirtyHi = -1;
+      }
+      if (colAttr && colorHi >= colorLo) {
+        const off = colorLo * 3, cnt = (colorHi - colorLo + 1) * 3;
+        colAttr.updateRange.offset = off;
+        colAttr.updateRange.count = cnt;
+        colAttr.needsUpdate = true;
+        colorLo = Infinity;
+        colorHi = -1;
+      }
+      return uploaded;
+    }
+    function stats() {
+      return { name, capacity, allocated, count: mesh.count, uploads, lastRange };
+    }
+    return { mesh, alloc, finishAlloc, setMatrixAt, setColorAt, flush, stats };
+  }
+
   // src/actors/vehicles.js
   function createVehicles({ THREE: THREE2, box, DATA, cars, traffic, getPeds, getPlayer, getScene, state, getCamShake, setCamShake, groundH, buildingAt, clamp, rand, TAU, lerp, attachHeadlights, mergeStaticGroup, spawnPuff, hitPeds, knockLamp, spawnDebrisBurst, addScore, toast, sfx, LAMPS }) {
     const CAR_TYPES = [
@@ -7589,7 +7667,7 @@ vec3 winGlow = vec3(0.0);
       { name: "\u7EA2\u8272\u8DD1\u8F66", w: 2, h: 1.15, len: 4.4, max: 52, sports: true }
     ];
     const CAR_COLORS = [4161494, 15331058, 14173498, 7109257, 16761914, 4372611, 9329881, 3123401];
-    function makeCarModel(type, color, noLights) {
+    function buildRawCarModel(type, color, noLights) {
       const g = new THREE2.Group();
       g.rotation.order = "YXZ";
       const bodyMat = new THREE2.MeshLambertMaterial({ color });
@@ -7672,6 +7750,147 @@ vec3 winGlow = vec3(0.0);
       if (!noLights) attachHeadlights(g, type);
       mergeStaticGroup(g);
       return g;
+    }
+    const carRoleMats = {
+      body: new THREE2.MeshLambertMaterial({ color: 16777215 }),
+      // 实例色 = 车身漆色
+      dark: new THREE2.MeshLambertMaterial({ color: 1514272 }),
+      // 玻璃/保险杠/底盘
+      head: new THREE2.MeshBasicMaterial({ color: 16773314 }),
+      tail: new THREE2.MeshBasicMaterial({ color: 16777215 }),
+      // 实例色 = 尾灯（默认 0x8a1d16 / 刹车 0xff3a2c）
+      taxi: new THREE2.MeshLambertMaterial({ color: 16773808 }),
+      stripe: new THREE2.MeshLambertMaterial({ color: 16761914 })
+    };
+    const carTemplates = /* @__PURE__ */ new Map();
+    const carBatches = /* @__PURE__ */ new Map();
+    const allCarBatches = [];
+    let wheelBatch = null;
+    const _IDENT = new THREE2.Matrix4();
+    function roleOfMaterial(mat) {
+      const hex = mat && mat.color ? mat.color.getHex() : 0;
+      if (mat && mat.isMeshBasicMaterial) return hex === 16773314 ? "head" : "tail";
+      if (hex === 16777215) return "body";
+      if (hex === 1514272) return "dark";
+      if (hex === 16773808) return "taxi";
+      if (hex === 16761914) return "stripe";
+      return null;
+    }
+    function getCarTemplate(type) {
+      let tpl = carTemplates.get(type.name);
+      if (tpl) return tpl;
+      const raw = buildRawCarModel(type, 16777215, true);
+      const buckets = {};
+      for (const c of raw.children) {
+        if (!c.isMesh || !c.userData.merged) continue;
+        const role = roleOfMaterial(c.material);
+        if (role && !buckets[role]) buckets[role] = c.geometry;
+      }
+      tpl = { buckets };
+      carTemplates.set(type.name, tpl);
+      return tpl;
+    }
+    function getCarBatch(type, role) {
+      const key = `${type.name}:${role}`;
+      let b = carBatches.get(key);
+      if (b) return b;
+      const tpl = getCarTemplate(type);
+      const geo = tpl.buckets[role];
+      const mat = carRoleMats[role];
+      if (!geo || !mat) return null;
+      const colored = role === "body" || role === "tail";
+      b = createInstancedBatch({ THREE: THREE2, geometry: geo, material: mat, capacity: 128, colored, castShadow: false, receiveShadow: false, name: `car:${key}` });
+      getScene().add(b.mesh);
+      carBatches.set(key, b);
+      allCarBatches.push(b);
+      return b;
+    }
+    function getWheelBatch() {
+      if (wheelBatch) return wheelBatch;
+      const wg = new THREE2.CylinderGeometry(0.44, 0.44, 0.32, 14);
+      wg.rotateZ(Math.PI / 2);
+      const wm = new THREE2.MeshLambertMaterial({ color: 1250842 });
+      wheelBatch = createInstancedBatch({ THREE: THREE2, geometry: wg, material: wm, capacity: 512, colored: false, castShadow: false, receiveShadow: false, name: "car:wheels" });
+      getScene().add(wheelBatch.mesh);
+      allCarBatches.push(wheelBatch);
+      return wheelBatch;
+    }
+    function makeCarModel(type, color, noLights) {
+      const g = new THREE2.Group();
+      g.rotation.order = "YXZ";
+      const tpl = getCarTemplate(type);
+      const parts = [];
+      for (const role of Object.keys(tpl.buckets)) {
+        const batch = getCarBatch(type, role);
+        if (!batch) continue;
+        const slot = batch.alloc();
+        if (role === "body") batch.setColorAt(slot, color);
+        else if (role === "tail") batch.setColorAt(slot, 9051414);
+        batch.setMatrixAt(slot, _IDENT);
+        parts.push({ role, batch, slot });
+      }
+      const wb = getWheelBatch();
+      const wheels = [], frontPivots = [], wheelSlots = [];
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const pivot = new THREE2.Group();
+        pivot.position.set(sx * (type.w / 2 - 0.06), 0.44, sz * (type.len * 0.31));
+        pivot.userData.dynamic = true;
+        const wh = new THREE2.Object3D();
+        pivot.add(wh);
+        g.add(pivot);
+        wheels.push(wh);
+        if (sz > 0) frontPivots.push(pivot);
+        const slot = wb.alloc();
+        wb.setMatrixAt(slot, _IDENT);
+        wheelSlots.push({ slot, proxy: wh });
+      }
+      g.userData.wheels = wheels;
+      g.userData.frontPivots = frontPivots;
+      const tailPart = parts.find((p) => p.role === "tail");
+      const tailState = { hex: 9051414 };
+      g.userData.tailMat = { color: { setHex(h) {
+        if (tailState.hex === h) return;
+        tailState.hex = h;
+        if (tailPart) tailPart.batch.setColorAt(tailPart.slot, h);
+      } } };
+      g.userData.headMat = { color: { setHex() {
+      } } };
+      g.userData.carBatch = { model: g, parts, wheels: wheelSlots, lastModel: null, lastWheels: new Array(wheelSlots.length).fill(null) };
+      if (!noLights) attachHeadlights(g, type);
+      return g;
+    }
+    function _matClose(a, b) {
+      for (let i = 0; i < 16; i++) if (Math.abs(a[i] - b[i]) > 2e-3) return false;
+      return true;
+    }
+    function syncCarBatches() {
+      const syncOne = (car) => {
+        const g = car && car.model;
+        const e = g && g.userData && g.userData.carBatch;
+        if (!e) return;
+        g.updateMatrixWorld(true);
+        const me = g.matrixWorld.elements;
+        if (!e.lastModel || !_matClose(e.lastModel, me)) {
+          e.lastModel = new Float32Array(me);
+          for (const p of e.parts) p.batch.setMatrixAt(p.slot, g.matrixWorld);
+        }
+        for (let i = 0; i < e.wheels.length; i++) {
+          const ws = e.wheels[i];
+          const wm = ws.proxy.matrixWorld.elements;
+          if (!e.lastWheels[i] || !_matClose(e.lastWheels[i], wm)) {
+            e.lastWheels[i] = new Float32Array(wm);
+            wb.setMatrixAt(ws.slot, ws.proxy.matrixWorld);
+          }
+        }
+      };
+      const wb = wheelBatch;
+      if (!wb) return;
+      for (const car of cars) syncOne(car);
+      for (const tr of traffic) syncOne(tr);
+      for (const b of allCarBatches) b.flush();
+    }
+    function carBatchStats() {
+      return { totalBatches: allCarBatches.length, batches: allCarBatches.map((b) => b.stats()) };
     }
     function spawnCars() {
       const rng = /* @__PURE__ */ (() => {
@@ -7984,7 +8203,7 @@ vec3 winGlow = vec3(0.0);
         if (kv > 4) knockLamp(c.x, c.z, c.type.w * 0.5 + 0.5, c.kvx, c.kvz, kv);
       }
     }
-    return { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars };
+    return { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars, syncCarBatches, carBatchStats };
   }
 
   // src/actors/peds.js
@@ -11002,7 +11221,7 @@ vec3 winGlow = vec3(0.0);
     }
     const cars = [];
     const traffic = [];
-    const { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars } = createVehicles({
+    const { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars, syncCarBatches, carBatchStats } = createVehicles({
       THREE,
       box,
       DATA,
@@ -11664,6 +11883,7 @@ void main(){
         camera.lookAt(player.pos.x, tp, player.pos.z - 80);
       }
       if (!FROZEN) updateAmbient(dt);
+      syncCarBatches();
       if (player) player.model.visible = !player.inCar && !player.onDino && !(state.view === "fps" && !player.inCar && !player.onDino) && state.mode !== "start";
       if (state.mode === "play" || state.mode === "pause" || state.mode === "map") updateHUD(dt);
       const shadowFrame = !!(shadowCache && shadowCache.tick(dt));
@@ -11834,6 +12054,8 @@ void main(){
           return QUALITY;
         },
         gpu: () => window.__zgGPU || "",
+        carBatches: () => carBatchStats(),
+        // V4.0 B1：车辆批次分配/局部上传区间（instanced-batch updateRange）
         perf: () => {
           let mc = 0, inst = 0, caster = 0, cm = 0, grpM = 0, directM = 0;
           scene.traverse((o) => {

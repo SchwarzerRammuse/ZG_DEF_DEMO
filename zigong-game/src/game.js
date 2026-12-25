@@ -509,7 +509,7 @@ function teleportTo(x, z, silent) {
 // 车辆/车流已迁至 actors/vehicles.js：createVehicles({...})
 const cars = [];
 const traffic = [];
-const { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars } = createVehicles({
+const { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars, syncCarBatches, carBatchStats } = createVehicles({
   THREE, box, DATA, cars, traffic, getPeds: () => peds, getPlayer: () => player, getScene: () => scene, state, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, groundH, buildingAt, clamp, rand, TAU, lerp,
   attachHeadlights, mergeStaticGroup, spawnPuff: (...a) => spawnPuff(...a), hitPeds: (...a) => hitPeds(...a), knockLamp, spawnDebrisBurst: (...a) => spawnDebrisBurst(...a), addScore: (...a) => addScore(...a), toast: (...a) => toast(...a), sfx, LAMPS,
 });
@@ -1005,6 +1005,7 @@ function loop(now) {
     camera.lookAt(player.pos.x, tp, player.pos.z - 80);
   }
   if (!FROZEN) updateAmbient(dt);
+  syncCarBatches();   // V4.0 B1：车辆 InstancedMesh 批次增量同步（仅变化实例局部上传）
   if (player) player.model.visible = !player.inCar && !player.onDino && !(state.view === 'fps' && !player.inCar && !player.onDino) && state.mode !== 'start';
   if (state.mode === 'play' || state.mode === 'pause' || state.mode === 'map') updateHUD(dt);
   const shadowFrame = !!(shadowCache && shadowCache.tick(dt));
@@ -1160,6 +1161,7 @@ async function boot() {
     hurt: (n) => hurtPlayer(n),
     setQuality: (q) => { if (/^(low|mid|high)$/.test(q)) applyQuality(q, true); return QUALITY; },
     gpu: () => window.__zgGPU || '',
+    carBatches: () => carBatchStats(),   // V4.0 B1：车辆批次分配/局部上传区间（instanced-batch updateRange）
     perf: () => {
       let mc = 0, inst = 0, caster = 0, cm = 0, grpM = 0, directM = 0;
       scene.traverse((o) => { if (o.isMesh || o.isSprite) mc++; if (o.isInstancedMesh) inst++; if (o.isMesh && o.castShadow) caster++; });

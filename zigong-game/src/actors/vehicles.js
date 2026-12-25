@@ -1,6 +1,9 @@
 // V4.0 A1 模块拆分 · actors/vehicles：车辆模型、停放车、AI 车流、碰撞推挤与松手车辆物理
 // 原 game.js 的 cars / traffic / CAR_TYPES / CAR_COLORS 与 makeCarModel / spawnCars / buildTraffic / trafficPose /
 // updateTraffic / _crashFx / collidePlayerCar / updateLooseCars 逐字迁出。
+// V4.0 B1 批次化：车身各材质桶 + 车轮改为共享 InstancedMesh 批次（76 辆车 ~680 Mesh → ~20 批次），
+// 车辆对象退化为只承载位姿/车轮旋转/尾灯颜色的轻量代理 Group，原有 updateCar/traffic 接口不变。
+import { createInstancedBatch } from '../render/instanced-batch.js';
 export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPlayer, getScene, state, getCamShake, setCamShake, groundH, buildingAt, clamp, rand, TAU, lerp, attachHeadlights, mergeStaticGroup, spawnPuff, hitPeds, knockLamp, spawnDebrisBurst, addScore, toast, sfx, LAMPS }) {
   //  VEHICLES
   // =====================================================================
@@ -13,7 +16,9 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
   ];
   const CAR_COLORS = [0x3f7fd6, 0xe9eef2, 0xd8453a, 0x6c7a89, 0xffc43a, 0x42b883, 0x8e5cd9, 0x2fa8c9];
 
-  function makeCarModel(type, color, noLights) {
+  // V4.0 B1：先构建“原始单车”作为模板，再从中提取各材质桶 Geometry 供 InstancedMesh 复用。
+  // 保留原 box/材质布局，模板只在首次遇到某车型时构建一次，随后丢弃（不加入场景）。
+  function buildRawCarModel(type, color, noLights) {
     const g = new THREE.Group();
     g.rotation.order = 'YXZ';
     const bodyMat = new THREE.MeshLambertMaterial({ color });
@@ -87,8 +92,145 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
     g.userData.tailMat = tailMat;
     g.userData.headMat = headMat;
     if (!noLights) attachHeadlights(g, type);   // V3.8.1: 停放车辆不预建车灯（进车时再挂），省 116 Mesh
-    mergeStaticGroup(g);   // V3.8.1 车身按材质合批（每车 ~30 Mesh → ~6 桶 + 4 轮 + 2 灯）
+    mergeStaticGroup(g);   // V3.8.1 车身按材质合批（模板提取用）
     return g;
+  }
+
+  // ---- V4.0 B1：车辆批次共享材质/模板（按车型 × 材质桶建 InstancedMesh）----
+  const carRoleMats = {
+    body: new THREE.MeshLambertMaterial({ color: 0xffffff }),      // 实例色 = 车身漆色
+    dark: new THREE.MeshLambertMaterial({ color: 0x171b20 }),      // 玻璃/保险杠/底盘
+    head: new THREE.MeshBasicMaterial({ color: 0xfff0c2 }),
+    tail: new THREE.MeshBasicMaterial({ color: 0xffffff }),        // 实例色 = 尾灯（默认 0x8a1d16 / 刹车 0xff3a2c）
+    taxi: new THREE.MeshLambertMaterial({ color: 0xfff2b0 }),
+    stripe: new THREE.MeshLambertMaterial({ color: 0xffc43a }),
+  };
+  const carTemplates = new Map();
+  const carBatches = new Map();
+  const allCarBatches = [];
+  let wheelBatch = null;
+  const _IDENT = new THREE.Matrix4();
+
+  function roleOfMaterial(mat) {
+    const hex = mat && mat.color ? mat.color.getHex() : 0;
+    if (mat && mat.isMeshBasicMaterial) return hex === 0xfff0c2 ? 'head' : 'tail';
+    if (hex === 0xffffff) return 'body';
+    if (hex === 0x171b20) return 'dark';
+    if (hex === 0xfff2b0) return 'taxi';
+    if (hex === 0xffc43a) return 'stripe';
+    return null;
+  }
+  function getCarTemplate(type) {
+    let tpl = carTemplates.get(type.name);
+    if (tpl) return tpl;
+    const raw = buildRawCarModel(type, 0xffffff, true);
+    const buckets = {};
+    for (const c of raw.children) {
+      if (!c.isMesh || !c.userData.merged) continue;
+      const role = roleOfMaterial(c.material);
+      if (role && !buckets[role]) buckets[role] = c.geometry;
+    }
+    tpl = { buckets };
+    carTemplates.set(type.name, tpl);
+    return tpl;
+  }
+  function getCarBatch(type, role) {
+    const key = `${type.name}:${role}`;
+    let b = carBatches.get(key);
+    if (b) return b;
+    const tpl = getCarTemplate(type);
+    const geo = tpl.buckets[role];
+    const mat = carRoleMats[role];
+    if (!geo || !mat) return null;
+    const colored = role === 'body' || role === 'tail';
+    b = createInstancedBatch({ THREE, geometry: geo, material: mat, capacity: 128, colored, castShadow: false, receiveShadow: false, name: `car:${key}` });
+    getScene().add(b.mesh);
+    carBatches.set(key, b);
+    allCarBatches.push(b);
+    return b;
+  }
+  function getWheelBatch() {
+    if (wheelBatch) return wheelBatch;
+    const wg = new THREE.CylinderGeometry(0.44, 0.44, 0.32, 14); wg.rotateZ(Math.PI / 2);
+    const wm = new THREE.MeshLambertMaterial({ color: 0x13161a });
+    wheelBatch = createInstancedBatch({ THREE, geometry: wg, material: wm, capacity: 512, colored: false, castShadow: false, receiveShadow: false, name: 'car:wheels' });
+    getScene().add(wheelBatch.mesh);
+    allCarBatches.push(wheelBatch);
+    return wheelBatch;
+  }
+
+  function makeCarModel(type, color, noLights) {
+    const g = new THREE.Group();
+    g.rotation.order = 'YXZ';
+    const tpl = getCarTemplate(type);
+    const parts = [];
+    for (const role of Object.keys(tpl.buckets)) {
+      const batch = getCarBatch(type, role);
+      if (!batch) continue;
+      const slot = batch.alloc();
+      if (role === 'body') batch.setColorAt(slot, color);
+      else if (role === 'tail') batch.setColorAt(slot, 0x8a1d16);
+      batch.setMatrixAt(slot, _IDENT);
+      parts.push({ role, batch, slot });
+    }
+    const wb = getWheelBatch();
+    const wheels = [], frontPivots = [], wheelSlots = [];
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(sx * (type.w / 2 - 0.06), 0.44, sz * (type.len * 0.31));
+      pivot.userData.dynamic = true;
+      const wh = new THREE.Object3D();
+      pivot.add(wh); g.add(pivot); wheels.push(wh);
+      if (sz > 0) frontPivots.push(pivot);
+      const slot = wb.alloc();
+      wb.setMatrixAt(slot, _IDENT);
+      wheelSlots.push({ slot, proxy: wh });
+    }
+    g.userData.wheels = wheels;
+    g.userData.frontPivots = frontPivots;
+    const tailPart = parts.find((p) => p.role === 'tail');
+    const tailState = { hex: 0x8a1d16 };
+    g.userData.tailMat = { color: { setHex(h) { if (tailState.hex === h) return; tailState.hex = h; if (tailPart) tailPart.batch.setColorAt(tailPart.slot, h); } } };   // 尾灯颜色写入实例色
+    g.userData.headMat = { color: { setHex() {} } };
+    g.userData.carBatch = { model: g, parts, wheels: wheelSlots, lastModel: null, lastWheels: new Array(wheelSlots.length).fill(null) };
+    if (!noLights) attachHeadlights(g, type);
+    return g;
+  }
+
+  function _matClose(a, b) {
+    // 实例矩阵按 float32 存储；大世界坐标（数千米）float64→float32 量化误差可达 5e-4，故容差取 2e-3（2 mm）
+    for (let i = 0; i < 16; i++) if (Math.abs(a[i] - b[i]) > 2e-3) return false;
+    return true;
+  }
+  // 每帧同步：只把发生变化的车辆矩阵/车轮矩阵写入批次，flush() 用 updateRange 局部上传。
+  function syncCarBatches() {
+    const syncOne = (car) => {
+      const g = car && car.model;
+      const e = g && g.userData && g.userData.carBatch;
+      if (!e) return;
+      g.updateMatrixWorld(true);
+      const me = g.matrixWorld.elements;
+      if (!e.lastModel || !_matClose(e.lastModel, me)) {
+        e.lastModel = new Float32Array(me);
+        for (const p of e.parts) p.batch.setMatrixAt(p.slot, g.matrixWorld);
+      }
+      for (let i = 0; i < e.wheels.length; i++) {
+        const ws = e.wheels[i];
+        const wm = ws.proxy.matrixWorld.elements;
+        if (!e.lastWheels[i] || !_matClose(e.lastWheels[i], wm)) {
+          e.lastWheels[i] = new Float32Array(wm);
+          wb.setMatrixAt(ws.slot, ws.proxy.matrixWorld);
+        }
+      }
+    };
+    const wb = wheelBatch;
+    if (!wb) return;
+    for (const car of cars) syncOne(car);
+    for (const tr of traffic) syncOne(tr);
+    for (const b of allCarBatches) b.flush();
+  }
+  function carBatchStats() {
+    return { totalBatches: allCarBatches.length, batches: allCarBatches.map((b) => b.stats()) };
   }
 
   function spawnCars() {
@@ -363,5 +505,5 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
     }
   }
 
-  return { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars };
+  return { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars, syncCarBatches, carBatchStats };
 }

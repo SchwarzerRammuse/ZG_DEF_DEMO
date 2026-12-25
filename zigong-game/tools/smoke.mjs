@@ -72,6 +72,16 @@ const cases = [
       const sc = await page.evaluate(() => window.__zgCtl.perf().shadowCache);
       if (!sc || !sc.enabled || sc.autoUpdate) throw new Error(`B3 阴影缓存未启用: ${JSON.stringify(sc)}`);
       if (!(sc.frames > 0) || !(sc.updates > 0) || !(sc.updates < sc.frames)) throw new Error(`B3 阴影缓存刷新计数异常: ${JSON.stringify(sc)}`);
+      // V4.0 B1：车辆批次化 + updateRange 局部上传断言
+      const b1 = await page.evaluate(() => {
+        const p = window.__zgCtl.perf();
+        const cb = window.__zgCtl.carBatches();
+        const wb = cb.batches.find((b) => b.name === 'car:wheels');
+        return { meshes: p.meshes, carMeshes: p.carMeshes, inst: p.inst, total: cb.totalBatches, wheel: wb };
+      });
+      if (!(b1.total >= 20) || !b1.wheel || b1.wheel.count !== b1.wheel.allocated) throw new Error(`B1 车辆批次异常: ${JSON.stringify(b1)}`);
+      if (!(b1.meshes < 1600) || !(b1.carMeshes < 120) || !(b1.inst >= 25)) throw new Error(`B1 车辆 Mesh 未收敛: ${JSON.stringify(b1)}`);
+      if (!b1.wheel.lastRange || !(b1.wheel.lastRange.count > 0) || !(b1.wheel.lastRange.count < b1.wheel.count)) throw new Error(`B1 车轮批次未做局部上传: ${JSON.stringify(b1.wheel)}`);
       const beforeUpd = sc.updates, timeBefore = (sc.byReason && sc.byReason.time) || 0;
       await page.evaluate(() => document.getElementById('btnPauseTime').click());
       try {
@@ -80,6 +90,30 @@ const cases = [
         const after = await page.evaluate(() => window.__zgCtl.perf().shadowCache);
         throw new Error(`B3 时间脏标记未触发刷新: before=${beforeUpd}/${timeBefore} after=${JSON.stringify(after)}`);
       }
+    },
+  },
+  {
+    // V4.0 B1：车辆批次化后进车驾驶回归（车身/车轮/尾灯走代理 → InstancedMesh 同步）
+    name: '静态站点版 · 车辆批次',
+    url: pathToFileURL(path.join(root, 'dist/index.html')).href + '?autostart=1&time=1&test=car&nolock=1',
+    waitFor: () => window.__zgBooted === true && window.__zgCtl && window.__zgCtl.state.mode === 'play' && window.__zgCtl.player.inCar && Math.abs(window.__zgCtl.player.inCar.speed) > 1,
+    run: async (page) => {
+      const a = await page.evaluate(() => {
+        const c = window.__zgCtl.player.inCar;
+        const e = c.model.userData.carBatch;
+        return { x: c.x, z: c.z, spin: e ? e.wheels[0].proxy.rotation.x : 0, perf: window.__zgCtl.perf(), cb: window.__zgCtl.carBatches() };
+      });
+      await new Promise((r) => setTimeout(r, 800));
+      const b = await page.evaluate(() => {
+        const c = window.__zgCtl.player.inCar;
+        const e = c.model.userData.carBatch;
+        return { x: c.x, z: c.z, spin: e ? e.wheels[0].proxy.rotation.x : 0 };
+      });
+      const dist = Math.hypot(b.x - a.x, b.z - a.z);
+      if (!a.cb || a.cb.totalBatches < 20) throw new Error(`B1 车辆批次未建立: ${JSON.stringify(a.cb)}`);
+      if (!(dist > 2)) throw new Error(`B1 车辆驾驶位移异常: ${dist.toFixed(2)} m`);
+      if (!(Math.abs(b.spin - a.spin) > 0.5)) throw new Error(`B1 车轮旋转未同步: ${a.spin} → ${b.spin}`);
+      if (!(a.perf.meshes < 1600) || !(a.perf.carMeshes < 120)) throw new Error(`B1 车辆 Mesh 未收敛: meshes=${a.perf.meshes} carMeshes=${a.perf.carMeshes}`);
     },
   },
   {
