@@ -72,6 +72,14 @@ const cases = [
       const sc = await page.evaluate(() => window.__zgCtl.perf().shadowCache);
       if (!sc || !sc.enabled || sc.autoUpdate) throw new Error(`B3 阴影缓存未启用: ${JSON.stringify(sc)}`);
       if (!(sc.frames > 0) || !(sc.updates > 0) || !(sc.updates < sc.frames)) throw new Error(`B3 阴影缓存刷新计数异常: ${JSON.stringify(sc)}`);
+      const beforeUpd = sc.updates, timeBefore = (sc.byReason && sc.byReason.time) || 0;
+      await page.evaluate(() => document.getElementById('btnPauseTime').click());
+      try {
+        await page.waitForFunction((bu, tb) => { const c = window.__zgCtl.perf().shadowCache; return c.updates > bu && ((c.byReason && c.byReason.time) || 0) > tb; }, { timeout: 1500 }, beforeUpd, timeBefore);
+      } catch (e) {
+        const after = await page.evaluate(() => window.__zgCtl.perf().shadowCache);
+        throw new Error(`B3 时间脏标记未触发刷新: before=${beforeUpd}/${timeBefore} after=${JSON.stringify(after)}`);
+      }
     },
   },
   {

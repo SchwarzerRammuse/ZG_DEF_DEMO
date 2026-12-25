@@ -55,10 +55,10 @@ for (const sh of SHOTS) {
     const info = window.__zgCtl.perf();
     return { fps, p50: pct(0.5), p95: pct(0.95), frames: arr.length, dur, info };
   });
-  const row = { name: sh.name, fps: +sample.fps.toFixed(1), shadow: !!sample.info.shadow, p50ms: +sample.p50.toFixed(1), p95ms: +sample.p95.toFixed(1), frames: sample.frames, calls: sample.info.calls, tris: sample.info.tris, shadowCache: sample.info.shadowCache || null, meshes: sample.info.meshes, geo: sample.info.geo, tex: sample.info.tex, bootMs, quality: sample.info.quality, post: sample.info.post, mergeRemoved: sample.info.mergeRemoved };
+  const row = { name: sh.name, fps: +sample.fps.toFixed(1), shadow: !!sample.info.shadow, p50ms: +sample.p50.toFixed(1), p95ms: +sample.p95.toFixed(1), frames: sample.frames, calls: sample.info.calls, tris: sample.info.tris, callsAvg: sample.info.callsAvg, callsMax: sample.info.callsMax, trisAvg: sample.info.trisAvg, trisMax: sample.info.trisMax, shadowFrames: sample.info.shadowFrames, perfWindow: sample.info.perfWindow, callsAvgCached: sample.info.callsAvgCached, callsAvgShadow: sample.info.callsAvgShadow, trisAvgCached: sample.info.trisAvgCached, trisAvgShadow: sample.info.trisAvgShadow, shadowCache: sample.info.shadowCache || null, meshes: sample.info.meshes, geo: sample.info.geo, tex: sample.info.tex, bootMs, quality: sample.info.quality, post: sample.info.post, mergeRemoved: sample.info.mergeRemoved };
   results.push(row);
   const sc = row.shadowCache;
-  console.log(`${row.name.padEnd(16)} fps=${row.fps} p50=${row.p50ms}ms p95=${row.p95ms}ms calls=${row.calls} meshes=${row.meshes} tris=${row.tris} shadowCache=${sc ? sc.updates + '/' + sc.frames + ' (' + Math.round(sc.updateRatio * 100) + '%)' : '-'} boot=${bootMs}ms q=${row.quality}`);
+  console.log(`${row.name.padEnd(16)} fps=${row.fps} p50=${row.p50ms}ms p95=${row.p95ms}ms calls=${row.calls} [avg=${row.callsAvg} max=${row.callsMax} cached=${row.callsAvgCached} shadow=${row.callsAvgShadow}] tris=${row.tris} [avg=${row.trisAvg} max=${row.trisMax} cached=${row.trisAvgCached} shadow=${row.trisAvgShadow}] meshes=${row.meshes} shadowCache=${sc ? sc.updates + '/' + sc.frames + ' (' + Math.round(sc.updateRatio * 100) + '%)' : '-'} boot=${bootMs}ms q=${row.quality}`);
   await page.close();
 }
 await browser.close();
@@ -74,7 +74,7 @@ const maxCalls = Math.max(...results.map((r) => r.calls));
 const maxMeshes = Math.max(...results.map((r) => r.meshes));
 const maxBoot = Math.max(...results.map((r) => r.bootMs));
 const th = baseline.thresholds || { calls: 800, meshes: 2000, bootMs: 10000 };
-for (const r of results) { const lim = r.shadow ? (th.callsShadow || 1200) : (th.calls || 800); if (r.calls > lim) { console.log(`FAIL calls ${r.name}: ${r.calls} > ${lim} (${r.shadow ? '阴影开' : '阴影关'})`); fail++; } }
+for (const r of results) { const lim = r.shadow ? (th.callsShadow || 1200) : (th.calls || 800); const gateCalls = (r.callsMax != null ? r.callsMax : r.calls); if (gateCalls > lim) { console.log(`FAIL calls ${r.name}: ${gateCalls} > ${lim} (${r.shadow ? '阴影开' : '阴影关'}，取近窗峰值)`); fail++; } }
 if (maxMeshes > th.meshes) { console.log(`FAIL meshes ${maxMeshes} > ${th.meshes}`); fail++; }
 // V4.0 复核决定：bootMs 阈值（10000）作为旧架构基线的一部分不改动，但**降级为 WARN、不计入 fail**——
 // 干净基线（baseline/v382/perf.txt）实测 street bootMs=10391 已 FAIL，boot 对机器负载敏感；留到阶段 B 重定基线时一并定。

@@ -3460,16 +3460,24 @@ vec3 winGlow = vec3(0.0);
   }
 
   // src/render/shadow-cache.js
-  var SHADOW_UPDATE_INTERVAL = 0.2;
+  var SHADOW_MAX_INTERVAL = 0.2;
+  var SHADOW_MIN_INTERVAL = 1 / 60;
+  var SHADOW_LAG_BUDGET = 0.5;
   var SHADOW_MOVE_STEP = 4;
   function createShadowCache({ getRenderer, getPlayer, getState }) {
     let inited = false;
     let dirty = true;
-    let lastReason = "init";
+    let dirtyReason = "init";
+    let lastDirtyReason = "init";
+    let lastUpdateReason = "init";
     let timer = 0;
-    let lastX = NaN, lastZ = NaN;
+    let prevX = NaN, prevZ = NaN;
+    let followX = NaN, followZ = NaN;
+    let speed = 0;
+    let currentInterval = SHADOW_MAX_INTERVAL;
     let lastMode = "";
     let updates = 0, frames = 0, skipped = 0;
+    const byReason = /* @__PURE__ */ Object.create(null);
     function init() {
       const r = getRenderer();
       if (!r || !r.shadowMap) return false;
@@ -3477,15 +3485,22 @@ vec3 winGlow = vec3(0.0);
       r.shadowMap.needsUpdate = true;
       inited = true;
       dirty = true;
-      lastReason = "init";
+      dirtyReason = "init";
+      lastDirtyReason = "init";
+      lastUpdateReason = "init";
       timer = 0;
-      lastX = NaN;
-      lastZ = NaN;
+      prevX = NaN;
+      prevZ = NaN;
+      followX = NaN;
+      followZ = NaN;
+      speed = 0;
+      currentInterval = SHADOW_MAX_INTERVAL;
       return true;
     }
     function markDirty(reason) {
       dirty = true;
-      lastReason = reason || "manual";
+      dirtyReason = reason || "manual";
+      lastDirtyReason = dirtyReason;
     }
     function tick(dt) {
       const r = getRenderer();
@@ -3498,18 +3513,31 @@ vec3 winGlow = vec3(0.0);
       const st = getState ? getState() : null;
       const mode = st ? st.mode : "";
       const p = getPlayer ? getPlayer() : null;
-      timer += dt || 0;
+      const step = dt || 0;
+      let movedFrame = 0;
+      if (p && p.pos) {
+        if (isFinite(prevX) && isFinite(prevZ)) {
+          movedFrame = Math.hypot(p.pos.x - prevX, p.pos.z - prevZ);
+          if (step > 0 && step < 0.5) speed = speed * 0.7 + movedFrame / step * 0.3;
+        }
+        prevX = p.pos.x;
+        prevZ = p.pos.z;
+      } else {
+        speed = 0;
+      }
+      currentInterval = speed >= 20 ? SHADOW_MIN_INTERVAL : Math.max(SHADOW_MIN_INTERVAL, Math.min(SHADOW_MAX_INTERVAL, SHADOW_LAG_BUDGET / Math.max(1, speed)));
+      timer += step;
       let why = null;
       if (dirty) {
-        why = lastReason;
+        why = dirtyReason;
         dirty = false;
-      } else if (p && p.pos && isFinite(lastX) && isFinite(lastZ) && Math.hypot(p.pos.x - lastX, p.pos.z - lastZ) > SHADOW_MOVE_STEP) {
-        why = "move";
-      } else if (!p || !p.pos || !isFinite(lastX)) {
+      } else if (!p || !p.pos || !isFinite(followX) || !isFinite(followZ)) {
         why = "follow";
+      } else if (movedFrame > SHADOW_MOVE_STEP) {
+        why = "move";
       } else if (mode !== lastMode && mode === "play") {
         why = "resume";
-      } else if ((!st || mode === "play") && timer >= SHADOW_UPDATE_INTERVAL) {
+      } else if (timer + 1e-6 >= currentInterval) {
         why = "interval";
       }
       lastMode = mode;
@@ -3520,25 +3548,38 @@ vec3 winGlow = vec3(0.0);
       r.shadowMap.needsUpdate = true;
       updates++;
       timer = 0;
-      lastReason = why;
+      lastUpdateReason = why;
+      byReason[why] = (byReason[why] || 0) + 1;
       if (p && p.pos) {
-        lastX = p.pos.x;
-        lastZ = p.pos.z;
+        followX = p.pos.x;
+        followZ = p.pos.z;
       }
       return true;
     }
     function stats() {
       const r = getRenderer();
+      const p = getPlayer ? getPlayer() : null;
+      const followLag = p && p.pos && isFinite(followX) && isFinite(followZ) ? +Math.hypot(p.pos.x - followX, p.pos.z - followZ).toFixed(2) : 0;
       return {
         enabled: inited,
         autoUpdate: !!(r && r.shadowMap && r.shadowMap.autoUpdate),
         updates,
         frames,
         skipped,
-        lastReason,
         updateRatio: frames ? +(updates / frames).toFixed(4) : 0,
-        interval: SHADOW_UPDATE_INTERVAL,
-        moveStep: SHADOW_MOVE_STEP
+        dirtyReason: dirty ? dirtyReason : null,
+        lastDirtyReason,
+        lastUpdateReason,
+        lastReason: lastUpdateReason,
+        // 兼容旧探针字段
+        byReason: { ...byReason },
+        speed: +speed.toFixed(2),
+        currentInterval: +currentInterval.toFixed(4),
+        maxInterval: SHADOW_MAX_INTERVAL,
+        minInterval: +SHADOW_MIN_INTERVAL.toFixed(4),
+        lagBudget: SHADOW_LAG_BUDGET,
+        moveStep: SHADOW_MOVE_STEP,
+        followLag
       };
     }
     return { init, markDirty, tick, stats };
@@ -10676,6 +10717,8 @@ vec3 winGlow = vec3(0.0);
     const touch = { moveX: 0, moveY: 0, fire: false, lookX: 0, lookY: 0 };
     let renderer, scene, camera, clock;
     let shadowCache = null;
+    const perfWindow = [];
+    const PERF_WINDOW_N = 60;
     let composer, bloomPass, gradePass, fxaaPass, postEnabled = false;
     let QUALITY = "high";
     function qProfile(q) {
@@ -11619,10 +11662,12 @@ void main(){
       if (!FROZEN) updateAmbient(dt);
       if (player) player.model.visible = !player.inCar && !player.onDino && !(state.view === "fps" && !player.inCar && !player.onDino) && state.mode !== "start";
       if (state.mode === "play" || state.mode === "pause" || state.mode === "map") updateHUD(dt);
-      if (shadowCache) shadowCache.tick(dt);
+      const shadowFrame = !!(shadowCache && shadowCache.tick(dt));
       renderer.info.reset();
       if (postEnabled && composer) composer.render();
       else renderer.render(scene, camera);
+      perfWindow.push({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, shadow: shadowFrame });
+      if (perfWindow.length > PERF_WINDOW_N) perfWindow.shift();
     }
     function setLoad(pct, text) {
       $("loadFill").style.width = pct + "%";
@@ -11804,7 +11849,54 @@ void main(){
             if (ch.userData && ch.userData.wheels) cm += k;
             else grpM += k;
           }
-          return { fps: state.fps, calls: renderer.info.render.calls, shadow: !!(sunLight && sunLight.castShadow && renderer.shadowMap.enabled), shadowCache: shadowCache ? shadowCache.stats() : null, directMeshes: directM, childGroups: scene.children.filter((o) => o.isGroup).length, inst, caster, carMeshes: cm, grpMeshes: grpM, tris: renderer.info.render.triangles, meshes: mc, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, pr: renderer.getPixelRatio(), post: postEnabled, quality: QUALITY, mergeRemoved: window.__zgMergeStat || 0 };
+          let pSumC = 0, pSumT = 0, pMaxC = 0, pMaxT = 0, pSkC = 0, pSkT = 0, pSkN = 0, pShC = 0, pShT = 0, pShN = 0;
+          for (const f of perfWindow) {
+            pSumC += f.calls;
+            pSumT += f.tris;
+            if (f.calls > pMaxC) pMaxC = f.calls;
+            if (f.tris > pMaxT) pMaxT = f.tris;
+            if (f.shadow) {
+              pShN++;
+              pShC += f.calls;
+              pShT += f.tris;
+            } else {
+              pSkN++;
+              pSkC += f.calls;
+              pSkT += f.tris;
+            }
+          }
+          const pN = perfWindow.length;
+          const pAvg = (s, n) => n ? Math.round(s / n) : 0;
+          return {
+            fps: state.fps,
+            calls: renderer.info.render.calls,
+            tris: renderer.info.render.triangles,
+            callsAvg: pAvg(pSumC, pN),
+            callsMax: pMaxC,
+            trisAvg: pAvg(pSumT, pN),
+            trisMax: pMaxT,
+            perfWindow: pN,
+            shadowFrames: pShN,
+            callsAvgCached: pAvg(pSkC, pSkN),
+            trisAvgCached: pAvg(pSkT, pSkN),
+            callsAvgShadow: pAvg(pShC, pShN),
+            trisAvgShadow: pAvg(pShT, pShN),
+            shadow: !!(sunLight && sunLight.castShadow && renderer.shadowMap.enabled),
+            shadowCache: shadowCache ? shadowCache.stats() : null,
+            directMeshes: directM,
+            childGroups: scene.children.filter((o) => o.isGroup).length,
+            inst,
+            caster,
+            carMeshes: cm,
+            grpMeshes: grpM,
+            meshes: mc,
+            geo: renderer.info.memory.geometries,
+            tex: renderer.info.memory.textures,
+            pr: renderer.getPixelRatio(),
+            post: postEnabled,
+            quality: QUALITY,
+            mergeRemoved: window.__zgMergeStat || 0
+          };
         },
         jitter: (x, y, z) => {
           state.debugJitter = x === void 0 || x === null ? null : [x, y, z];

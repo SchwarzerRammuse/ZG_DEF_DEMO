@@ -300,6 +300,8 @@ const touch = { moveX: 0, moveY: 0, fire: false, lookX: 0, lookY: 0 };
 // =====================================================================
 let renderer, scene, camera, clock;
 let shadowCache = null;   // V4.0 B3 静态阴影缓存（render/shadow-cache.js）
+const perfWindow = [];    // B3 返工：近 60 帧 calls/tris 环形采样（阴影缓存后存在跳过帧/含阴影帧两相位）
+const PERF_WINDOW_N = 60;
 // 后处理（Bloom + ACES 电影级调色 + FXAA），由 initPostFX 初始化
 let composer, bloomPass, gradePass, fxaaPass, postEnabled = false;
 let QUALITY = 'high';
@@ -1005,9 +1007,11 @@ function loop(now) {
   if (!FROZEN) updateAmbient(dt);
   if (player) player.model.visible = !player.inCar && !player.onDino && !(state.view === 'fps' && !player.inCar && !player.onDino) && state.mode !== 'start';
   if (state.mode === 'play' || state.mode === 'pause' || state.mode === 'map') updateHUD(dt);
-  if (shadowCache) shadowCache.tick(dt);
+  const shadowFrame = !!(shadowCache && shadowCache.tick(dt));
   renderer.info.reset();
   if (postEnabled && composer) composer.render(); else renderer.render(scene, camera);
+  perfWindow.push({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, shadow: shadowFrame });
+  if (perfWindow.length > PERF_WINDOW_N) perfWindow.shift();
 }
 
 // =====================================================================
@@ -1164,7 +1168,18 @@ async function boot() {
         let k = 0; ch.traverse((o) => { if (o.isMesh || o.isSprite) k++; });
         if (ch.userData && ch.userData.wheels) cm += k; else grpM += k;
       }
-      return { fps: state.fps, calls: renderer.info.render.calls, shadow: !!(sunLight && sunLight.castShadow && renderer.shadowMap.enabled), shadowCache: shadowCache ? shadowCache.stats() : null, directMeshes: directM, childGroups: scene.children.filter((o) => o.isGroup).length, inst, caster, carMeshes: cm, grpMeshes: grpM, tris: renderer.info.render.triangles, meshes: mc, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, pr: renderer.getPixelRatio(), post: postEnabled, quality: QUALITY, mergeRemoved: window.__zgMergeStat || 0 };
+      let pSumC = 0, pSumT = 0, pMaxC = 0, pMaxT = 0, pSkC = 0, pSkT = 0, pSkN = 0, pShC = 0, pShT = 0, pShN = 0;
+      for (const f of perfWindow) {
+        pSumC += f.calls; pSumT += f.tris; if (f.calls > pMaxC) pMaxC = f.calls; if (f.tris > pMaxT) pMaxT = f.tris;
+        if (f.shadow) { pShN++; pShC += f.calls; pShT += f.tris; } else { pSkN++; pSkC += f.calls; pSkT += f.tris; }
+      }
+      const pN = perfWindow.length;
+      const pAvg = (s, n) => (n ? Math.round(s / n) : 0);
+      return { fps: state.fps, calls: renderer.info.render.calls, tris: renderer.info.render.triangles,
+        callsAvg: pAvg(pSumC, pN), callsMax: pMaxC, trisAvg: pAvg(pSumT, pN), trisMax: pMaxT, perfWindow: pN,
+        shadowFrames: pShN, callsAvgCached: pAvg(pSkC, pSkN), trisAvgCached: pAvg(pSkT, pSkN), callsAvgShadow: pAvg(pShC, pShN), trisAvgShadow: pAvg(pShT, pShN),
+        shadow: !!(sunLight && sunLight.castShadow && renderer.shadowMap.enabled), shadowCache: shadowCache ? shadowCache.stats() : null,
+        directMeshes: directM, childGroups: scene.children.filter((o) => o.isGroup).length, inst, caster, carMeshes: cm, grpMeshes: grpM, meshes: mc, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, pr: renderer.getPixelRatio(), post: postEnabled, quality: QUALITY, mergeRemoved: window.__zgMergeStat || 0 };
     },
     jitter: (x, y, z) => { state.debugJitter = (x === undefined || x === null) ? null : [x, y, z]; return state.debugJitter; },
     layers: (on) => {
