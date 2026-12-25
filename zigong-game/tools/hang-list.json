@@ -56,7 +56,10 @@
       "owner": "豆包 work",
       "closeCondition": "干净环境 npm run build:all 后复跑 npm run perf（该脚本不解析 --out，总是覆盖写 tools/perf-result.json），将更新后的 JSON 随同提交，四机位 tris/calls 与当轮进度主文件汇报一致",
       "source": "workbuddy/reviews/评审意见_2026-12-25_R16.md",
-      "status": "open"
+      "status": "closed",
+      "closedAt": "2026-12-25",
+      "closedBy": "豆包 A6-2（待 WB 复核）",
+      "closeEvidence": "A6-2 干净家机 GTX 1050 Ti / high：npm run build:all 后复跑 npm run perf（覆盖写 tools/perf-result.json，tier=high，callsMax 464/216/283/299，meshes 1,223，cached tris 1,770,920/1,690,233/1,465,447/1,304,860，均值 1,557,865，fps 60，bootMs 3254/2868/2938/2996，perf PASSED），随 A6-2 提交入库；mid 主口径 R17 门槛仍以 进度主文件 记录为准"
     },
     {
       "id": "H-006",

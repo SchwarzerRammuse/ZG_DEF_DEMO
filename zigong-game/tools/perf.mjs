@@ -2,9 +2,9 @@
 // 用法：node tools/perf.mjs [--no-gate] [--url <file>] [--q low|mid|high]
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer-core';
+import { computeDistStamp } from './dist-stamp.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -16,29 +16,13 @@ const HAS_URL_ARG = args.includes('--url');
 const DIST = arg('--url', path.resolve(__dirname, '..', 'dist', 'index.html'));
 const Q = arg('--q', '');
 
-// R22 P2-2：dist 新鲜度断言（与 tools/build-dist.mjs 的 distStamp 同源同序；--url 指向自定义文件时跳过）
-export function computeDistStamp() {
-  const h = crypto.createHash('sha256');
-  const addFile = (p, rel) => { h.update(rel + '\0'); h.update(fs.readFileSync(p)); h.update('\0'); };
-  const addTree = (dir, relBase) => {
-    for (const ent of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-      const p = path.join(dir, ent.name);
-      const rel = relBase + '/' + ent.name;
-      if (ent.isDirectory()) addTree(p, rel);
-      else if (ent.isFile()) addFile(p, rel);
-    }
-  };
-  for (const rel of ['tools/build-dist.mjs', 'tools/bundle-game.mjs', 'tools/build-guard.mjs']) addFile(path.join(root, rel), rel);
-  addTree(path.join(root, 'src'), 'src');
-  addTree(path.join(root, 'vendor'), 'vendor');
-  addFile(path.join(root, 'data/game-data.json'), 'data/game-data.json');
-  return h.digest('hex').slice(0, 16);
-}
+// R22 P2-2 / R24 P3-R24-3：dist 新鲜度断言（单一实现 tools/dist-stamp.mjs；--url 指向自定义文件时跳过）
+const computeStamp = () => computeDistStamp(root);
 if (!HAS_URL_ARG) {
   try {
     const html = fs.readFileSync(DIST, 'utf8');
     const m = html.match(/<meta name="zg-dist-stamp" content="([^"]+)"/);
-    const want = computeDistStamp();
+    const want = computeStamp();
     if (!m || m[1] !== want) throw new Error(`dist/index.html 过期或缺少构建 stamp（现有 ${m ? m[1] : '无'}，期望 ${want}）；请先运行 npm run build:all`);
   } catch (e) {
     console.error('perf: ' + e.message);
@@ -99,10 +83,16 @@ const out = { date: new Date().toISOString(), gpu, shots: results };
 fs.writeFileSync(path.resolve(__dirname, 'perf-result.json'), JSON.stringify(out, null, 2));
 console.log('GPU:', gpu);
 let fail = 0;
+const fpsGate = baseline.fpsGate || {};
+const fpsHard = !(fpsGate.mode === 'hard-on-baseline-gpu' && fpsGate.gpuMatch && !gpu.includes(fpsGate.gpuMatch));
 for (const r of results) {
   const minFps = typeof shotsMinFps[r.name] === 'number' ? shotsMinFps[r.name] : MIN_FPS_FALLBACK[r.name];
-  if (r.fps < minFps) { console.log(`FAIL fps ${r.name}: ${r.fps} < ${minFps}`); fail++; }
+  if (r.fps < minFps) {
+    if (fpsHard) { console.log(`FAIL fps ${r.name}: ${r.fps} < ${minFps}`); fail++; }
+    else console.log(`WARN fps ${r.name}: ${r.fps} < ${minFps}（非基线 GPU，仅告警不计 FAIL）`);
+  }
 }
+if (!fpsHard) console.log('fps 门禁：当前 GPU 非基线（' + fpsGate.gpuMatch + '），fps 仅 WARN 记录；基准口径仍须在 GTX 1050 Ti/high 干净环境复测');
 const maxMeshes = Math.max(...results.map((r) => r.meshes));
 const maxBoot = Math.max(...results.map((r) => r.bootMs));
 const th = baseline.thresholds || { calls: 800, meshes: 2000, bootMs: 10000 };

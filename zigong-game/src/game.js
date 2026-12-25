@@ -53,6 +53,7 @@ if (THREE.ShaderChunk && typeof THREE.ShaderChunk.lights_pars_begin === 'string'
 }`
   );
   if (_lpNext !== _lpSrc) THREE.ShaderChunk.lights_pars_begin = _lpNext;
+  else console.warn('[three180] lights_pars_begin 未匹配 r128 点光衰减补丁（可能 three 升级改了 shader 文本），夜景点光/爆炸闪光观感需复核');
 }
 
 const { makeCanvas, makeFacadeTextures, makeGroundTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture } = createTextures({ THREE, document });

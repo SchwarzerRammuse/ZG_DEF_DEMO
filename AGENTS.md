@@ -41,7 +41,7 @@
 
 ## 门禁速查（在 `zigong-game/` 下）
 
-`npm run check`（A2 guard / scope / late-bind / components / gate hygiene）· `npm run build:all` · `npm run smoke` · `npm run verify:district` · `npm run verify:ground` · `npm run verify:nateng`（已知 FAIL）· `node tools/shadow-ab.mjs` · `npm run flicker:v3`。`perf`/`smoke` 会占用/比对 `dist`，`perf` 默认覆盖 `tools/perf-result.json`，临时验证后记得 `git checkout -- tools/perf-result.json`。
+`npm run check`（A2 guard / scope / late-bind / components / gate hygiene）· `npm run build:all` · `npm run smoke` · `npm run verify:district` · `npm run verify:ground` · `npm run verify:nateng`（已知 FAIL）· `node tools/shadow-ab.mjs` · `npm run flicker:v3`。`perf`/`smoke` 会占用/比对 `dist`，`perf` 默认覆盖 `tools/perf-result.json`，临时验证后记得 `git checkout -- tools/perf-result.json`。A6-2 起：`flicker:v3` 默认按 `tools/flicker-v3-baseline.json` 做 `maxPct+0.10pp` 门禁并输出到临时文件（重出基线用 `--out tools/flicker-v3-baseline.json --no-gate`）；`perf` fps 硬门槛仅基线 GPU GTX 1050 Ti 生效、其他 GPU 仅 WARN；`shadow-ab --gate` 按容差判定，跨版本仍须人工目检；dist stamp 单一实现为 `tools/dist-stamp.mjs`。详口径见 `workbuddy/进度主文件.md` 21:40 条目。
 
 ## 接手最少步骤
 

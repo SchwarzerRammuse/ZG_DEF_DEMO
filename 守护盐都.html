@@ -15902,6 +15902,7 @@ vec3 winGlow = vec3(0.0);
 }`
       );
       if (_lpNext !== _lpSrc) THREE.ShaderChunk.lights_pars_begin = _lpNext;
+      else console.warn("[three180] lights_pars_begin \u672A\u5339\u914D r128 \u70B9\u5149\u8870\u51CF\u8865\u4E01\uFF08\u53EF\u80FD three \u5347\u7EA7\u6539\u4E86 shader \u6587\u672C\uFF09\uFF0C\u591C\u666F\u70B9\u5149/\u7206\u70B8\u95EA\u5149\u89C2\u611F\u9700\u590D\u6838");
     }
     const { makeCanvas, makeFacadeTextures, makeGroundTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture } = createTextures({ THREE, document });
     const { makeWaterMaterial } = createMaterials({ THREE });

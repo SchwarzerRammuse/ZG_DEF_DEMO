@@ -1,6 +1,8 @@
 // V4.0 B1：跨构建 A/B 画面回归工具（R14 P2-3 / R15 首检挂账）
 // 用法：node tools/shadow-ab.mjs --a <distDirA> --b <distDirB> [--out <pngDir>] [--views spawn_day,oldstreet_day,spawn_dusk,spawn_night]
 // 口径：4 个固定机位 + freeze=1 + 固定 Math.random 种子 + 1280×720；输出每机位 max/mean/over8 像素差与 pageerror 数。
+// 可选 --gate：按 A6-2 容差判定（errs=0 且 meanAbs<=2.0 / max<=130 / pctOver8<=7.0% / pctOver32<=0.3%）；跨版本 A/B 仍须人工目检。
+// r180 自比基线：A=B=dist 时四机位 meanAbs=0、over8=0、over32=0（max 允许单像素 1 LSB 浮动）。
 // 典型：node tools/shadow-ab.mjs --a ../.workbuddy/tmp/pre_b1 --b dist   （或自建 A=旧提交 dist、B=当前 dist）
 import fs from 'node:fs';
 import os from 'node:os';
@@ -89,4 +91,16 @@ for (const name of viewNames) {
 }
 await browser.close();
 console.log(JSON.stringify({ a: indexA, b: indexB, outDir, maxDiff: maxAll, views: rows }, null, 1));
-if (rows.some((r) => r.errsA || r.errsB)) process.exit(1);
+let fail = 0;
+if (rows.some((r) => r.errsA || r.errsB)) fail++;
+if (args.includes('--gate')) {
+  const TOL = { meanAbs: 2.0, max: 130, pctOver8: 7.0, pctOver32: 0.3 };
+  for (const r of rows) {
+    const pctOver32 = +(r.over32 / r.px * 100).toFixed(3);
+    const ok = r.meanAbs <= TOL.meanAbs && r.max <= TOL.max && r.pctOver8 <= TOL.pctOver8 && pctOver32 <= TOL.pctOver32;
+    console.log(`  ${ok ? 'PASS' : 'FAIL'} ${r.view.padEnd(20)} mean=${r.meanAbs} max=${r.max} over8=${r.pctOver8}% over32=${pctOver32}%`);
+    if (!ok) fail++;
+  }
+  console.log(fail ? 'shadow-ab gate FAILED' : 'shadow-ab gate PASSED（容差 gate；跨版本仍须人工目检）');
+}
+if (fail) process.exit(1);

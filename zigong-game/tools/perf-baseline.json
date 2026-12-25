@@ -11,8 +11,14 @@
     "cldmuseum_orbit": 30,
     "top": 15
   },
+  "fpsGate": {
+    "mode": "hard-on-baseline-gpu",
+    "gpuMatch": "GTX 1050 Ti",
+    "note": "A6-2：fps 硬门槛只在干净基线 GPU（GTX 1050 Ti）上生效；其他 GPU（如公司机 Iris Xe 集显、CI 软件渲染）fps 仅 WARN 记录，避免机器噪声伪装成回归。tris/calls/meshes 门禁不区分 GPU。"
+  },
   "notes": {
     "calls": "perf.mjs 按 shot.shadow 分支：shadow=true 用 callsShadow(1200)，shadow=false 用 calls(800)；spawn 当前 shadow=true（calls 822 合法），基线 v382 spawn calls=818 也超 800。",
-    "bootMs": "仅 WARN 不计 FAIL。"
+    "bootMs": "仅 WARN 不计 FAIL。",
+    "baseline": "A6-2 重定：干净家机 GTX 1050 Ti / high 基线见 tools/perf-result.json（r180，2.5b 后首次重跑）；历史公司机 Iris Xe/mid 仅相对对比不覆盖基准。"
   }
 }

@@ -1,6 +1,7 @@
 // V4.0 A6-1：贴地贴图/近景闪烁探针 v3（B2 / B4 / B7 共用口径）
-// 用法：node tools/flicker-probe-v3.mjs [--only name1,name2] [--out tools/flicker-v3-baseline.json]
-//        [--runs 3] [--th 16] [--sth 20] [--hf 30] [--compare 旧json]
+// 用法：node tools/flicker-probe-v3.mjs [--only name1,name2] [--out 临时json] [--baseline tools/flicker-v3-baseline.json]
+//        [--runs 3] [--th 16] [--sth 20] [--hf 30] [--compare 旧json] [--margin 0.10] [--no-gate]
+// 门禁：默认读取基线 JSON，逐机位 maxPct <= 基线 maxPct + marginAbsPct（百分点），errs 必须 0；重出基线用 --out tools/flicker-v3-baseline.json --no-gate
 // 口径（R17 拍板）：
 //   - 10 个冻结机位（含 2 对别名，唯一视角 8 个）：perf 4 + shadow-ab 4 + caideng/far
 //   - freeze=1 + nolock=1 + 固定 Math.random 种子 + 同会话 A/B（基帧 vs 屏幕空间固定像素纯旋转抖动帧；R19 P2-3）
@@ -8,6 +9,7 @@
 //   - 排除画面边缘 2 px 与高频纹理区（3×3 亮度极差 > sth 或中心梯度 > hf）
 //   - 每机位 3 次取中位并记录 min/max/离散度，同时报 maxPct（最坏方向，门禁口径）；输出 JSON 基线；默认不改现有门禁
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer-core';
@@ -21,7 +23,10 @@ const RUNS = Math.max(1, +arg('--runs', 3));
 const TH = +arg('--th', 16);
 const STH = +arg('--sth', 20);
 const HF = +arg('--hf', 30);
-const OUT = path.resolve(root, arg('--out', 'tools/flicker-v3-baseline.json'));
+const OUT = path.resolve(root, arg('--out', path.join(os.tmpdir(), 'zigong-flicker-v3-result.json')));
+const BASE = path.resolve(root, arg('--baseline', 'tools/flicker-v3-baseline.json'));
+const NO_GATE = has('--no-gate');
+const MARGIN = +arg('--margin', 0.10);   // maxPct 绝对容差（百分点）：实测噪声 <=0.03pp，留约 3 倍余量
 const COMPARE = arg('--compare', '');
 const ONLY = arg('--only', '').split(',').filter(Boolean);
 const QUAL = arg('--q', '');
@@ -155,7 +160,9 @@ const out = {
   params: { runs: RUNS, th: TH, sth: STH, hf: HF, edgePx: EDGE, quality: QUAL || 'auto', jitterMode: 'screen-px-pure-rotation', px: PX, width: 1280, height: 720 },
   cameras: CAMERAS.map((c) => ({ name: c.name, group: c.group, ...(c.aliasOf ? { aliasOf: c.aliasOf } : {}), qs: c.qs })),
   uniqueViewpoints: Array.from(new Set(CAMERAS.map((c) => c.aliasOf || c.name))),
-  gpu, perf: perfInfo, results,
+  gpu, perf: perfInfo,
+  gate: { metric: 'maxPct', marginAbsPct: MARGIN, baseline: path.relative(root, BASE).replace(/\\/g, '/'), note: '默认门禁；重出基线用 --out tools/flicker-v3-baseline.json --no-gate' },
+  results,
 };
 fs.writeFileSync(OUT, JSON.stringify(out, null, 2) + '\n');
 console.log(`GPU: ${gpu}`);
@@ -176,3 +183,25 @@ if (COMPARE) {
   }
 }
 if (results.some((r) => r.errs)) process.exitCode = 1;
+const sameAsBaseline = path.resolve(OUT) === BASE;
+if (NO_GATE || sameAsBaseline) {
+  console.log(sameAsBaseline ? '写出基线模式：跳过门禁（基线文件不与自己比较）' : '--no-gate：跳过闪烁门禁');
+} else if (!fs.existsSync(BASE)) {
+  console.error('找不到闪烁基线: ' + path.relative(root, BASE)); process.exitCode = 1;
+} else {
+  const base = JSON.parse(fs.readFileSync(BASE, 'utf8'));
+  const bm = Object.fromEntries((base.results || []).map((r) => [r.name, r]));
+  const margin = MARGIN;
+  let fail = 0;
+  console.log('flicker 门禁（maxPct <= 基线 maxPct + ' + margin + 'pp）:');
+  for (const r of results) {
+    const b = bm[r.name];
+    if (!b || typeof b.maxPct !== 'number') { console.log('  FAIL ' + r.name + ': 基线无此机位'); fail++; continue; }
+    const lim = +(b.maxPct + margin).toFixed(4);
+    const ok = r.maxPct <= lim;
+    console.log('  ' + (ok ? 'PASS' : 'FAIL') + ' ' + r.name.padEnd(18) + ' max ' + r.maxPct + '% (基线 ' + b.maxPct + '% + ' + margin + 'pp = ' + lim + '%)');
+    if (!ok) fail++;
+  }
+  if (fail) { console.log('flicker gate FAILED (' + fail + ')'); process.exitCode = 1; }
+  else console.log('flicker gate PASSED');
+}

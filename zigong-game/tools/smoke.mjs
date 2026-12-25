@@ -4,32 +4,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer-core';
+import { computeDistStamp } from './dist-stamp.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(root, '..');
-
-// R22 P2-2：dist 新鲜度断言（与 tools/build-dist.mjs 的 distStamp 同源同序）
-function computeDistStamp() {
-  const h = crypto.createHash('sha256');
-  const addFile = (p, rel) => { h.update(rel + '\0'); h.update(fs.readFileSync(p)); h.update('\0'); };
-  const addTree = (dir, relBase) => {
-    for (const ent of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-      const p = path.join(dir, ent.name);
-      const rel = relBase + '/' + ent.name;
-      if (ent.isDirectory()) addTree(p, rel);
-      else if (ent.isFile()) addFile(p, rel);
-    }
-  };
-  for (const rel of ['tools/build-dist.mjs', 'tools/bundle-game.mjs', 'tools/build-guard.mjs']) addFile(path.join(root, rel), rel);
-  addTree(path.join(root, 'src'), 'src');
-  addTree(path.join(root, 'vendor'), 'vendor');
-  addFile(path.join(root, 'data/game-data.json'), 'data/game-data.json');
-  return h.digest('hex').slice(0, 16);
-}
+// R22 P2-2 / R24 P3-R24-3：dist 新鲜度断言（单一实现 tools/dist-stamp.mjs）
 
 function findChrome() {
   const cands = [
@@ -234,7 +216,7 @@ const cases = [
 try {
   const distHtml = fs.readFileSync(path.join(root, 'dist', 'index.html'), 'utf8');
   const m = distHtml.match(/<meta name="zg-dist-stamp" content="([^"]+)"/);
-  const want = computeDistStamp();
+  const want = computeDistStamp(root);
   if (!m || m[1] !== want) throw new Error(`dist/index.html 过期或缺少构建 stamp（现有 ${m ? m[1] : '无'}，期望 ${want}）；请先运行 npm run build:all`);
 } catch (e) {
   console.error('smoke: ' + e.message);
