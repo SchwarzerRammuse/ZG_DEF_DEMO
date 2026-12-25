@@ -26,14 +26,24 @@
      - Work derived from BTN 2024 ign.es，CC BY 4.0
      - Contains information licensed under the Open Government Licence – Vancouver
 
-3. **地形高程**：AWS Terrain Tiles（terrarium，Mapzen/Amazon Web Services），仅用于生成游戏地形高度场。
+3. **CMAB v2 — 建筑高度**
+   - 署名：Yecheng Zhang、Huimin Zhao、Ying Long，CMAB v2（2025），<https://doi.org/10.6084/m9.figshare.27992417.v2>
+   - 许可：CC BY 4.0（<https://creativecommons.org/licenses/by/4.0/>）
+   - 用途与修改：读取四川包（`sichuan.zip`）中与自贡游戏范围相交的切片，按 WGS84 投影到游戏本地坐标；按面积比 0.47–2.12、IoU ≥ 0.38、交集 ≥ 小面 62% 与已有建筑轮廓匹配，仅将其 `Height` 作为模型估高建议值（`hsrc=cmab`，conf 0.58）；不复制其轮廓；与 CBMF 双源命中时按规则合并或择优。详见 `zigong-game/tools/extract-height-sources.py`、`zigong-game/tools/merge-height-sources.mjs`。
+
+4. **CBMF v2 — 建筑高度**
+   - 署名：Yue Zheng、Xucai Zhang、Geng Liu、Yangzi Che、Youli Zeng、Yan Yi、Caigang Zhuang、Xiaoping Liu，CBMF v2（2026），<https://doi.org/10.5281/zenodo.18595960>；高度字段来自 3D-gloBFP（<https://doi.org/10.5281/zenodo.11397014>）
+   - 许可：CC BY 4.0（<https://creativecommons.org/licenses/by/4.0/>）
+   - 用途与修改：读取四川包（`Sichuan.gdb.rar`）`sichuan_result` 图层，按自贡游戏范围裁剪并投影到游戏本地坐标；以相同几何规则匹配已有建筑轮廓，采用其 `Height` 作为模型估高建议值（`hsrc=cbmf`，conf 0.62）；高度限制在 4.5–125 m 并量化到 0.1 m。详见 `zigong-game/tools/extract-height-sources.py`、`zigong-game/tools/merge-height-sources.mjs`。
+
+5. **地形高程**：AWS Terrain Tiles（terrarium，Mapzen/Amazon Web Services），仅用于生成游戏地形高度场。
 
 ## 如何获取对应的源数据库
 
 - 仓库内已包含完整可读的 `zigong-game/data/game-data.json`（UTF-8 JSON），单文件版与静态站内嵌的数据由它构建而来；获取仓库该文件即获得对应数据库的可机器读取形式。
-- 构建/数据合并脚本：`zigong-game/tools/`（如 `merge-building-sources.mjs`、`merge-overture-buildings.mjs`、`process-terrain.mjs`、`build.mjs`、`build-dist.mjs`）。
-- 原始 OSM/Overture 数据可从各自官方公开渠道按 `A7-1_建筑数据评估报告_2026-12-25.md` 所列地址重新抓取；`raw_*` 原始切片不入库。
+- 构建/数据合并脚本：`zigong-game/tools/`（如 `merge-building-sources.mjs`、`merge-overture-buildings.mjs`、`merge-height-sources.mjs`、`process-terrain.mjs`、`build.mjs`、`build-dist.mjs`）；高度匹配原始脚本 `extract-height-sources.py`。
+- 原始 OSM/Overture/CMAB/CBMF 数据可从各自官方公开渠道按 `A7-1_建筑数据评估报告_2026-12-25.md` 与上列 DOI 重新下载；`raw_*` 与压缩原始包不入库。
 
 ## 已逐栋记录的来源字段
 
-`game-data.json` 的每栋建筑带 `hsrc`（`osm` / `overture` / `infill` 等）与 `conf`（0–1 高度置信度），用于区分 OSM 原始轮廓、Overture 补充轮廓与程序生成填充；`meta.attribution` 同步写入本文件要求的核心署名。
+`game-data.json` 的每栋建筑带 `hsrc`（`osm` / `overture` / `cmab` / `cbmf` / `infill` 等）与 `conf`（0–1 高度置信度）；双源命中时以成对 `hsrc2` / `conf2` 记录另一来源。用于区分 OSM 原始轮廓、Overture 补充轮廓、CMAB/CBMF 模型估高与程序生成填充；`meta.attribution` 同步写入本文件要求的核心署名（CMAB/CBMF 为 CC BY 4.0，其余数据库部分按 ODbL 1.0 共享）。

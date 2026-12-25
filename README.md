@@ -101,7 +101,7 @@ GTAZG_DEMO/
 
 ## 数据与致谢
 
-- 地理数据来自 **© OpenStreetMap contributors**（ODbL 1.0）与 **© Overture Maps Foundation** Buildings `2026-12-16.0`（ODbL 1.0；含 Esri Community Maps、Microsoft Global ML Building Footprints、Google Open Buildings、USGS 3DEP、Qian Shi et al. 2023、BTN 2024 ign.es、City of Vancouver 等来源署名），地形高程来自 AWS Terrain Tiles（terrarium）。数据许可、逐项署名与修改说明见 [`DATA_LICENSE.md`](DATA_LICENSE.md)。
+- 地理数据来自 **© OpenStreetMap contributors**（ODbL 1.0）与 **© Overture Maps Foundation** Buildings `2026-12-16.0`（ODbL 1.0；含 Esri Community Maps、Microsoft Global ML Building Footprints、Google Open Buildings、USGS 3DEP、Qian Shi et al. 2023、BTN 2024 ign.es、City of Vancouver 等来源署名）；建筑高度补充来自 **CMAB v2**（Zhang、Zhao、Long，2025，CC BY 4.0）与 **CBMF v2**（Zheng et al.，2026，CC BY 4.0）；地形高程来自 AWS Terrain Tiles（terrarium）。数据许可、逐项署名与修改说明见 [`DATA_LICENSE.md`](DATA_LICENSE.md)。
 - 灵感来源：**《守护软件园》Wreck Chengdu**（MIT）——<https://github.com/Raytto/shrjy>。
 - 开源技能：`zigong-game/skills/external/` 下 8 个技能引自 [gamedev-skills/awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills)（Apache-2.0）。
 

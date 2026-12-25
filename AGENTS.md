@@ -37,7 +37,7 @@
 | `actors/` | 车辆批次与 AI、行人、模型 |
 | `gameplay/` `input/` `ui/` `fx/` `audio/` `world/` | 玩法动作与逐帧更新、键鼠触屏、HUD / 地图、特效、音效、场景装点 |
 
-产物：`守护盐都.html`（根目录单文件，构建生成并入库）、`zigong-game/dist/`（不入库；`build-dist.mjs` 写入 `zg-dist-stamp`，`perf`/`smoke` 启动前断言新鲜度，改 `src/` 后必须先 `npm run build:all`）。数据：`zigong-game/data/game-data.json`（OSM + Overture Buildings 自贡小窗，逐栋 `hsrc/conf`，单一数据源；许可与署名见根 `DATA_LICENSE.md`）。
+产物：`守护盐都.html`（根目录单文件，构建生成并入库）、`zigong-game/dist/`（不入库；`build-dist.mjs` 写入 `zg-dist-stamp`，`perf`/`smoke` 启动前断言新鲜度，改 `src/` 后必须先 `npm run build:all`）。数据：`zigong-game/data/game-data.json`（OSM + Overture Buildings 自贡小窗 + CMAB v2 / CBMF v2 建筑高度，逐栋 `hsrc/conf`（双源记 `hsrc2/conf2`），单一数据源；许可与署名见根 `DATA_LICENSE.md`）。
 
 ## 门禁速查（在 `zigong-game/` 下）
 
