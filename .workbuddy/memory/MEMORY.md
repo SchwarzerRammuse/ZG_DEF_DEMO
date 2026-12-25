@@ -111,3 +111,8 @@
 - **P2-2 工具链坑（必记）**：`tools/perf.mjs` / `tools/smoke.mjs` 读 gitignored `dist/` 且不校验新鲜度；12-25 00:46 旧 dist 上 perf 输出旧口径（spawn 3,022,300、trisAvgCached undefined）却 `perf PASSED`。**跑 perf/smoke 前必须 `npm run build:all`**；perf 总是覆盖 `tools/perf-result.json`（先备份 `cp` 后还原）。
 - **更正 R21**：`buildHouseLodMesh` 的 `N(rh/nl,0,ex/nl)` 法线公式正确（N 第三参是 y）；`landmarkLod` 8 chunks 全 `castShadow=false`，withShadowCasters 缺口当前不触发。新增 P3-R22-1/2/3，清单未关闭 17 条。
 - **R22 数据**：GTX 1050 Ti `--q mid`：1,448,861 / 1,370,180 / 1,145,531 / 993,052，均值 1,239,406（−50.09%），callsMax 463/215/282/298，smoke 8/8。
+
+### R23（2026-12-25 21:10）：2.5a 预研报告通过（P0/P1=0，进入 2.5b）
+- 5 个隔离探针逐位复现；legacy(CM off + LinearSRGB) + 旧 9 postfx 组合实测成立（40.57/50.30/60.03，glErr 0），无需为亮度切官方 addons。
+- **P2-1 关键点**：r180 PointLight 衰减公式相对 r128 非参数等价（d=10/30/50 仅 2.9%/0.71%/0.46%），2.5b 须重定 `src/fx/effects.js:147` 闪光强度/衰减。
+- `detectThreeRevision` 对 r180 IIFE 返回 null（vm 只查 ctx.THREE，产物写 window.THREE）；包体 701,049/180,657 B 可内联，无 `</script`。
