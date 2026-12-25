@@ -1,6 +1,7 @@
 // V4.0 A5a：构件数据模型静态/单测校验（不进 bundle，不改渲染）
 // 用法：node tools/check-components.mjs [--json]
 import { createComponentModel, createHouse, PIECE_TYPES, COMPONENT_GRID_SIZE } from '../src/city/components.js';
+import { buildSampleHouseModel } from '../src/city/sample-house.js';
 import { MODEL_DISTRICT } from './landmarks.mjs';
 
 const JSON_OUT = process.argv.includes('--json');
@@ -79,6 +80,16 @@ ok(bv.errors.some((e) => e.includes('厚度')), '负向：零厚度被检出');
 ok(bv.errors.some((e) => e.includes('materialId')), '负向：缺 materialId 被检出');
 ok(bv.errors.some((e) => e.includes('未知 type')), '负向：未知 type 被检出');
 ok(PIECE_TYPES.join(',') === 'floor,wall,core,lintel,trim', 'piece 类型字段 = floor/wall/core/lintel/trim');
+
+// V4.0 A5b：1 栋样板楼数据模型（A5a 接口生成；3 层 38 件；每层支撑计数 9,8,8；落点在 MODEL_DISTRICT 内）
+const a5b = buildSampleHouseModel(MODEL_DISTRICT);
+const bi = a5b.info;
+ok(a5b.validation.ok && bi.modelOk, `A5b 样板楼模型校验通过（errors=${bi.errors.join(';') || 0}）`);
+ok(bi.floors === 3 && bi.pieces === 38, `A5b 层数/构件数 = ${bi.floors} 层 / ${bi.pieces} 件`);
+ok(bi.typeCounts.floor === 4 && bi.typeCounts.wall === 12 && bi.typeCounts.core === 3 && bi.typeCounts.lintel === 6 && bi.typeCounts.trim === 13, 'A5b 构件分类计数正确（floor 4 / wall 12 / core 3 / lintel 6 / trim 13）');
+ok(bi.supportCounts.join(',') === '9,8,8' && bi.supportLeft.join(',') === '9,8,8' && bi.supportTotal === 25, `A5b 支撑计数 counts/left = ${bi.supportCounts.join(',')} / ${bi.supportLeft.join(',')}（总 ${bi.supportTotal}）`);
+ok(bi.forms === 4 && bi.cells > 0, `A5b forms=${bi.forms} / 4m 网格 cells=${bi.cells}`);
+ok(bi.site.x === MODEL_DISTRICT.cx && bi.site.z === MODEL_DISTRICT.cz + 20 && bi.districtOk, 'A5b 落点在 MODEL_DISTRICT 冻结圈内（中心北 20 m）');
 
 if (JSON_OUT) console.log(JSON.stringify({ ok: fails === 0, fails, stats: v.stats, negativeErrors: bv.errors.length }, null, 2));
 else console.log(fails ? `check-components FAILED (${fails})` : 'check-components PASSED');

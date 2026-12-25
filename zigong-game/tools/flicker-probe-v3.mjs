@@ -7,7 +7,8 @@
 //   - freeze=1 + nolock=1 + 固定 Math.random 种子 + 同会话 A/B（基帧 vs 屏幕空间固定像素纯旋转抖动帧；R19 P2-3）
 //   - 抖动为纯相机旋转，等效整屏位移固定 `--px`（默认 0.25 px），各机位可直接横向比较；无平移无视差
 //   - 排除画面边缘 2 px 与高频纹理区（3×3 亮度极差 > sth 或中心梯度 > hf）
-//   - 每机位 3 次取中位并记录 min/max/离散度，同时报 maxPct（最坏方向，门禁口径）；输出 JSON 基线；默认不改现有门禁
+//   - 每机位 3 次取中位并记录 min/max/离散度，同时报 maxPct（最坏方向，门禁口径）；默认 --q high，与基线同档位比较
+// 默认行为：输出到临时 JSON，并按 high 基线做 maxPct 门禁；重出基线用 --out tools/flicker-v3-baseline.json --no-gate
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,7 +30,7 @@ const NO_GATE = has('--no-gate');
 const MARGIN = +arg('--margin', 0.10);   // maxPct 绝对容差（百分点）：实测噪声 <=0.03pp，留约 3 倍余量
 const COMPARE = arg('--compare', '');
 const ONLY = arg('--only', '').split(',').filter(Boolean);
-const QUAL = arg('--q', '');
+const QUAL = arg('--q', 'high');   // R25 P3-3：基线为 high 档，默认同档位避免 auto 跨 GPU 档位误报
 const PX = +arg('--px', 0.25); // 屏幕空间抖动当量（px，纯旋转）
 const EDGE = 2;
 
@@ -114,7 +115,7 @@ for (const cam of CAMERAS) {
     Math.random = function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   });
   await page.bringToFront();
-  const qs = `${BASE_PARAMS}${QUAL ? '&q=' + QUAL : ''}&${cam.qs}`;
+  const qs = `${BASE_PARAMS}&q=${QUAL}&${cam.qs}`;
   await page.goto(pathToFileURL(indexFile).href + '?' + qs, { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction('window.__zgBooted === true', { timeout: 90000 });
   await page.waitForFunction('window.__zgCtl && window.__zgCtl.state.mode === "play"', { timeout: 20000 }).catch(() => {});
@@ -161,7 +162,7 @@ const out = {
   cameras: CAMERAS.map((c) => ({ name: c.name, group: c.group, ...(c.aliasOf ? { aliasOf: c.aliasOf } : {}), qs: c.qs })),
   uniqueViewpoints: Array.from(new Set(CAMERAS.map((c) => c.aliasOf || c.name))),
   gpu, perf: perfInfo,
-  gate: { metric: 'maxPct', marginAbsPct: MARGIN, baseline: path.relative(root, BASE).replace(/\\/g, '/'), note: '默认门禁；重出基线用 --out tools/flicker-v3-baseline.json --no-gate' },
+  gate: { metric: 'maxPct', marginAbsPct: MARGIN, quality: QUAL, baseline: path.relative(root, BASE).replace(/\\/g, '/'), note: '默认门禁（--q 默认 high，与基线同档位）；重出基线用 --out tools/flicker-v3-baseline.json --no-gate' },
   results,
 };
 fs.writeFileSync(OUT, JSON.stringify(out, null, 2) + '\n');
@@ -190,6 +191,11 @@ if (NO_GATE || sameAsBaseline) {
   console.error('找不到闪烁基线: ' + path.relative(root, BASE)); process.exitCode = 1;
 } else {
   const base = JSON.parse(fs.readFileSync(BASE, 'utf8'));
+  const baseQ = base.params && base.params.quality;
+  if (baseQ && baseQ !== 'auto' && baseQ !== QUAL) {
+    console.error(`flicker 门禁档位不一致：基线 quality=${baseQ}，本次 quality=${QUAL}；请用 --q ${baseQ} 或重出基线`);
+    process.exitCode = 1;
+  } else {
   const bm = Object.fromEntries((base.results || []).map((r) => [r.name, r]));
   const margin = MARGIN;
   let fail = 0;
@@ -204,4 +210,5 @@ if (NO_GATE || sameAsBaseline) {
   }
   if (fail) { console.log('flicker gate FAILED (' + fail + ')'); process.exitCode = 1; }
   else console.log('flicker gate PASSED');
+  }
 }

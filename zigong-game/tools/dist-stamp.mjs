@@ -15,7 +15,7 @@ export function computeDistStamp(root) {
       else if (ent.isFile()) addFile(p, rel);
     }
   };
-  for (const rel of ['tools/build-dist.mjs', 'tools/bundle-game.mjs', 'tools/build-guard.mjs', 'tools/dist-stamp.mjs']) addFile(path.join(root, rel), rel);
+  for (const rel of ['tools/build-dist.mjs', 'tools/bundle-game.mjs', 'tools/build-guard.mjs', 'tools/dist-stamp.mjs', 'tools/landmarks.mjs']) addFile(path.join(root, rel), rel);
   addTree(path.join(root, 'src'), 'src');
   addTree(path.join(root, 'vendor'), 'vendor');
   addFile(path.join(root, 'data/game-data.json'), 'data/game-data.json');

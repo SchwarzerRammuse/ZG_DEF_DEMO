@@ -94,7 +94,7 @@
     "metric": "maxPct",
     "marginAbsPct": 0.1,
     "baseline": "tools/flicker-v3-baseline.json",
-    "note": "默认门禁；重出基线用 --out tools/flicker-v3-baseline.json --no-gate"
+    "note": "默认门禁（--q 默认 high，与基线同档位；档位不一致 exit 1）；重出基线用 --out tools/flicker-v3-baseline.json --no-gate"
   },
   "results": [
     {

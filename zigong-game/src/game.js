@@ -15,6 +15,7 @@ import { createSpatialIndex } from './city/spatial-index.js';
 import { createLandmarkHelpers } from './city/landmark-helpers.js';
 import { createLandmarkUtils } from './city/landmark-utils.js';
 import { createLandmarks } from './city/landmarks.js';
+import { createSampleHouse } from './city/sample-house.js';
 import { createTerrainBuild } from './world/terrain-build.js';
 import { createChunkCuller, chunkStaticGroup, chunkingEnabled, buildHouseLodMesh } from './render/static-chunks.js';
 import { createScenery } from './world/scenery.js';
@@ -428,6 +429,7 @@ function makeSign(text, sub, w, h, bg, fg) {
 // 世界地形/道路/桥梁/隧道/水面/绿地生成已迁至 world/terrain-build.js：createTerrainBuild({...})
 const chunkCuller = createChunkCuller(THREE);   // V4.0 B2a：非 caster 拆块的紧致 AABB 相机剔除（每帧 update）
 let landmarkLod = null;   // V4.0 B2b：自流井老街远端整体 LOD（与全量 chunk 二选一）
+let sampleHouse = null;   // V4.0 A5b：1 栋独立样板楼（默认不入 scene，?a5b=1 或 __zgCtl.sampleHouse.enable() 才显示）
 const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, getWaterMat, layerOffset } = createTerrainBuild({
   chunkCuller,
   THREE, TERR, DATA, getScene: () => scene, terrSample, drapeCut, BR, getQuality: () => QUALITY, hash01, clamp, waterYFor, WATER_Y,
@@ -1228,6 +1230,12 @@ async function boot() {
   state.timeIdx = params.has('time') ? clamp(parseInt(params.get('time')) || 0, 0, 2) : 0;
   applyTime();
   initInput();
+  // V4.0 A5b：独立样板楼（默认关闭且延迟创建——关闭时连几何/材质对象都不创建，保证与旧版画面/对象 ID 零差异）
+  const ensureSampleHouse = () => {
+    if (!sampleHouse) sampleHouse = createSampleHouse({ THREE, getScene: () => scene, groundH });
+    return sampleHouse;
+  };
+  if (params.has('a5b') && params.get('a5b') !== '0') ensureSampleHouse().setEnabled(true);
   setLoad(100, '盐都已就绪');
   $('btnStart').disabled = false;
   const qb = document.createElement('button'); qb.id = 'btnPauseQuality'; qb.className = 'btn ghost'; qb.textContent = '画质：' + ({ low: '低', mid: '中', high: '高' }[QUALITY]);
@@ -1245,6 +1253,16 @@ async function boot() {
     buildingLod: () => buildingLodStats(),
     landmarkChunk: () => window.__zgLandmarkChunkStat || null,
     landmarkLod: () => window.__zgLandmarkLodStat || null,
+    // V4.0 A5b：独立样板楼调试接口（默认关；首次访问才创建；stats 含构件数/层数/支撑计数/index 校验和）
+    sampleHouse: {
+      stats: () => ensureSampleHouse().stats(),
+      enable: () => ensureSampleHouse().setEnabled(true),
+      disable: () => ensureSampleHouse().setEnabled(false),
+      toggle: (on) => { const s = ensureSampleHouse(); return s.setEnabled(on === undefined ? !s.stats().enabled : !!on); },
+      demolish: () => ensureSampleHouse().demolish(),
+      rebuild: () => ensureSampleHouse().rebuild(),
+      checksum: () => ensureSampleHouse().stats().checksum,
+    },
     cameraPos: () => camera.position.toArray(),
     spatialIndex: () => spatialIndex.snapshot(),
     frustumAudit: (detailLimit = 0) => spatialIndex.auditScene(scene, detailLimit),   // B2a：传 40 可看未剔除大网格的包围盒/材质

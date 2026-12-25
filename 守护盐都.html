@@ -6888,15 +6888,15 @@ void main() {
       return c;
     }
     function makeFacadeTextures() {
-      const W = 256, H = 256;
-      const a = makeCanvas(W, H), ae = a.getContext("2d");
-      const e = makeCanvas(W, H), ee = e.getContext("2d");
+      const W2 = 256, H = 256;
+      const a = makeCanvas(W2, H), ae = a.getContext("2d");
+      const e = makeCanvas(W2, H), ee = e.getContext("2d");
       ae.fillStyle = "#f2f2f2";
-      ae.fillRect(0, 0, W, H);
+      ae.fillRect(0, 0, W2, H);
       ae.fillStyle = "rgba(0,0,0,.07)";
-      for (let f = 0; f < 2; f++) ae.fillRect(0, f * 128, W, 5);
+      for (let f = 0; f < 2; f++) ae.fillRect(0, f * 128, W2, 5);
       ee.fillStyle = "#000";
-      ee.fillRect(0, 0, W, H);
+      ee.fillRect(0, 0, W2, H);
       const lit = [1, 0, 1, 1, 0, 1];
       for (let f = 0; f < 2; f++) {
         for (let c = 0; c < 3; c++) {
@@ -6963,16 +6963,16 @@ void main() {
       return t;
     }
     function makeSignTexture(text, sub, bg, fg) {
-      const W = 1024, H = 256;
-      const c = makeCanvas(W, H), x = c.getContext("2d");
+      const W2 = 1024, H = 256;
+      const c = makeCanvas(W2, H), x = c.getContext("2d");
       x.fillStyle = bg || "rgba(14,26,40,.92)";
       const r = 40;
       x.beginPath();
       x.moveTo(r, 0);
-      x.lineTo(W - r, 0);
-      x.quadraticCurveTo(W, 0, W, r);
-      x.lineTo(W, H - r);
-      x.quadraticCurveTo(W, H, W - r, H);
+      x.lineTo(W2 - r, 0);
+      x.quadraticCurveTo(W2, 0, W2, r);
+      x.lineTo(W2, H - r);
+      x.quadraticCurveTo(W2, H, W2 - r, H);
       x.lineTo(r, H);
       x.quadraticCurveTo(0, H, 0, H - r);
       x.lineTo(0, r);
@@ -6987,22 +6987,22 @@ void main() {
       x.font = '900 108px "Microsoft YaHei UI","PingFang SC",sans-serif';
       x.shadowColor = fg || "#ffbc34";
       x.shadowBlur = 22;
-      x.fillText(text, W / 2, sub ? 106 : H / 2 + 4);
+      x.fillText(text, W2 / 2, sub ? 106 : H / 2 + 4);
       x.shadowBlur = 0;
       if (sub) {
         x.fillStyle = fg || "#ffbc34";
         x.font = '700 40px "Microsoft YaHei UI",sans-serif';
-        x.fillText(sub, W / 2, 196);
+        x.fillText(sub, W2 / 2, 196);
       }
       const t = new THREE2.CanvasTexture(c);
       return t;
     }
     function makeRoadTexture(cls) {
-      const W = 256, H = 128;
-      const c = makeCanvas(W, H), x = c.getContext("2d");
+      const W2 = 256, H = 128;
+      const c = makeCanvas(W2, H), x = c.getContext("2d");
       if (cls === 3) {
         x.fillStyle = "#8c8a82";
-        x.fillRect(0, 0, W, H);
+        x.fillRect(0, 0, W2, H);
         x.strokeStyle = "rgba(54,52,46,.42)";
         x.lineWidth = 2;
         for (let i = 0; i <= 4; i++) {
@@ -7014,13 +7014,13 @@ void main() {
         for (let j = 0; j <= 2; j++) {
           x.beginPath();
           x.moveTo(0, j * 64);
-          x.lineTo(W, j * 64);
+          x.lineTo(W2, j * 64);
           x.stroke();
         }
         for (let i = 0; i < 700; i++) {
           const g = 104 + Math.random() * 46 | 0;
           x.fillStyle = `rgba(${g},${g - 4},${g - 12},${0.1 + Math.random() * 0.18})`;
-          x.fillRect(Math.random() * W, Math.random() * H, 3 + Math.random() * 8, 2 + Math.random() * 5);
+          x.fillRect(Math.random() * W2, Math.random() * H, 3 + Math.random() * 8, 2 + Math.random() * 5);
         }
         const t2 = new THREE2.CanvasTexture(c);
         t2.wrapS = THREE2.RepeatWrapping;
@@ -7029,26 +7029,26 @@ void main() {
         return t2;
       }
       x.fillStyle = cls === 0 ? "#33383f" : cls === 1 ? "#3a3f46" : "#43484e";
-      x.fillRect(0, 0, W, H);
+      x.fillRect(0, 0, W2, H);
       for (let i = 0; i < 1600; i++) {
         const g = 40 + Math.random() * 46 | 0;
         x.fillStyle = `rgba(${g},${g + 3},${g + 8},${0.1 + Math.random() * 0.2})`;
-        x.fillRect(Math.random() * W, Math.random() * H, 1 + Math.random() * 2.5, 1 + Math.random() * 2.5);
+        x.fillRect(Math.random() * W2, Math.random() * H, 1 + Math.random() * 2.5, 1 + Math.random() * 2.5);
       }
       for (let i = 0; i < 6; i++) {
         x.fillStyle = `rgba(${Math.random() < 0.5 ? "16,18,22" : "84,88,94"},${0.06 + Math.random() * 0.06})`;
-        x.fillRect(Math.random() * W, Math.random() * H, 30 + Math.random() * 70, 18 + Math.random() * 40);
+        x.fillRect(Math.random() * W2, Math.random() * H, 30 + Math.random() * 70, 18 + Math.random() * 40);
       }
       if (cls <= 1) {
         x.fillStyle = "rgba(14,16,20,.18)";
-        x.fillRect(0, H * 0.24, W, H * 0.1);
-        x.fillRect(0, H * 0.66, W, H * 0.1);
+        x.fillRect(0, H * 0.24, W2, H * 0.1);
+        x.fillRect(0, H * 0.66, W2, H * 0.1);
         x.fillStyle = "rgba(14,16,20,.10)";
-        x.fillRect(0, H * 0.44, W, H * 0.12);
+        x.fillRect(0, H * 0.44, W2, H * 0.12);
       }
       const line = (yv, h, col) => {
         x.fillStyle = col;
-        x.fillRect(0, Math.round(yv * H - h / 2), W, h);
+        x.fillRect(0, Math.round(yv * H - h / 2), W2, h);
       };
       if (cls === 0) {
         line(0.05, 3, "rgba(214,220,226,.62)");
@@ -10213,17 +10213,17 @@ vec3 winGlow = vec3(0.0);
     const { THREE: THREE2, DATA, LM, TAU, lerp, terrSample, window: window2, setFerrisWheel, makeSign, makeCanvas, makeChineseRoof, signPlane, beamBetween, archShellGeo, doubleLambert, basicGlow, lambert, box, cyl, cylBetween, lmTexMat, PLANK_M, LATTICE_M, WOODWALL_M, STONE_TEX_M, nearestRiverAt, riverBankSegs, addLandmarkBase, makeDinoModel } = ctx;
     function gongjingHouse(g, cx, cz, face, wallM, timberM, tileM, winM, lanternM, ry, y0) {
       if (y0 === void 0) y0 = 0.6;
-      const W = 7.6, H = 7, D = 10.4;
+      const W2 = 7.6, H = 7, D2 = 10.4;
       const h = new THREE2.Group();
       const plankM = PLANK_M(), latticeM = LATTICE_M();
       const roofM = lmTexMat("roof", 2, 2);
-      h.add(box(W - 0.4, H, D - 0.1, wallM, 0, y0 + H / 2, 0));
-      h.add(box(W + 0.1, 0.6, D + 0.1, STONE_TEX_M(), 0, y0 + 0.3, 0));
-      const fxx = -face * (W / 2 + 0.02);
-      for (const sz of [-D / 2 + 0.3, -1.8, 1.8, D / 2 - 0.3]) h.add(box(0.36, H, 0.36, timberM, fxx, y0 + H / 2, sz));
-      for (const sz of [-D / 2 + 0.3, D / 2 - 0.3]) h.add(box(0.34, H, 0.34, timberM, -fxx, y0 + H / 2, sz));
-      h.add(box(W + 0.3, 0.36, D + 0.2, timberM, 0, y0 + 3.25, 0));
-      h.add(box(W + 0.3, 0.3, D + 0.2, timberM, 0, y0 + H - 0.14, 0));
+      h.add(box(W2 - 0.4, H, D2 - 0.1, wallM, 0, y0 + H / 2, 0));
+      h.add(box(W2 + 0.1, 0.6, D2 + 0.1, STONE_TEX_M(), 0, y0 + 0.3, 0));
+      const fxx = -face * (W2 / 2 + 0.02);
+      for (const sz of [-D2 / 2 + 0.3, -1.8, 1.8, D2 / 2 - 0.3]) h.add(box(0.36, H, 0.36, timberM, fxx, y0 + H / 2, sz));
+      for (const sz of [-D2 / 2 + 0.3, D2 / 2 - 0.3]) h.add(box(0.34, H, 0.34, timberM, -fxx, y0 + H / 2, sz));
+      h.add(box(W2 + 0.3, 0.36, D2 + 0.2, timberM, 0, y0 + 3.25, 0));
+      h.add(box(W2 + 0.3, 0.3, D2 + 0.2, timberM, 0, y0 + H - 0.14, 0));
       for (const sz of [-3.4, 0, 3.4]) {
         h.add(box(0.16, 2.55, 2.7, plankM, fxx - face * 0.06, y0 + 0.6 + 1.28, sz));
         h.add(box(0.2, 0.22, 2.9, timberM, fxx - face * 0.06, y0 + 3.28, sz));
@@ -10235,13 +10235,13 @@ vec3 winGlow = vec3(0.0);
       const rh = 1.75, runF = 5.4, runB = 4.4;
       const sF = -face;
       const lenF = Math.hypot(runF, rh), lenB = Math.hypot(runB, rh);
-      const slF = box(lenF, 0.32, D + 1.5, roofM, sF * runF / 2, y0 + H + rh / 2, 0);
+      const slF = box(lenF, 0.32, D2 + 1.5, roofM, sF * runF / 2, y0 + H + rh / 2, 0);
       slF.rotation.z = -sF * Math.atan2(rh, runF);
       h.add(slF);
-      const slB = box(lenB, 0.32, D + 1.3, roofM, -sF * runB / 2, y0 + H + rh / 2, 0);
+      const slB = box(lenB, 0.32, D2 + 1.3, roofM, -sF * runB / 2, y0 + H + rh / 2, 0);
       slB.rotation.z = - -sF * Math.atan2(rh, runB);
       h.add(slB);
-      h.add(box(0.62, 0.44, D + 1.56, lambert(3817283), 0, y0 + H + rh + 0.1, 0));
+      h.add(box(0.62, 0.44, D2 + 1.56, lambert(3817283), 0, y0 + H + rh + 0.1, 0));
       for (const sz of [-3.6, 0, 3.6]) {
         const br = box(1.9, 0.2, 0.2, timberM, fxx + sF * 0.85, y0 + H - 0.5, sz);
         h.add(br);
@@ -10249,7 +10249,7 @@ vec3 winGlow = vec3(0.0);
         br2.rotation.z = sF * 0.55;
         h.add(br2);
       }
-      h.add(box(0.16, 0.26, D + 1.5, timberM, fxx + sF * 1.62, y0 + H - 0.1, 0));
+      h.add(box(0.16, 0.26, D2 + 1.5, timberM, fxx + sF * 1.62, y0 + H - 0.1, 0));
       const lx = fxx + sF * 1.05;
       for (const sz of [-3.4, 0, 3.4]) {
         h.add(cyl(0.03, 0.03, 0.5, 4, timberM, lx, y0 + H - 0.45, sz));
@@ -10266,39 +10266,39 @@ vec3 winGlow = vec3(0.0);
       const wallM = o.wallM || lambert(14472904), timberM = o.timberM || lambert(6112818), tileM = o.tileM || lambert(4672592);
       const lanternM = o.lanternM || lambert(14169386, 16726560, 1.25);
       const yb = o.yb !== void 0 ? o.yb : 0;
-      const W = 7.2, D = 9.2, floorY = yb + 1.55;
+      const W2 = 7.2, D2 = 9.2, floorY = yb + 1.55;
       const h = new THREE2.Group();
       const woodM = WOODWALL_M(), latticeM = LATTICE_M(), railM = lmTexMat("woodrail", 2, 1);
-      for (const sz of [-D / 2 + 0.5, -1.55, 1.55, D / 2 - 0.5]) {
-        h.add(box(0.3, 1.75, 0.3, timberM, W / 2 - 0.35, yb + 0.85, sz));
-        h.add(box(0.3, 1.75, 0.3, timberM, -W / 2 + 0.35, yb + 0.85, sz));
-        h.add(box(0.22, 0.22, W - 0.5, timberM, 0, floorY - 0.35, sz));
-        const br = box(0.2, 0.2, 1.9, timberM, W / 2 - 0.3, floorY - 0.85, sz);
+      for (const sz of [-D2 / 2 + 0.5, -1.55, 1.55, D2 / 2 - 0.5]) {
+        h.add(box(0.3, 1.75, 0.3, timberM, W2 / 2 - 0.35, yb + 0.85, sz));
+        h.add(box(0.3, 1.75, 0.3, timberM, -W2 / 2 + 0.35, yb + 0.85, sz));
+        h.add(box(0.22, 0.22, W2 - 0.5, timberM, 0, floorY - 0.35, sz));
+        const br = box(0.2, 0.2, 1.9, timberM, W2 / 2 - 0.3, floorY - 0.85, sz);
         br.rotation.x = 0.72;
         h.add(br);
       }
-      h.add(box(W + 2, 0.26, D + 0.4, timberM, 0.55, floorY, 0));
-      h.add(box(W, 3.55, D, woodM, 0, floorY + 1.9, 0));
+      h.add(box(W2 + 2, 0.26, D2 + 0.4, timberM, 0.55, floorY, 0));
+      h.add(box(W2, 3.55, D2, woodM, 0, floorY + 1.9, 0));
       for (const sz of [-3, 0, 3]) {
-        h.add(box(0.16, 1.55, 2.2, latticeM, W / 2 + 0.03, floorY + 2.35, sz));
+        h.add(box(0.16, 1.55, 2.2, latticeM, W2 / 2 + 0.03, floorY + 2.35, sz));
       }
-      const pxEdge = W / 2 + 1.5;
-      for (const sz of [-D / 2, -1.55, 1.55, D / 2]) h.add(box(0.26, 3.6, 0.26, timberM, pxEdge, floorY + 1.85, sz));
-      h.add(box(0.12, 0.9, D + 0.2, railM, pxEdge, floorY + 0.62, 0));
-      h.add(box(0.16, 0.14, D + 0.3, timberM, pxEdge, floorY + 1.12, 0));
-      for (const sz of [-D / 2, D / 2]) {
-        h.add(box(1.6, 0.12, 0.9, railM, W / 2 + 0.75, floorY + 0.62, sz));
-        h.add(box(1.7, 0.14, 0.16, timberM, W / 2 + 0.75, floorY + 1.12, sz));
+      const pxEdge = W2 / 2 + 1.5;
+      for (const sz of [-D2 / 2, -1.55, 1.55, D2 / 2]) h.add(box(0.26, 3.6, 0.26, timberM, pxEdge, floorY + 1.85, sz));
+      h.add(box(0.12, 0.9, D2 + 0.2, railM, pxEdge, floorY + 0.62, 0));
+      h.add(box(0.16, 0.14, D2 + 0.3, timberM, pxEdge, floorY + 1.12, 0));
+      for (const sz of [-D2 / 2, D2 / 2]) {
+        h.add(box(1.6, 0.12, 0.9, railM, W2 / 2 + 0.75, floorY + 0.62, sz));
+        h.add(box(1.7, 0.14, 0.16, timberM, W2 / 2 + 0.75, floorY + 1.12, sz));
       }
       const rh = 1.65, runF = 5.4, runB = 4.6;
       const lenF = Math.hypot(runF, rh), lenB = Math.hypot(runB, rh);
-      const slF = box(lenF, 0.3, D + 1.5, lmTexMat("roof", 2, 2), runF / 2 - 0.25, floorY + 3.7 + rh / 2, 0);
+      const slF = box(lenF, 0.3, D2 + 1.5, lmTexMat("roof", 2, 2), runF / 2 - 0.25, floorY + 3.7 + rh / 2, 0);
       slF.rotation.z = -Math.atan2(rh, runF);
       h.add(slF);
-      const slB = box(lenB, 0.3, D + 1.3, lmTexMat("roof", 2, 2), -runB / 2 + 0.25, floorY + 3.7 + rh / 2, 0);
+      const slB = box(lenB, 0.3, D2 + 1.3, lmTexMat("roof", 2, 2), -runB / 2 + 0.25, floorY + 3.7 + rh / 2, 0);
       slB.rotation.z = Math.atan2(rh, runB);
       h.add(slB);
-      h.add(box(0.6, 0.42, D + 1.56, lambert(3817283), 0, floorY + 3.7 + rh + 0.08, 0));
+      h.add(box(0.6, 0.42, D2 + 1.56, lambert(3817283), 0, floorY + 3.7 + rh + 0.08, 0));
       for (const sz of [-2.8, 2.8]) {
         const lan = new THREE2.Mesh(new THREE2.SphereGeometry(0.32, 10, 8), lanternM);
         lan.position.set(pxEdge - 0.5, floorY + 2.5, sz);
@@ -11042,6 +11042,514 @@ vec3 winGlow = vec3(0.0);
     return { ...a, ...b, ...c, ...d };
   }
 
+  // src/city/components.js
+  var COMPONENT_GRID_SIZE = 4;
+  var PIECE_TYPES = ["floor", "wall", "core", "lintel", "trim"];
+  var FORM_TYPES = ["box", "slab", "column", "beam"];
+  var SUPPORT_TYPES = /* @__PURE__ */ new Set(["floor", "wall", "core", "lintel"]);
+  var isNum = (v) => typeof v === "number" && Number.isFinite(v);
+  var round = (v, n = 4) => Math.round(v * 10 ** n) / 10 ** n;
+  function cellKeyOf(x, z, size = COMPONENT_GRID_SIZE) {
+    return Math.floor(x / size) + "," + Math.floor(z / size);
+  }
+  function normPiece(p, house, index) {
+    const type = String(p.type || "");
+    const floor = Number(p.floor);
+    const x = Number(p.x), z = Number(p.z);
+    const w = Number(p.w ?? 1), d = Number(p.d ?? p.thickness ?? 0.2), h = Number(p.h ?? 1);
+    const thickness = Number(p.thickness ?? Math.min(w, d, h));
+    return {
+      id: String(p.id || `${house.id}:p${index}`),
+      houseId: house.id,
+      type,
+      form: String(p.form || (type === "floor" ? "slab" : type === "core" ? "column" : type === "lintel" ? "beam" : "box")),
+      floor,
+      x: round(x),
+      z: round(z),
+      w: round(w),
+      d: round(d),
+      h: round(h),
+      thickness: round(thickness),
+      materialId: String(p.materialId || ""),
+      loadWeight: Number(p.loadWeight ?? (SUPPORT_TYPES.has(type) ? 1 : 0)),
+      tags: Array.isArray(p.tags) ? p.tags.map(String) : []
+    };
+  }
+  function createHouse({ id, x = -3650, z = 830, rotation = 0, floors = 1, name = "" } = {}) {
+    if (!id) throw new Error("createHouse: \u7F3A\u5C11 id");
+    const n = Math.max(1, Math.floor(Number(floors) || 1));
+    return { id: String(id), name: String(name), x: Number(x), z: Number(z), rotation: Number(rotation) || 0, floors: n, pieces: [], forms: [] };
+  }
+  function createComponentModel({ gridSize = COMPONENT_GRID_SIZE, district = null } = {}) {
+    const houses = /* @__PURE__ */ new Map();
+    const grid = /* @__PURE__ */ new Map();
+    const pieceById = /* @__PURE__ */ new Map();
+    let built = false;
+    function addHouse(input) {
+      const house = input instanceof Object && input.pieces ? input : createHouse(input);
+      if (houses.has(house.id)) throw new Error(`addHouse: \u91CD\u590D house id ${house.id}`);
+      houses.set(house.id, house);
+      built = false;
+      return house;
+    }
+    function addPiece(houseId, input) {
+      const house = houses.get(houseId);
+      if (!house) throw new Error(`addPiece: \u672A\u77E5 house ${houseId}`);
+      const piece = normPiece(input || {}, house, house.pieces.length);
+      if (pieceById.has(piece.id)) throw new Error(`addPiece: \u91CD\u590D piece id ${piece.id}`);
+      house.pieces.push(piece);
+      pieceById.set(piece.id, piece);
+      built = false;
+      return piece;
+    }
+    function addForm(houseId, form) {
+      const house = houses.get(houseId);
+      if (!house) throw new Error(`addForm: \u672A\u77E5 house ${houseId}`);
+      const f = {
+        id: String(form.id || `${houseId}:f${house.forms.length}`),
+        type: String(form.type || "box"),
+        floor: Number(form.floor ?? 0),
+        pieceIds: Array.isArray(form.pieceIds) ? form.pieceIds.map(String) : []
+      };
+      house.forms.push(f);
+      return f;
+    }
+    function buildGrid() {
+      grid.clear();
+      for (const [houseId, house] of houses) {
+        for (const p of house.pieces) {
+          p.houseId = houseId;
+          const k = cellKeyOf(p.x, p.z, gridSize);
+          let set = grid.get(k);
+          if (!set) {
+            set = /* @__PURE__ */ new Set();
+            grid.set(k, set);
+          }
+          set.add(p.id);
+        }
+      }
+      built = true;
+      return grid;
+    }
+    function ensureGrid() {
+      if (!built) buildGrid();
+    }
+    function queryGrid(x, z) {
+      ensureGrid();
+      const k = cellKeyOf(x, z, gridSize);
+      return Array.from(grid.get(k) || [], (id) => pieceById.get(id));
+    }
+    function supportCounts(houseOrId, removedIds = null) {
+      const house = typeof houseOrId === "string" ? houses.get(houseOrId) : houseOrId;
+      if (!house) throw new Error("supportCounts: \u672A\u77E5 house");
+      const removed = removedIds ? new Set(removedIds) : null;
+      const counts = new Array(house.floors).fill(0);
+      const left = new Array(house.floors).fill(0);
+      for (const p of house.pieces) {
+        if (!SUPPORT_TYPES.has(p.type) || p.loadWeight <= 0) continue;
+        if (!Number.isInteger(p.floor) || p.floor < 0 || p.floor >= house.floors) continue;
+        counts[p.floor]++;
+        if (!removed || !removed.has(p.id)) left[p.floor]++;
+      }
+      return { counts, left };
+    }
+    function validate() {
+      const errors = [];
+      const seenIds = /* @__PURE__ */ new Set();
+      if (!(gridSize > 0)) errors.push(`gridSize \u975E\u6CD5: ${gridSize}`);
+      for (const house of houses.values()) {
+        if (!isNum(house.x) || !isNum(house.z)) errors.push(`house ${house.id} \u5750\u6807\u975E\u6CD5`);
+        if (!Number.isInteger(house.floors) || house.floors < 1) errors.push(`house ${house.id} floors \u975E\u6CD5: ${house.floors}`);
+        for (const p of house.pieces) {
+          if (seenIds.has(p.id)) errors.push(`piece id \u91CD\u590D: ${p.id}`);
+          seenIds.add(p.id);
+          if (!PIECE_TYPES.includes(p.type)) errors.push(`${p.id}: \u672A\u77E5 type ${p.type}`);
+          if (!Number.isInteger(p.floor) || p.floor < 0 || p.floor >= house.floors) errors.push(`${p.id}: floor=${p.floor} \u8D8A\u754C\uFF08house floors=${house.floors}\uFF09`);
+          if (!isNum(p.x) || !isNum(p.z)) errors.push(`${p.id}: \u5750\u6807\u975E\u6CD5`);
+          if (!(p.w > 0) || !(p.d > 0) || !(p.h > 0)) errors.push(`${p.id}: \u5C3A\u5BF8\u5FC5\u987B > 0`);
+          if (!(p.thickness > 0)) errors.push(`${p.id}: \u89C4\u8303\u5316\u539A\u5EA6\u5FC5\u987B > 0`);
+          if (!p.materialId) errors.push(`${p.id}: \u7F3A\u5C11 materialId`);
+          if (!(p.loadWeight >= 0)) errors.push(`${p.id}: loadWeight \u5FC5\u987B >= 0`);
+        }
+        const houseIds = new Set(house.pieces.map((p) => p.id));
+        for (const f of house.forms) {
+          if (!FORM_TYPES.includes(f.type)) errors.push(`${f.id}: \u672A\u77E5 form.type ${f.type}`);
+          for (const pid of f.pieceIds) if (!houseIds.has(pid)) errors.push(`${f.id}: \u5F15\u7528\u4E0D\u5B58\u5728\u7684 piece \u6216\u4E0D\u5C5E\u4E8E\u672C house: ${pid}`);
+        }
+      }
+      ensureGrid();
+      for (const [pid, p] of pieceById) {
+        const k = cellKeyOf(p.x, p.z, gridSize);
+        if (!grid.get(k) || !grid.get(k).has(pid)) errors.push(`\u7F51\u683C\u672A\u767B\u8BB0 ${pid} @ ${k}`);
+      }
+      const pieceCount = pieceById.size;
+      const cellCount = grid.size;
+      let supportTotal = 0;
+      for (const h of houses.values()) supportTotal += supportCounts(h).counts.reduce((a, b) => a + b, 0);
+      return { ok: errors.length === 0, errors, stats: { houses: houses.size, pieces: pieceCount, cells: cellCount, gridSize, supportTotal } };
+    }
+    function snapshot() {
+      ensureGrid();
+      return {
+        gridSize,
+        district: district ? JSON.parse(JSON.stringify(district)) : district,
+        houses: Array.from(houses.values(), (h) => JSON.parse(JSON.stringify(h))),
+        grid: Array.from(grid.entries()).map(([key, set]) => ({ key, pieces: Array.from(set) })).sort((a, b) => a.key.localeCompare(b.key))
+      };
+    }
+    return { gridSize, district, addHouse, addPiece, addForm, buildGrid, queryGrid, supportCounts, validate, snapshot };
+  }
+
+  // tools/landmarks.mjs
+  var LANDMARKS = [
+    { id: "caideng", name: "\u5F69\u706F\u516C\u56ED", x: -3772, z: 451, r: 110, nb: 72, zone: "\u4E3B\u57CE" },
+    { id: "salt", name: "\u76D0\u4E1A\u5386\u53F2\u535A\u7269\u9986", x: -3559, z: 911, r: 74, nb: 62, zone: "\u4E3B\u57CE" },
+    { id: "shenhai", name: "\u71CA\u6D77\u4E95", x: -1917, z: -1866, r: 64, nb: 54, zone: "\u4E3B\u57CE" },
+    { id: "dinomuseum", name: "\u81EA\u8D21\u6050\u9F99\u535A\u7269\u9986", x: 2060, z: -4330, r: 104, nb: 96, zone: "\u4E3B\u57CE" },
+    { id: "fangte", name: "\u65B9\u7279\u6050\u9F99\u738B\u56FD", x: 1864, z: -4866, r: 134, nb: 126, zone: "\u4E3B\u57CE" },
+    { id: "lanternworld", name: "\u4E2D\u534E\u5F69\u706F\u5927\u4E16\u754C", x: 4108, z: -1258, r: 150, nb: 140, zone: "\u4E3B\u57CE" },
+    { id: "nanhu", name: "\u5357\u6E56\u516C\u56ED", x: -2818, z: 4133, r: 112, nb: 84, zone: "\u4E3B\u57CE" },
+    { id: "laoyan", name: "\u8001\u76D0\u573A1957", x: -2846, z: -1418, r: 88, nb: 82, zone: "\u4E3B\u57CE" },
+    { id: "ziliujing", name: "\u81EA\u6D41\u4E95\u533A\u653F\u5E9C", x: -2952, z: 2194, r: 78, nb: 72, zone: "\u81EA\u6D41\u4E95" },
+    { id: "gongjing", name: "\u8D21\u4E95\u8001\u8857", x: -9370, z: 1046, r: 96, nb: 74, zone: "\u8D21\u4E95" },
+    { id: "zhangboqing", name: "\u5F20\u5BB6\u82B1\u56ED", x: -8749, z: 1828, r: 72, nb: 68, zone: "\u8D21\u4E95" },
+    { id: "aiye", name: "\u827E\u53F6\u53E4\u9547", x: -12388, z: 409, r: 72, nb: 62, zone: "\u8D21\u4E95" },
+    { id: "wangyemiao", name: "\u738B\u7237\u5E99", x: -3625, z: 1198, r: 58, nb: 52, zone: "\u81EA\u6D41\u4E95" },
+    { id: "cldmuseum", name: "\u4E2D\u56FD\u5F69\u706F\u535A\u7269\u9986", x: -3759, z: 623, r: 56, nb: 46, zone: "\u81EA\u6D41\u4E95" },
+    { id: "zilaostreet", name: "\u81EA\u6D41\u4E95\u8001\u8857", x: -3560, z: 800, r: 48, nb: 38, zone: "\u81EA\u6D41\u4E95" }
+  ];
+  var LM_BY_ID = Object.fromEntries(LANDMARKS.map((l) => [l.id, l]));
+  var NOBUILD = LANDMARKS.map((l) => [l.x, l.z, l.nb]);
+  var LANDMARK_XY = Object.fromEntries(LANDMARKS.map((l) => [l.id, [l.x, l.z]]));
+  var MODEL_DISTRICT = { id: "model-district", name: "\u6A21\u8303\u8857\u533A", cx: -3650, cz: 830, r: 520 };
+
+  // src/city/sample-house.js
+  var SAMPLE_HOUSE_ID = "sample-a5b";
+  var SAMPLE_HOUSE_FLOORS = 3;
+  var SAMPLE_HOUSE_SITE = Object.freeze({ x: MODEL_DISTRICT.cx, z: MODEL_DISTRICT.cz + 20, rotation: 0 });
+  var W = 10;
+  var D = 8;
+  var FLOOR_H = 3.2;
+  var SLAB_H = 0.22;
+  var WALL_H = FLOOR_H - SLAB_H;
+  var WALL_T = 0.3;
+  var CORE = 1.4;
+  var BASE_H = 0.6;
+  var MATERIAL_COLORS = {
+    "concrete-base": 8355706,
+    "concrete-slab": 10263704,
+    "timber-wall": 14272942,
+    "brick-core": 11561551,
+    "timber-lintel": 8017462,
+    "wood-trim": 9399109,
+    "roof-tile": 6244926
+  };
+  var BOX_FACES = [
+    { n: [1, 0, 0], v: [[1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1]] },
+    { n: [-1, 0, 0], v: [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]] },
+    { n: [0, 1, 0], v: [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]] },
+    { n: [0, -1, 0], v: [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]] },
+    { n: [0, 0, 1], v: [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]] },
+    { n: [0, 0, -1], v: [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]] }
+  ];
+  function appendBox(out, cx, cy, cz, w, h, d) {
+    const base = out.positions.length / 3;
+    for (const face of BOX_FACES) {
+      const first = out.positions.length / 3;
+      for (const [sx, sy, sz] of face.v) {
+        out.positions.push(cx + sx * w / 2, cy + sy * h / 2, cz + sz * d / 2);
+        out.normals.push(face.n[0], face.n[1], face.n[2]);
+      }
+      out.indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    }
+    return base;
+  }
+  function buildSampleHouseModel(district = MODEL_DISTRICT) {
+    const { x: x0, z: z0 } = SAMPLE_HOUSE_SITE;
+    const model = createComponentModel({ gridSize: 4, district });
+    const house = model.addHouse(createHouse({
+      id: SAMPLE_HOUSE_ID,
+      name: "A5b \u6784\u4EF6\u6837\u677F\u697C",
+      x: x0,
+      z: z0,
+      rotation: SAMPLE_HOUSE_SITE.rotation,
+      floors: SAMPLE_HOUSE_FLOORS
+    }));
+    model.addPiece(SAMPLE_HOUSE_ID, {
+      id: "base-plinth",
+      type: "floor",
+      floor: 0,
+      x: x0,
+      z: z0,
+      w: W + 0.6,
+      d: D + 0.6,
+      h: BASE_H,
+      thickness: BASE_H,
+      materialId: "concrete-base",
+      loadWeight: 1,
+      tags: ["foundation"]
+    });
+    for (let l = 0; l < SAMPLE_HOUSE_FLOORS; l++) {
+      const boxPieces = [];
+      boxPieces.push(model.addPiece(SAMPLE_HOUSE_ID, {
+        id: `f${l}-slab`,
+        type: "floor",
+        floor: l,
+        x: x0,
+        z: z0,
+        w: W,
+        d: D,
+        h: SLAB_H,
+        thickness: SLAB_H,
+        materialId: "concrete-slab",
+        loadWeight: 1,
+        tags: ["slab"]
+      }).id);
+      const walls = [
+        ["n", x0, z0 + D / 2 - WALL_T / 2, W, WALL_T],
+        ["s", x0, z0 - D / 2 + WALL_T / 2, W, WALL_T],
+        ["e", x0 + W / 2 - WALL_T / 2, z0, WALL_T, D - 2 * WALL_T],
+        ["w", x0 - W / 2 + WALL_T / 2, z0, WALL_T, D - 2 * WALL_T]
+      ];
+      for (const [tag, x, z, w, d] of walls) {
+        boxPieces.push(model.addPiece(SAMPLE_HOUSE_ID, {
+          id: `f${l}-wall-${tag}`,
+          type: "wall",
+          floor: l,
+          x,
+          z,
+          w,
+          d,
+          h: WALL_H,
+          thickness: WALL_T,
+          materialId: "timber-wall",
+          loadWeight: 1,
+          tags: ["wall"]
+        }).id);
+      }
+      boxPieces.push(model.addPiece(SAMPLE_HOUSE_ID, {
+        id: `f${l}-core`,
+        type: "core",
+        floor: l,
+        x: x0 - 2.2,
+        z: z0 + 1,
+        w: CORE,
+        d: CORE,
+        h: WALL_H,
+        thickness: CORE,
+        materialId: "brick-core",
+        loadWeight: 2,
+        tags: ["core"]
+      }).id);
+      for (const [tag, lx] of [["front", x0 - 1.8], ["rear", x0 + 1.8]]) {
+        boxPieces.push(model.addPiece(SAMPLE_HOUSE_ID, {
+          id: `f${l}-lintel-${tag}`,
+          type: "lintel",
+          floor: l,
+          x: lx,
+          z: z0 - D / 2 + WALL_T / 2,
+          w: 1.8,
+          d: 0.45,
+          h: 0.4,
+          thickness: 0.45,
+          materialId: "timber-lintel",
+          loadWeight: 1,
+          tags: ["lintel"]
+        }).id);
+      }
+      const trims = [
+        ["n", x0, z0 + D / 2 + 0.05, W + 0.4, 0.3],
+        ["s", x0, z0 - D / 2 - 0.05, W + 0.4, 0.3],
+        ["e", x0 + W / 2 + 0.05, z0, 0.3, D - 0.2],
+        ["w", x0 - W / 2 - 0.05, z0, 0.3, D - 0.2]
+      ];
+      for (const [tag, x, z, w, d] of trims) {
+        boxPieces.push(model.addPiece(SAMPLE_HOUSE_ID, {
+          id: `f${l}-trim-${tag}`,
+          type: "trim",
+          floor: l,
+          x,
+          z,
+          w,
+          d,
+          h: 0.24,
+          thickness: 0.24,
+          materialId: "wood-trim",
+          loadWeight: 0,
+          tags: ["cornice"]
+        }).id);
+      }
+      model.addForm(SAMPLE_HOUSE_ID, { id: `f${l}-box`, type: "box", floor: l, pieceIds: boxPieces });
+    }
+    model.addPiece(SAMPLE_HOUSE_ID, {
+      id: "roof-slab",
+      type: "trim",
+      floor: SAMPLE_HOUSE_FLOORS - 1,
+      x: x0,
+      z: z0,
+      w: W + 0.5,
+      d: D + 0.5,
+      h: 0.3,
+      thickness: 0.3,
+      materialId: "roof-tile",
+      loadWeight: 0,
+      tags: ["roof"]
+    });
+    model.addForm(SAMPLE_HOUSE_ID, { id: "roof-slab", type: "slab", floor: SAMPLE_HOUSE_FLOORS - 1, pieceIds: ["roof-slab"] });
+    model.buildGrid();
+    const validation = model.validate();
+    const snapshot = model.snapshot();
+    const modelHouse = snapshot.houses[0];
+    const support = model.supportCounts(SAMPLE_HOUSE_ID);
+    const typeCounts = {};
+    for (const p of modelHouse.pieces) typeCounts[p.type] = (typeCounts[p.type] || 0) + 1;
+    const site = { x: SAMPLE_HOUSE_SITE.x, z: SAMPLE_HOUSE_SITE.z, rotation: SAMPLE_HOUSE_SITE.rotation };
+    const districtOk = Math.hypot(site.x - district.cx, site.z - district.cz) <= district.r;
+    return {
+      model,
+      house: modelHouse,
+      validation,
+      info: {
+        id: SAMPLE_HOUSE_ID,
+        floors: modelHouse.floors,
+        pieces: modelHouse.pieces.length,
+        typeCounts,
+        supportCounts: support.counts,
+        supportLeft: support.left,
+        supportTotal: support.counts.reduce((a, b) => a + b, 0),
+        forms: modelHouse.forms.length,
+        cells: validation.stats.cells,
+        modelOk: validation.ok,
+        errors: validation.errors,
+        site,
+        district: { id: district.id, name: district.name, cx: district.cx, cz: district.cz, r: district.r },
+        districtOk
+      }
+    };
+  }
+  function createSampleHouse({ THREE: THREE2, getScene, groundH }) {
+    const built = buildSampleHouseModel();
+    const getSc = () => typeof getScene === "function" ? getScene() : null;
+    const house = built.house;
+    const x0 = SAMPLE_HOUSE_SITE.x, z0 = SAMPLE_HOUSE_SITE.z;
+    const gs = [groundH(x0, z0)];
+    for (const [ox, oz] of [[W / 2 + 0.3, D / 2 + 0.3], [-W / 2 - 0.3, D / 2 + 0.3], [W / 2 + 0.3, -D / 2 - 0.3], [-W / 2 - 0.3, -D / 2 - 0.3]]) gs.push(groundH(x0 + ox, z0 + oz));
+    const baseY = Math.min(...gs) - 0.05;
+    const baseTop = baseY + BASE_H;
+    const topY = baseTop + SAMPLE_HOUSE_FLOORS * FLOOR_H;
+    const buckets = /* @__PURE__ */ new Map();
+    for (const p of house.pieces) {
+      const tags = p.tags || [];
+      let cy;
+      if (tags.includes("foundation")) cy = baseY + p.h / 2;
+      else if (tags.includes("roof")) cy = topY + p.h / 2;
+      else if (p.type === "floor") cy = baseTop + p.floor * FLOOR_H + p.h / 2;
+      else if (p.type === "wall" || p.type === "core") cy = baseTop + p.floor * FLOOR_H + SLAB_H + p.h / 2;
+      else if (p.type === "lintel") cy = baseTop + (p.floor + 1) * FLOOR_H - 0.6 + p.h / 2;
+      else cy = baseTop + (p.floor + 1) * FLOOR_H - 0.12;
+      let b = buckets.get(p.materialId);
+      if (!b) {
+        b = { positions: [], normals: [], indices: [] };
+        buckets.set(p.materialId, b);
+      }
+      appendBox(b, p.x, cy, p.z, p.w, p.h, p.d);
+    }
+    const group = new THREE2.Group();
+    group.name = "A5B:" + SAMPLE_HOUSE_ID;
+    group.userData.zgSampleHouse = { id: SAMPLE_HOUSE_ID, site: built.info.site, floors: built.info.floors, pieces: built.info.pieces };
+    const meshes = [], backups = [];
+    let tris = 0;
+    for (const [materialId, b] of buckets) {
+      const geo = new THREE2.BufferGeometry();
+      geo.setAttribute("position", new THREE2.Float32BufferAttribute(b.positions, 3));
+      geo.setAttribute("normal", new THREE2.Float32BufferAttribute(b.normals, 3));
+      geo.setIndex(b.indices);
+      geo.computeBoundingSphere();
+      geo.computeBoundingBox();
+      const mat = new THREE2.MeshLambertMaterial({ color: MATERIAL_COLORS[materialId] || 13421772 });
+      mat.name = "a5b:" + materialId;
+      const mesh = new THREE2.Mesh(geo, mat);
+      mesh.name = "A5B:" + SAMPLE_HOUSE_ID + ":" + materialId;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      meshes.push(mesh);
+      backups.push(geo.index.array.slice());
+      tris += geo.index.count / 3;
+    }
+    let demolished = false;
+    function checksum() {
+      let h = 2166136261 >>> 0;
+      for (const m of meshes) {
+        const a = m.geometry.index.array;
+        h ^= a.length & 65535;
+        h = Math.imul(h, 16777619) >>> 0;
+        for (let i = 0; i < a.length; i++) {
+          const v = a[i];
+          h ^= v & 255;
+          h = Math.imul(h, 16777619) >>> 0;
+          h ^= v >>> 8 & 255;
+          h = Math.imul(h, 16777619) >>> 0;
+        }
+      }
+      return ("00000000" + (h >>> 0).toString(16)).slice(-8);
+    }
+    const initialChecksum = checksum();
+    function stats() {
+      const cs = checksum();
+      const sc = getSc();
+      const enabled = !!(sc && group.parent === sc);
+      return {
+        ...built.info,
+        enabled,
+        demolished,
+        built: true,
+        state: demolished ? "demolished" : enabled ? "visible" : "off",
+        meshes: meshes.length,
+        tris: Math.round(tris * 100) / 100,
+        materials: meshes.map((m) => m.material.name),
+        baseY: Math.round(baseY * 1e3) / 1e3,
+        baseTop: Math.round(baseTop * 1e3) / 1e3,
+        topY: Math.round(topY * 1e3) / 1e3,
+        checksum: cs,
+        initialChecksum,
+        checksumOk: cs === initialChecksum
+      };
+    }
+    function setEnabled(on) {
+      const sc = getSc();
+      if (on) {
+        if (sc && group.parent !== sc) sc.add(group);
+      } else if (sc && group.parent === sc) sc.remove(group);
+      return stats();
+    }
+    function demolish() {
+      if (!demolished) {
+        for (const m of meshes) {
+          const attr = m.geometry.index;
+          attr.array.fill(0);
+          attr.needsUpdate = true;
+        }
+        group.visible = false;
+        demolished = true;
+      }
+      return stats();
+    }
+    function rebuild() {
+      if (demolished) {
+        for (let i = 0; i < meshes.length; i++) {
+          const attr = meshes[i].geometry.index;
+          attr.array.set(backups[i]);
+          attr.needsUpdate = true;
+        }
+        group.visible = true;
+        demolished = false;
+      }
+      return stats();
+    }
+    return { group, meshes, setEnabled, demolish, rebuild, stats, checksum };
+  }
+
   // src/render/static-chunks.js
   var quantile = (arr, p) => {
     const s = arr.slice().sort((a, b) => a - b);
@@ -11514,10 +12022,10 @@ vec3 winGlow = vec3(0.0);
       for (let j = 0; j < TERR.nz; j++) zs.push(TERR.z0 + j * TERR.dz);
       xs.push(TERR.x0 + (TERR.nx - 1) * TERR.dx + 4200, TERR.x0 + (TERR.nx - 1) * TERR.dx + 14e3);
       zs.push(TERR.z0 + (TERR.nz - 1) * TERR.dz + 4200, TERR.z0 + (TERR.nz - 1) * TERR.dz + 14e3);
-      const W = xs.length, H = zs.length;
-      const pos = new Float32Array(W * H * 3), col = new Float32Array(W * H * 3), uv = new Float32Array(W * H * 2);
-      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-        const x = xs[i], z = zs[j], y = terrSample(x, z), k = j * W + i;
+      const W2 = xs.length, H = zs.length;
+      const pos = new Float32Array(W2 * H * 3), col = new Float32Array(W2 * H * 3), uv = new Float32Array(W2 * H * 2);
+      for (let j = 0; j < H; j++) for (let i = 0; i < W2; i++) {
+        const x = xs[i], z = zs[j], y = terrSample(x, z), k = j * W2 + i;
         pos[k * 3] = x;
         pos[k * 3 + 1] = y;
         pos[k * 3 + 2] = z;
@@ -11531,8 +12039,8 @@ vec3 winGlow = vec3(0.0);
         uv[k * 2 + 1] = z / 76.9;
       }
       const idx = [];
-      for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
-        const a = j * W + i, b = (j + 1) * W + i, c = a + 1, d = b + 1;
+      for (let j = 0; j < H - 1; j++) for (let i = 0; i < W2 - 1; i++) {
+        const a = j * W2 + i, b = (j + 1) * W2 + i, c = a + 1, d = b + 1;
         idx.push(a, b, c, b, d, c);
       }
       const geo = new THREE2.BufferGeometry();
@@ -14531,14 +15039,14 @@ vec3 winGlow = vec3(0.0);
       const c = $("bigMap");
       if (!c) return;
       const ctx = c.getContext("2d");
-      const W = c.width, H = c.height;
+      const W2 = c.width, H = c.height;
       clampMapView();
-      const span = mapSpan(), k = W / span;
+      const span = mapSpan(), k = W2 / span;
       const sx = mapView.cx - span / 2, sy = mapView.cy - span / 2;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, W, H);
+      ctx.clearRect(0, 0, W2, H);
       ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(bigMapCanvas, sx, sy, span, span, 0, 0, W, H);
+      ctx.drawImage(bigMapCanvas, sx, sy, span, span, 0, 0, W2, H);
       if (mapView.zoom >= 2.2) {
         const step = mapView.zoom >= 5 ? 12.5 : 25;
         ctx.strokeStyle = "rgba(190,220,255,.08)";
@@ -14552,7 +15060,7 @@ vec3 winGlow = vec3(0.0);
         for (let gy = Math.floor(sy / step) * step; gy <= sy + span; gy += step) {
           const py = (gy - sy) * k;
           ctx.moveTo(0, py);
-          ctx.lineTo(W, py);
+          ctx.lineTo(W2, py);
         }
         ctx.stroke();
       }
@@ -14562,7 +15070,7 @@ vec3 winGlow = vec3(0.0);
         const [mx, mz] = w2m(p.x, p.z);
         p.px = (mx - sx) * k;
         p.pz = (mz - sy) * k;
-        if (p.px < -30 || p.px > W + 30 || p.pz < -30 || p.pz > H + 30) continue;
+        if (p.px < -30 || p.px > W2 + 30 || p.pz < -30 || p.pz > H + 30) continue;
         const zf = 1 + Math.min(0.75, (mapView.zoom - 1) * 0.16);
         const rr = (p.major ? 8 : 5) * (p.major ? zf : Math.min(1.4, zf));
         ctx.beginPath();
@@ -14584,7 +15092,7 @@ vec3 winGlow = vec3(0.0);
       const plx = getPlayer().inCar ? getPlayer().inCar.x : getPlayer().pos.x, plz = getPlayer().inCar ? getPlayer().inCar.z : getPlayer().pos.z;
       const [pmx, pmz] = w2m(plx, plz);
       const ppx = (pmx - sx) * k, ppy = (pmz - sy) * k;
-      if (ppx > -24 && ppx < W + 24 && ppy > -24 && ppy < H + 24) {
+      if (ppx > -24 && ppx < W2 + 24 && ppy > -24 && ppy < H + 24) {
         ctx.beginPath();
         ctx.arc(ppx, ppy, 7, 0, TAU);
         ctx.fillStyle = "#ff5a4a";
@@ -14604,8 +15112,8 @@ vec3 winGlow = vec3(0.0);
     }
     function zoomMapAt(factor, cx, cy) {
       const c = $("bigMap");
-      const W = c.width, H = c.height;
-      const fx = clamp((cx === void 0 ? W / 2 : cx) / W, 0, 1), fy = clamp((cy === void 0 ? H / 2 : cy) / H, 0, 1);
+      const W2 = c.width, H = c.height;
+      const fx = clamp((cx === void 0 ? W2 / 2 : cx) / W2, 0, 1), fy = clamp((cy === void 0 ? H / 2 : cy) / H, 0, 1);
       const span0 = mapSpan();
       const mx = mapView.cx - span0 / 2 + fx * span0, my = mapView.cy - span0 / 2 + fy * span0;
       const nz = clamp(mapView.zoom * factor, MAP_ZOOM_MIN, MAP_ZOOM_MAX);
@@ -16279,6 +16787,7 @@ vec3 winGlow = vec3(0.0);
     }
     const chunkCuller = createChunkCuller(THREE);
     let landmarkLod = null;
+    let sampleHouse = null;
     const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, getWaterMat, layerOffset } = createTerrainBuild({
       chunkCuller,
       THREE,
@@ -17325,6 +17834,11 @@ void main(){
       state.timeIdx = params.has("time") ? clamp(parseInt(params.get("time")) || 0, 0, 2) : 0;
       applyTime();
       initInput();
+      const ensureSampleHouse = () => {
+        if (!sampleHouse) sampleHouse = createSampleHouse({ THREE, getScene: () => scene, groundH });
+        return sampleHouse;
+      };
+      if (params.has("a5b") && params.get("a5b") !== "0") ensureSampleHouse().setEnabled(true);
       setLoad(100, "\u76D0\u90FD\u5DF2\u5C31\u7EEA");
       $("btnStart").disabled = false;
       const qb = document.createElement("button");
@@ -17355,6 +17869,19 @@ void main(){
         buildingLod: () => buildingLodStats(),
         landmarkChunk: () => window.__zgLandmarkChunkStat || null,
         landmarkLod: () => window.__zgLandmarkLodStat || null,
+        // V4.0 A5b：独立样板楼调试接口（默认关；首次访问才创建；stats 含构件数/层数/支撑计数/index 校验和）
+        sampleHouse: {
+          stats: () => ensureSampleHouse().stats(),
+          enable: () => ensureSampleHouse().setEnabled(true),
+          disable: () => ensureSampleHouse().setEnabled(false),
+          toggle: (on) => {
+            const s = ensureSampleHouse();
+            return s.setEnabled(on === void 0 ? !s.stats().enabled : !!on);
+          },
+          demolish: () => ensureSampleHouse().demolish(),
+          rebuild: () => ensureSampleHouse().rebuild(),
+          checksum: () => ensureSampleHouse().stats().checksum
+        },
         cameraPos: () => camera.position.toArray(),
         spatialIndex: () => spatialIndex.snapshot(),
         frustumAudit: (detailLimit = 0) => spatialIndex.auditScene(scene, detailLimit),
