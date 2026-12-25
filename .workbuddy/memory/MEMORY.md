@@ -121,3 +121,8 @@
 - `vendor/three.min.js` 已为 r180 IIFE（701,245 B / sha256 12e14cff…2a8b），`build-guard` 锁 r180 并兼容 `window.THREE`；legacy 兼容层在 `src/game.js:39-56`（CM off + LinearSRGB + 主光×π + `lights_pars_begin` 恢复 r128 点光衰减），`effects.js:243` 点光 ×π。
 - 透明双面材质 56/56 锁 `forceSinglePass:true` 抵消 r180 双 pass；`dist/index.html` 写 `zg-dist-stamp`，`perf`/`smoke` 启动前断言新鲜度（三处 computeDistStamp 逐字一致，当前抽公共模块待办 P3-R24-3）。
 - shadow-ab r128→r180 有 2.43%–6.163% over8 非零差（目检无退化，根因 Lambert 顶点光改片元光），A6-2 应建 r180 自比基线并定容差（P3-R24-1）。
+
+### R25（2026-12-25 21:50）：A6-2 通过（P0/P1/P2=0，H-005 销账，进入 A5b）
+- `tools/perf-result.json` 已为干净家机 GTX 1050 Ti / high 基线（trisAvgCached 1,770,920/1,690,233/1,465,447/1,304,860，均值 1,557,865）；R17 mid 门槛口径仍独立，勿与 high 基线混用。
+- `flicker:v3` 默认 maxPct+0.10pp 门禁并输出临时文件；`perf-baseline.json` 新增 fpsGate（仅 GTX 1050 Ti 硬门槛，其他 GPU 仅 WARN）；`shadow-ab --gate` 容差 meanAbs≤2.0/max≤130/over8≤7%/over32≤0.3%；`tools/dist-stamp.mjs` 为 stamp 单一实现。
+- **取证纠正**：`verify:ground --gate` 只读（`WRITE=!(GATE&&!argv.includes('--out'))`）；刷新 3 个桥/水诊断 JSON 仅 date 的是 `npm run verify:data`，不要误归因。
