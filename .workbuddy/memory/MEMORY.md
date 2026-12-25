@@ -25,6 +25,7 @@
 - **单一在线主文件（2026-12-25 09:33 用户拍板，已定案）**：**deck 账号节点 `R19F732FxRdJVdojhEwuWg`**（空间 `yLX7B8BQY18UfTrvwLD6AX`，文档名 `守护盐都_工作进度主文件_2026-12-23`，链接 https://www.workbuddy.cn/space/d/R19F732FxRdJVdojhEwuWg ）。Nacht 已在工程里提交添加到 deck 在线资料库的权限请求；**两个 session 今后都同步到 `R19F…`**。
 - **授权落地（2026-12-25 09:44 用户确认）**：用户已在 WorkBuddy 界面把 `R19F…` **这份主文件**授权给 Nacht（文档级）。09:40 曾提出「整个资料库/空间 `yLX7B8BQY18UfTrvwLD6AX` 级授权」，实际落地为文档级，空间级未确认；后续若需共用其他文档，按文档逐一授权即可。Reviewer 侧工具没有空间/文档权限管理接口，不代授权。
   - 背景：2026-12-24 22:20–2026-12-25 09:33 期间因权限分叉，Nacht 曾临时使用其个人空间节点 `JWRpxzTTWGeULRnUqiA5sL`（内容停在 R10）；deck session 于 09:38 已把本地 R10–R13 纯追加回填 `R19F…`（94,379 B，`updated:true`）。**`JWR…` 自 2026-12-25 09:33 起停用、不再写入**。
+  - **2026-12-25 20:20 实测：Nacht 读 `R19F…` 已成功（101,988 字符，尾部与本地 R21 条目一致）**——deck 文档级授权生效；同步仍按下方「下载在线基底 → 追加本地新段落 → 覆盖上传」执行，写回前先确认用户是否改了在线。
   - 两个 session 同步时都以 `R19F…` 的在线导出为基底（`mcp__space-mount__library_download` file_id `library_R19F732FxRdJVdojhEwuWg`），核对最后一条条目与本地一致后，在其末尾追加本地新段落 → `LibraryUpload` 带 `file_id=library_R19F732FxRdJVdojhEwuWg`、`file_name=守护盐都_工作进度主文件_2026-12-23.md` 覆盖。
 - 若某侧对 `R19F…` 仍报 `12607 permission denied`，说明协作者权限尚未生效：先告知用户，不要退回写 `JWR…`，避免再次分叉。
 - 先比对在线 `contentVersion` / 导出内容末尾与本地条目，**条目双向核对**（防单边缺失），以较新者为基底整篇覆盖上传
