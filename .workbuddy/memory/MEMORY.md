@@ -116,3 +116,8 @@
 - 5 个隔离探针逐位复现；legacy(CM off + LinearSRGB) + 旧 9 postfx 组合实测成立（40.57/50.30/60.03，glErr 0），无需为亮度切官方 addons。
 - **P2-1 关键点**：r180 PointLight 衰减公式相对 r128 非参数等价（d=10/30/50 仅 2.9%/0.71%/0.46%），2.5b 须重定 `src/fx/effects.js:147` 闪光强度/衰减。
 - `detectThreeRevision` 对 r180 IIFE 返回 null（vm 只查 ctx.THREE，产物写 window.THREE）；包体 701,049/180,657 B 可内联，无 `</script`。
+
+### R24（2026-12-25 21:25）：2.5b 全量引擎升级验收通过（P0/P1/P2=0，进入 A6-2）
+- `vendor/three.min.js` 已为 r180 IIFE（701,245 B / sha256 12e14cff…2a8b），`build-guard` 锁 r180 并兼容 `window.THREE`；legacy 兼容层在 `src/game.js:39-56`（CM off + LinearSRGB + 主光×π + `lights_pars_begin` 恢复 r128 点光衰减），`effects.js:243` 点光 ×π。
+- 透明双面材质 56/56 锁 `forceSinglePass:true` 抵消 r180 双 pass；`dist/index.html` 写 `zg-dist-stamp`，`perf`/`smoke` 启动前断言新鲜度（三处 computeDistStamp 逐字一致，当前抽公共模块待办 P3-R24-3）。
+- shadow-ab r128→r180 有 2.43%–6.163% over8 非零差（目检无退化，根因 Lambert 顶点光改片元光），A6-2 应建 r180 自比基线并定容差（P3-R24-1）。
