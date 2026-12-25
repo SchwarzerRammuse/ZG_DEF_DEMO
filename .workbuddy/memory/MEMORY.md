@@ -15,16 +15,18 @@
 3. 用户说"写入" → 写入 + 提交 + 推送 + 同步在线资料库（一次做完，不分步等确认）
 
 ### 同步在线资料库
-- **主文件节点 `JWRpxzTTWGeULRnUqiA5sL`**（2026-12-24 22:20 起，当前账号 Nacht 个人空间 `yYr47YOYYV0s6g5RB5p9fn`，链接 https://www.workbuddy.cn/space/d/JWRpxzTTWGeULRnUqiA5sL ，已含 R10）
-- 旧节点 `R19F732FxRdJVdojhEwuWg`（个人空间 `yLX7B8BQY18UfTrvwLD6AX`）属账号 **deck**（uid `eb1912a2-7b57-4e73-aeae-711694219960`），当前账号 myRole=`invalid`，读写均 `12607 permission denied`，自己也改不了协作者；除非用户在 deck 账号下授权，否则不再同步旧节点
-- **已在 `workbuddy/进度主文件.md` 顶部与 `workbuddy/README.md` §4-4 留 ⚠️ 给 deck 上线后看**：二选一——① 把 Nacht（uid `72251c4e-c485-4f07-a244-83dd72acb9da`）加为旧节点协作者后把 R10+ 补回旧节点；② 统一改用新节点 `JWRpxzTTWGeULRnUqiA5sL`；并先在 MEMORY.md 本节登记决定（2026-12-24 22:30 用户要求注明）
-- 先比对在线 `contentVersion` 与本地文件时间，**条目双向核对**（防单边缺失），以较新者为基底整篇覆盖上传
-- **不要整篇回写覆盖本地**：从在线取回的内容会带入 `****` 转义残留与列表项多余空行。正确做法是以 `git show main:workbuddy/进度主文件.md` 为基底、只追加本轮段落
+- **两个账号/节点分叉（2026-12-25 09:40 记录，待用户拍板）**：
+  - **deck 账号（本机 uid `eb1912a2-7b57-4e73-aeae-711694219960`，本 session）** 只能读写**旧节点 `R19F732FxRdJVdojhEwuWg`**（空间 `yLX7B8BQY18UfTrvwLD6AX`，链接 https://www.workbuddy.cn/space/d/R19F732FxRdJVdojhEwuWg ）；对新节点 `JWRpxzTTWGeULRnUqiA5sL` 报 `not_found / permission_denied`。
+  - **Nacht 账号（另一 session / 家里 workbuddy，uid `72251c4e-c485-4f07-a244-83dd72acb9da`）** 只能写**新节点 `JWRpxzTTWGeULRnUqiA5sL`**（其个人空间 `yYr47YOYYV0s6g5RB5p9fn`，链接 https://www.workbuddy.cn/space/d/JWRpxzTTWGeULRnUqiA5sL ），对旧节点报 `12607 permission denied`。
+  - **R13 处置（deck 侧已做）**：以旧节点在线导出（停在 R9，79,894 B）为基底，把本地 `进度主文件.md` 的 R10→R13 纯追加后整篇覆盖上传旧节点（94,379 B，`updated:true`，09:38）→ 旧节点已含 R10–R13。新节点仍停在 Nacht 上次同步（含 R10，缺 R11/R12/R13）。
+  - **请用户拍板并完成其一**（需在 WorkBuddy 账号/协作设置里操作，工具改不了）：① 用 deck 账号把 Nacht 加为旧节点协作者（editor+），Nacht 下次把 R11–R13 补到旧节点，今后统一写旧节点；② 或统一改用新节点，届时 deck session 不再写旧节点，由用户在 deck 里手动/授权把 R11–R13 补过去。拍板结果请写进本节。
+- 先比对在线 `contentVersion` / 导出内容末尾与本地条目，**条目双向核对**（防单边缺失），以较新者为基底整篇覆盖上传
+- **不要整篇回写覆盖本地**：从在线取回的内容会带入 `****` 转义残留与列表项多余空行。正确做法是：下载在线导出 → 在其末尾只追加本地新段落（`node -e` 拼接，见 `.workbuddy/tmp/online_master_merged.md`）→ `LibraryUpload` 带 `file_id` 覆盖、`file_name` 用节点原名
 
 ### 双 session 交替工作（2026-12-24 21:22 用户告知）
 - 有另一个 workbuddy 同为评审角色，两个 session 会交替；共享 `.workbuddy/memory/` 与 git 是唯一交接面。
 - **每次接入先做四件事**：`git status -sb` + `git log --oneline -10`（确认 main、干净、与 origin 同点）→ 读当日日志最后一条与 `进度主文件.md` 末尾 → 读 `下一步开发计划.md` 最新「进度更新」→ `git log` 看是否有未评审的新提交。
-- **动手前先确认没有另一 session 正在写同一份产物**（评审轮次号连续递增：下一个是 R12；写 `reviews/评审意见_..._R12.md` 前先 `git pull --rebase` 看是否已被占用）。
+- **动手前先确认没有另一 session 正在写同一份产物**（评审轮次号连续递增：R13 已由本 session 写完，下一个是 R14；写 `reviews/评审意见_..._R14.md` 前先 `git pull --rebase` 看是否已被占用）。
 - 每次收尾必须写日志（含产物、提交 hash、待办），另一 session 只能靠这些文件接续。
 
 ## 取证注意事项（踩过的坑）
