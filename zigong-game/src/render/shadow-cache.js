@@ -1,7 +1,7 @@
 // V4.0 B3：静态阴影缓存（r128 WebGLShadowMap 仅支持全局 autoUpdate/needsUpdate，无 per-light autoUpdate）
 // 策略：关闭每帧阴影重绘，仅在脏标记（时间/画质切换）、传送/大位移或自适应间隔到期时刷新一次。
-// 自适应间隔：按玩家（含坐骑）速度维持阴影滞后不超过 SHADOW_LAG_BUDGET 米；静止 0.2 s（约 5 Hz，约 92% 帧跳过阴影 pass）。
-// 动态投影体：420 行人为 InstancedMesh、可骑乘恐龙与骑手会投影；速度越快刷新越密，骑恐龙高速时逐帧刷新。
+// 自适应间隔：按玩家（含坐骑）速度维持阴影滞后不超过 SHADOW_LAG_BUDGET 米（稳态 0.5 m，突变起步因间隔立即收紧，实测 ≤0.5 m）；静止 0.2 s（5 次/秒，60 fps 下约 92% 帧跳过阴影 pass；updateRatio 随帧率变化，验收以 updates/s 为主）。
+// 动态投影体：420 行人为 InstancedMesh、可骑乘恐龙与骑手会投影；速度越快刷新越密，高速时按 60 Hz 上限刷新（60 Hz 屏逐帧）。
 // 代价说明：静止/步行时行人阴影有 ≤0.2 s / ≤0.5 m 级低频台阶；彻底解（动态投影体单独阴影层）留待 B1 及后续。
 export const SHADOW_MAX_INTERVAL = 0.2;      // 静止/低速刷新上限（秒）
 export const SHADOW_MIN_INTERVAL = 1 / 60;   // 刷新下限：约 60 Hz（逐帧）
@@ -56,18 +56,22 @@ export function createShadowCache({ getRenderer, getPlayer, getState }) {
     const mode = st ? st.mode : '';
     const p = getPlayer ? getPlayer() : null;
     const step = dt || 0;
-    // 速度估算：逐帧位置差分 + 指数平滑（避免单帧抖动）
+    // 速度估算：逐帧位置差分 + 指数平滑（用于展示/稳态）；间隔取「平滑速度与瞬时速度较大者」，
+    // 使突变起步立刻缩间隔（避免 3-4 帧的低估把瞬态滞后推高到 >0.5 m）；raw 上限 60 m/s 防传送后长时间逐帧。
     let movedFrame = 0;
+    let effSpeed = speed;
     if (p && p.pos) {
       if (isFinite(prevX) && isFinite(prevZ)) {
         movedFrame = Math.hypot(p.pos.x - prevX, p.pos.z - prevZ);
-        if (step > 0 && step < 0.5) speed = speed * 0.7 + (movedFrame / step) * 0.3;
+        const raw = step > 0 ? Math.min(60, movedFrame / step) : 0;
+        speed = speed * 0.7 + raw * 0.3;
+        effSpeed = Math.max(speed, raw);
       }
       prevX = p.pos.x; prevZ = p.pos.z;
-    } else { speed = 0; }
-    // 自适应间隔：<20 m/s 用 0.5/speed（下限 1/60、上限 0.2）；>=20 m/s 逐帧刷新
-    currentInterval = speed >= 20 ? SHADOW_MIN_INTERVAL
-      : Math.max(SHADOW_MIN_INTERVAL, Math.min(SHADOW_MAX_INTERVAL, SHADOW_LAG_BUDGET / Math.max(1, speed)));
+    } else { speed = 0; effSpeed = 0; }
+    // 自适应间隔：刷新上限 60 Hz（60 Hz 屏为逐帧，144 Hz 屏隔 2–3 帧）；<20 m/s 用 0.5/speed，上下限 [1/60, 0.2]
+    currentInterval = effSpeed >= 20 ? SHADOW_MIN_INTERVAL
+      : Math.max(SHADOW_MIN_INTERVAL, Math.min(SHADOW_MAX_INTERVAL, SHADOW_LAG_BUDGET / Math.max(1, effSpeed)));
     timer += step;
     let why = null;
     if (dirty) { why = dirtyReason; dirty = false; }

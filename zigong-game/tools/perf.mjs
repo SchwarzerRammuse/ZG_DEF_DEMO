@@ -70,10 +70,10 @@ for (const r of results) {
   const minFps = typeof shotsMinFps[r.name] === 'number' ? shotsMinFps[r.name] : MIN_FPS_FALLBACK[r.name];
   if (r.fps < minFps) { console.log(`FAIL fps ${r.name}: ${r.fps} < ${minFps}`); fail++; }
 }
-const maxCalls = Math.max(...results.map((r) => r.calls));
 const maxMeshes = Math.max(...results.map((r) => r.meshes));
 const maxBoot = Math.max(...results.map((r) => r.bootMs));
 const th = baseline.thresholds || { calls: 800, meshes: 2000, bootMs: 10000 };
+// calls 门禁取近 60 帧峰值 callsMax（B3 后存在跳过帧/含阴影帧两相位；较旧的末帧/均值口径更严；shadow=true 仍用 callsShadow=1200）
 for (const r of results) { const lim = r.shadow ? (th.callsShadow || 1200) : (th.calls || 800); const gateCalls = (r.callsMax != null ? r.callsMax : r.calls); if (gateCalls > lim) { console.log(`FAIL calls ${r.name}: ${gateCalls} > ${lim} (${r.shadow ? '阴影开' : '阴影关'}，取近窗峰值)`); fail++; } }
 if (maxMeshes > th.meshes) { console.log(`FAIL meshes ${maxMeshes} > ${th.meshes}`); fail++; }
 // V4.0 复核决定：bootMs 阈值（10000）作为旧架构基线的一部分不改动，但**降级为 WARN、不计入 fail**——
