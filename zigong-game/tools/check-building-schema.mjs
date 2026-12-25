@@ -19,6 +19,7 @@ if (!D.meta || !Array.isArray(D.buildings)) errors.push('缺少 meta/buildings �
 if (D.meta && D.meta.counts && D.meta.counts.buildings !== D.buildings.length) errors.push(`meta.counts.buildings=${D.meta.counts.buildings} ≠ buildings.length=${D.buildings.length}`);
 if (D.meta && !/OpenStreetMap contributors \(ODbL 1\.0\)/.test(D.meta.attribution || '')) errors.push('meta.attribution 缺少 OpenStreetMap contributors (ODbL 1.0)');
 
+let hasOverture = false, hasOsm = false;
 const bySrc = {}, confMin = {}, confMax = {};
 let bad = 0;
 for (let i = 0; i < (D.buildings || []).length; i++) {
@@ -38,12 +39,16 @@ for (let i = 0; i < (D.buildings || []).length; i++) {
     if (!(typeof b.conf2 === 'number' && Number.isFinite(b.conf2) && b.conf2 >= 0 && b.conf2 <= 1)) err(`conf2=${b.conf2} 非 0–1 有限数`);
   }
   if (HSRC_ALLOWED.includes(b.hsrc)) {
+    if (b.hsrc === 'overture') hasOverture = true;
+    if (b.hsrc === 'osm') hasOsm = true;
     bySrc[b.hsrc] = (bySrc[b.hsrc] || 0) + 1;
     confMin[b.hsrc] = confMin[b.hsrc] === undefined ? b.conf : Math.min(confMin[b.hsrc], b.conf);
     confMax[b.hsrc] = confMax[b.hsrc] === undefined ? b.conf : Math.max(confMax[b.hsrc], b.conf);
   }
 }
 
+if (hasOverture && !/Overture Maps Foundation.*ODbL 1\.0/.test(D.meta.attribution || '')) { bad++; errors.push('meta.attribution 缺少 Overture Maps Foundation ... ODbL 1.0 署名（数据含 hsrc=overture）'); }
+if (hasOsm && !/© OpenStreetMap contributors \(ODbL 1\.0\)/.test(D.meta.attribution || '')) { bad++; errors.push('meta.attribution 缺少 © OpenStreetMap contributors (ODbL 1.0) 署名'); }
 if (bad) {
   console.error(`BUILDING SCHEMA FAIL: ${bad} 处问题`);
   for (const e of errors) console.error('  - ' + e);

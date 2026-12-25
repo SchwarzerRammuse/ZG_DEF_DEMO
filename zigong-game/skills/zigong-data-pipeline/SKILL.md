@@ -20,7 +20,7 @@ description: 《守护盐都》地理数据管线：坐标系换算、data/game-
 
 | 键 | 形态 | 说明 |
 | --- | --- | --- |
-| `buildings` | `{p:[x,z,x,z…] 足迹、h 高度、t 类型 0 低层 / 1 高层 / 2 商铺、n 名称可空、r 来源 id}` | 当前 9735 栋。`r` 为 OSM way id（实测可到 1.57e9！）；程序填充为 `800000000+`（贡井/艾叶）、**`1900000000+`（自流井沿街，V3.8 从 900049423+7i 迁来，旧段与 OSM id 重叠）**、`2000000000+`（街坊级填充）。规则：程序 id 段一律 ≥1.9e9 |
+| `buildings` | `{p:[x,z,x,z…] 足迹、h 高度、t 类型 0 低层 / 1 高层 / 2 商铺、n 名称可空、r 来源 id、hsrc 来源、conf 0–1 置信度}` | 当前 12,865 栋（OSM 5,289 / Overture 3,763 / infill 3,813）。`r` 为 OSM way id（实测可到 1.57e9！）；程序填充为 `800000000+`（贡井/艾叶）、**`1900000000+`（自流井沿街，V3.8 从 900049423+7i 迁来，旧段与 OSM id 重叠）**、`2000000000+`（街坊级填充）、**`1700000000+rawIndex`（Overture 自贡小窗，2026-12-26 新增，避开 2e9 四不压口径）**。规则：程序 id 段一律 ≥1.7e9 且避开 2e9 四不压段 |
 | `roads` | `{p, w 宽度, c 等级, n 名称, b 桥, tn 隧道}` | 6373 条。`c1/c2` 等为等级；查某条街用 `r.n === '解放路'` |
 | `rails` / `water`(线) / `waters`(面) / `parks` / `greens` / `forests` | 同上 flat 数组 | 公园 `parks` 是面多边形，可做点在多边形内判定 |
 | `pois` | 130 个 POI | 地图注记 |
@@ -29,6 +29,8 @@ description: 《守护盐都》地理数据管线：坐标系换算、data/game-
 
 ## 脚本一览（`tools/`）
 
+- `merge-building-sources.mjs`：为缺失 `hsrc/conf` 的建筑幂等补齐本地来源（OSM / infill），默认只读、`--write` 写回；`check-building-schema.mjs` 校验每栋 `hsrc/conf` 与署名（挂 `verify:build`）。
+- `merge-overture-buildings.mjs`：A7-2 Overture Buildings 自贡小窗（R=1520 m）接入，读 `data/raw_overture_zigong.json`（gitignored）；过滤 <16 m² / 非简单环 / OSM 副本 / 自身重叠，替换重叠 infill，生成 `hsrc='overture'`、默认 h=13.3、conf=0.30、`r=1.7e9+rawIndex`；默认只读、`--write` 写回、可重复运行。改完建筑数据后跑 `process-terrain.mjs`；许可/署名见根 `DATA_LICENSE.md`。
 - `fetch-osm.mjs` / `fetch-buildings.mjs`：抓 OSM（overpass），写 `data/raw_osm_features.json` / `raw_osm_buildings.json`（**不入库**，gitignored）。
 - `build-data.mjs`：raw → `game-data.json`。含 `ZONES` 沿街填充（`gongjing` 贡井、`aiye` 艾叶、`ziliujing` 自流井）与 `NOBUILD` 地标禁建圆。**前提是 `data/` 有完整东西两块 raw 文件**。在缺 raw 的机器上跑会把贡井数据弄丢——先 `git status` 看 `data/game-data.json` 是否被改坏，必要时 `git checkout -- data/game-data.json`。
 - `landmarks.mjs`：**15 处地标单一数据源**（`LANDMARKS` id/name/x/z/r(压平半径)/nb(禁建半径)/zone、`LM_BY_ID`、`NOBUILD`、`LANDMARK_XY`、`ZILIUJING_ZONE`）。加地标先改这里；V3.8 起 `process-terrain.mjs`、`build-data.mjs`、`infill-blocks.mjs`、`infill-ziliujing.mjs` 全部 import，`tools/check-landmarks.mjs` 校验与 `game.js` LM 一致（`npm run check:landmarks`）。

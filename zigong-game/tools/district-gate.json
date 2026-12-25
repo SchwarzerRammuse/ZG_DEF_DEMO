@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-25T16:02:13.498Z",
+  "date": "2026-12-25T16:49:49.094Z",
   "schema": "district-gate-v1",
   "note": "建筑覆盖率按质心在圆内口径；与 check-stats 的 box 口径不同；离线统计与 runtime 混存仅作证据，runtime 非门禁基线",
   "offline": {
@@ -12,13 +12,13 @@
     },
     "areaKm2": 0.8495,
     "buildings": {
-      "insideByCentroid": 233,
-      "footprintKm2": 0.0455,
-      "coveragePct": 5.36,
-      "heightKnown": 233,
-      "avgHeight": 13.3,
+      "insideByCentroid": 580,
+      "footprintKm2": 0.1102,
+      "coveragePct": 12.97,
+      "heightKnown": 580,
+      "avgHeight": 13.4,
       "tall30": 2,
-      "hsrcOrConf": 233,
+      "hsrcOrConf": 580,
       "top10": [
         {
           "x": -4022.4,
@@ -37,12 +37,6 @@
           "z": 1160,
           "area": 97,
           "h": 27.9
-        },
-        {
-          "x": -4008,
-          "z": 641,
-          "area": 130,
-          "h": 27.8
         },
         {
           "x": -4080.3,
@@ -79,6 +73,12 @@
           "z": 992,
           "area": 1064,
           "h": 25.5
+        },
+        {
+          "x": -3405,
+          "z": 736.5,
+          "area": 89,
+          "h": 24.5
         }
       ]
     },
@@ -252,7 +252,7 @@
     "terrain": {
       "nodes": 274,
       "min": 0,
-      "max": 41.5,
+      "max": 41.1,
       "mean": 12.5,
       "flatUnder1Pct": 29.2,
       "steepGE20Pct": 4.7
