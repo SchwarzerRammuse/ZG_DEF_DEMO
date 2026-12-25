@@ -8,6 +8,7 @@ import { buildWaterRibbon as _buildWaterRibbon } from './terrain/water-ribbon.js
 import { createTextures } from './render/textures.js';
 import { createMaterials } from './render/materials.js';
 import { createFacadeMaterial } from './render/facade-material.js';
+import { createMaterialIdPass, MATERIAL_IDS, encodeMaterialId, decodeMaterialId, tagMaterial } from './render/material-id.js';
 import { createShadowCache } from './render/shadow-cache.js';
 import { createBuildings } from './city/buildings.js';
 import { createClusterGeometry } from './city/cluster-geometry.js';
@@ -58,7 +59,7 @@ if (THREE.ShaderChunk && typeof THREE.ShaderChunk.lights_pars_begin === 'string'
 }
 
 const { makeCanvas, makeFacadeTextures, makeGroundTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture } = createTextures({ THREE, document });
-const { makeWaterMaterial } = createMaterials({ THREE });
+const { makeWaterMaterial, makeRoadMaterial } = createMaterials({ THREE, makeRoadTexture });
 const { makeFacadeMaterial } = createFacadeMaterial({ THREE, getNight: () => facadeNight });
 
 const $ = (id) => document.getElementById(id);
@@ -328,6 +329,7 @@ const perfWindow = [];    // B3 返工：近 60 帧 calls/tris 环形采样（�
 const PERF_WINDOW_N = 60;
 // 后处理（Bloom + ACES 电影级调色 + FXAA），由 initPostFX 初始化
 let composer, bloomPass, gradePass, fxaaPass, postEnabled = false;
+const materialIdPass = createMaterialIdPass({ THREE });   // V4.5 B4：调试/回归用材质 ID pass（不参与正常渲染）
 let QUALITY = 'high';
 function qProfile(q) {
   if (q === 'low') return { pr: 0.85, shadow: 512, post: false, bloom: 0, fxaa: false, roofDetail: 'lite' };
@@ -433,7 +435,7 @@ let sampleHouse = null;   // V4.0 A5b：1 栋独立样板楼（默认不入 scen
 const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, getWaterMat, layerOffset } = createTerrainBuild({
   chunkCuller,
   THREE, TERR, DATA, getScene: () => scene, terrSample, drapeCut, BR, getQuality: () => QUALITY, hash01, clamp, waterYFor, WATER_Y,
-  makeRoadTexture, makeGroundTexture, makeUrbanTexture, makeWaterMaterial,
+  makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeUrbanTexture, makeWaterMaterial,
   _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon,
 });
 
@@ -818,6 +820,7 @@ function buildSky() {
     fragmentShader: SKY_FRAG,
   });
   skyDome = new THREE.Mesh(new THREE.SphereGeometry(9000, 40, 20), skyMat);
+  skyDome.userData.zgExcludeMatId = true;   // B4 material-id pass：天空不参与 ID 写入
   skyDome.frustumCulled = false; skyDome.renderOrder = -10;
   scene.add(skyDome);
   sunMesh = null; stars = null;
@@ -965,7 +968,7 @@ function pauseGame() {
   state.mode = 'pause';
   keys.fire = false; keys.lookDrag = false;
   for (const k in keys) keys[k] = false;
-  $('pauseInfo').innerHTML = `破坏积分 <b>${state.score}</b> · 已拆建筑 <b>${state.destroyed}</b> · 彩灯 <b>${state.lanterns}/${state.lanternTotal}</b><br>地图数据 © OpenStreetMap contributors · © Overture Maps Foundation（ODbL 1.0；含 Esri / Microsoft / Google / USGS / East Asian 2023 / BTN ign.es / OGL Vancouver）· 建筑高度 CMAB v2 / CBMF v2（CC BY 4.0）· 完整来源见 <a href="DATA_LICENSE.md" target="_blank" rel="noopener">DATA_LICENSE.md</a>（<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>）`;
+  $('pauseInfo').innerHTML = `破坏积分 <b>${state.score}</b> · 已拆建筑 <b>${state.destroyed}</b> · 彩灯 <b>${state.lanterns}/${state.lanternTotal}</b><br>地图数据 © OpenStreetMap contributors · © Overture Maps Foundation（ODbL 1.0；含 Esri / Microsoft / Google / USGS / East Asian 2023 / BTN ign.es / OGL Vancouver）· 建筑高度 CMAB v2 / CBMF v2（CC BY 4.0）· 完整第三方来源与许可见随仓库分发的 DATA_LICENSE.md（<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>）`;
   const lookBtn = $('btnPauseLook'); if (lookBtn) lookBtn.textContent = '鼠标视角：' + (state.freeLook ? '自由' : '指针锁定');
   pauseScreen.hidden = false;
   $('touchUI').hidden = true;
@@ -1138,7 +1141,7 @@ async function boot() {
 
   // textures & materials
   facadeMat = makeFacadeMaterial();
-  roofMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  roofMat = tagMaterial(new THREE.MeshLambertMaterial({ vertexColors: true }), MATERIAL_IDS.ROOF);
   setLoad(10, '正在组装天空与地面');
   await tick();
   window.__zgPads = PAD_MODE === 'runtime' ? applyLandmarkPadsRuntime() : PAD_MODE === 'data' ? applyLandmarkPadsFromData() : 0;
@@ -1248,6 +1251,16 @@ async function boot() {
     hurt: (n) => hurtPlayer(n),
     setQuality: (q) => { if (/^(low|mid|high)$/.test(q)) applyQuality(q, true); return QUALITY; },
     gpu: () => window.__zgGPU || '',
+    // V4.5 B4：材质 ID 分派骨架（离屏 ID pass 精确回读，不改变正常帧）
+    materialId: {
+      ids: MATERIAL_IDS,
+      encode: (id, part) => encodeMaterialId(id, part),
+      decode: (r, g, b) => decodeMaterialId(r, g, b),
+      render: () => materialIdPass.render(renderer, scene, camera),
+      readAt: (x, y) => materialIdPass.readAt(x, y),
+      readNdc: (nx, ny) => materialIdPass.readNdc(nx, ny),
+      histogram: () => materialIdPass.histogram(),
+    },
     carBatches: () => carBatchStats(),   // V4.0 B1：车辆批次分配/局部上传区间（instanced-batch updateRange）
     buildingBatches: () => clusterStats(),   // V4.0 B1：建筑基础 tile / 隐藏建筑 / 72 m cell overlay
     buildingLod: () => buildingLodStats(),

@@ -15,7 +15,7 @@
    - 署名：© Overture Maps Foundation（<https://overturemaps.org>；<https://docs.overturemaps.org/attribution/>）
    - 数据版本：Buildings theme，release `2026-12-16.0`，自贡 bbox 切片（访问日期 2026-12-26）
    - 许可：ODbL 1.0（Buildings theme）
-   - 修改说明：按自贡 bbox 截取、WGS84 投影到游戏本地坐标、丢弃面积 <16 m² 与非简单环、跳过与 OSM 重叠的副本、跳过质心落在公园多边形或地标核心圈内的候选（保护带，避免外源楼侵入公园/景观核心区）、与程序生成填充楼冲突时以 Overture 轮廓替换、无高度字段的建筑使用 13.3 m 默认高度；详见 `zigong-game/tools/merge-overture-buildings.mjs`。
+   - 修改说明：按自贡 bbox 截取、WGS84 投影到游戏本地坐标、丢弃面积 <16 m² 与非简单环、跳过与 OSM 重叠的副本、跳过面积质心/任一顶点/轮廓边与公园多边形相交、或足迹任一点/边距地标中心 ≤ r 的候选（足迹级保护带，避免外源楼侵入公园/景观核心区）、与程序生成填充楼冲突时以 Overture 轮廓替换、无高度字段的建筑使用 13.3 m 默认高度；详见 `zigong-game/tools/merge-overture-buildings.mjs`。
    - Overture Buildings 的第三方来源署名（Overture 官方 attribution 页）：
      - © OpenStreetMap contributors，ODbL 1.0
      - Esri Community Maps contributors，CC BY 4.0

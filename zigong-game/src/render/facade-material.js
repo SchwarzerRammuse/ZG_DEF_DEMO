@@ -2,6 +2,8 @@
 // 原在 game.js 的 FACADE_GLSL_HEAD / FACADE_GLSL_BODY / makeFacadeMaterial，逐字迁出。
 // V4.5 A7-2 R27：根因是 seed 以带小数的 varying 参与 bHash，透视插值每像素微抖被哈希放大成窗格/商铺椒盐噪点；
 // 现先将 seed 量化成精确整数；另给窗格/商铺边缘加 fwidth 抗锯齿，远处微细节与夜间发光按屏幕足迹衰减。
+import { MATERIAL_IDS, tagMaterial } from './material-id.js';
+
 const FACADE_GLSL_HEAD = `
 float bHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 `;
@@ -164,7 +166,7 @@ export function createFacadeMaterial({ THREE, getNight }) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += winGlow * uNight * 1.55;');
       mat.userData.shader = shader;
     };
-    return mat;
+    return tagMaterial(mat, MATERIAL_IDS.FACADE);
   }
 
   return { makeFacadeMaterial };

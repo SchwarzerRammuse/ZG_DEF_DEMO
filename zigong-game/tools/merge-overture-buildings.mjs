@@ -7,7 +7,7 @@
 //      （<1.6e9 且排除 infill-ziliujing 的 800,000,000..800,100,000），不能只看 hsrc='osm'；
 //   ④ 与程序 infill 重叠的：保留 Overture 真实轮廓，并删掉与之重叠面积 > INFILL_DROP_AREA 的合成 infill；
 //   ⑤ Overture 自身明显重叠的只保留先到者（按 raw 切片顺序）；
-//   ⑤b 保护带（R27 P1/P2-3）：质心落在 data.parks 公园多边形内，或距任一地标中心 ≤ LANDMARKS.r（地形/景观核心圈）的候选跳过，
+//   ⑤b 保护带（R27 P1/P2-3 + R28 P3-1）：面积质心或任一顶点/轮廓边与 data.parks 公园多边形相交，或足迹距任一地标中心 ≤ LANDMARKS.r（地形/景观核心圈）的候选跳过，
 //       避免外源楼压入彩灯公园等禁建区、遮挡出生点视野；被保护候选不落盘但登记为占位阻塞块，防止后被选中的重叠候选侵入；保护带内的 Overture 不替换其下 infill。
 //   ⑥ 无 height/num_floors 时用默认高度 DEFAULT_H=13.3 m（A7-1 默认值），hsrc='overture'、conf=0.30（高度低置信度）。
 // 幂等：每次先移除本脚本旧产物（r ∈ [RID_BASE, RID_BASE+1e7)，仅按 r 段识别，不依赖 hsrc——
@@ -134,10 +134,34 @@ function query(bb) {
 }
 const bbHit = (a, b) => !(a[1] < b[0] || a[0] > b[1] || a[3] < b[2] || a[2] > b[3]);
 
-// 保护带：公园多边形内或地标核心圈内不接外源轮廓（R27 P1/P2-3）
-const protectReason = (x, z) => {
-  for (const pk of data.parks || []) if (Array.isArray(pk.p) && pk.p.length >= 6 && pointInPoly(x, z, pk.p)) return 'park';
-  for (const l of LANDMARKS) if (Math.hypot(x - l.x, z - l.z) <= l.r) return 'landmark';
+// 保护带（R27 P1/P2-3 + R28 P3-1）：保护判定看整个足迹——面积质心、任一顶点落在保护区内，
+// 或轮廓边与公园边界相交 / 距地标中心 <= r（含边到圆心距离），不再只按面积质心导致压线楼漏网。
+const segPointDist2 = (a, b, x, z) => {
+  const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
+  let t = l2 > 0 ? ((x - a[0]) * dx + (z - a[1]) * dz) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  const px = a[0] + dx * t - x, pz = a[1] + dz * t - z;
+  return px * px + pz * pz;
+};
+const protectReason = (p) => {
+  const pc = centroid(p), verts = ring(p);
+  for (const pk of data.parks || []) {
+    if (!Array.isArray(pk.p) || pk.p.length < 6) continue;
+    if (pointInPoly(pc[0], pc[1], pk.p)) return 'park';
+    for (const q of verts) if (pointInPoly(q[0], q[1], pk.p)) return 'park';
+    const pr = ring(pk.p);
+    for (let i = 0; i < verts.length; i++) {
+      const a = verts[i], b = verts[(i + 1) % verts.length];
+      for (let j = 0; j < pr.length; j++) if (segInt(a, b, pr[j], pr[(j + 1) % pr.length])) return 'park';
+    }
+  }
+  for (const l of LANDMARKS) {
+    if (Math.hypot(pc[0] - l.x, pc[1] - l.z) <= l.r) return 'landmark';
+    for (const q of verts) if (Math.hypot(q[0] - l.x, q[1] - l.z) <= l.r) return 'landmark';
+    for (let i = 0; i < verts.length; i++) {
+      if (segPointDist2(verts[i], verts[(i + 1) % verts.length], l.x, l.z) <= l.r * l.r) return 'landmark';
+    }
+  }
   return '';
 };
 // A7-2 高度合并会把 OSM 建筑的 hsrc 改成 cbmf/cmab，重跑本脚本不能只看 hsrc='osm'，改按保留 r 段识别 OSM：
@@ -158,8 +182,7 @@ for (let oi = 0; oi < raw.buildings.length; oi++) {
   if (area(o.p) < MIN_AREA) { small++; continue; }
   if (!isSimple(o.p)) { nonsimple++; continue; }
   const bb = bbox(o.p);
-  const pc = centroid(o.p);
-  const pr = protectReason(pc[0], pc[1]);
+  const pr = protectReason(o.p);
   if (pr) {
     protectedSkip++; if (pr === 'park') protectedPark++; else protectedLandmark++;
     // 保护带候选本身不落盘，但仍登记为占位阻塞块：避免后被选中的重叠 Overture 变相侵入公园/地标核心圈

@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-25T18:09:55.011Z",
+  "date": "2026-12-25T18:33:39.092Z",
   "schema": "district-gate-v1",
   "note": "建筑覆盖率按质心在圆内口径；与 check-stats 的 box 口径不同；离线统计与 runtime 混存仅作证据，runtime 非门禁基线",
   "avgHeightBaseline": {
@@ -17,13 +17,13 @@
     },
     "areaKm2": 0.8495,
     "buildings": {
-      "insideByCentroid": 535,
-      "footprintKm2": 0.1019,
-      "coveragePct": 11.99,
-      "heightKnown": 535,
+      "insideByCentroid": 523,
+      "footprintKm2": 0.0981,
+      "coveragePct": 11.55,
+      "heightKnown": 523,
       "avgHeight": 11.4,
       "tall30": 4,
-      "hsrcOrConf": 535,
+      "hsrcOrConf": 523,
       "top10": [
         {
           "x": -4022.4,

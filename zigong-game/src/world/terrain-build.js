@@ -2,12 +2,14 @@
 // 原 game.js 的 LAYER / LAYERED / TN_SEGS / CONFORM_ON / layerize / buildGround / buildUrbanGround / buildRoads /
 // buildBridges / inTunnel / buildTunnels / buildWaterRibbon / buildNature 逐字迁出；scene / QUALITY 以 getter 注入。
 import { chunkStaticMesh, chunkingEnabled } from '../render/static-chunks.js';
+import { MATERIAL_IDS, tagMaterial } from '../render/material-id.js';
 
-export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeGroundTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
+export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
   let waterMat = null;
   // V3.8.2 S1：地表分层深度策略（polygonOffset + renderOrder），消除多层贴地贴图的 z-fighting。
   // 层级自下而上：地形 0 < 建成区铺装 1 < 绿地/林地/公园 2 < 人行道 3 < 道路 4 < 铁轨 5 < 水域 6
   const LAYER = { pave: 1, green: 2, walk: 3, road: 4, rail: 5, water: 6 };
+  const LAYER_MAT_ID = { 1: MATERIAL_IDS.URBAN_PAVE, 2: MATERIAL_IDS.GREEN, 3: MATERIAL_IDS.WALK, 4: MATERIAL_IDS.ROAD_LOCAL, 5: MATERIAL_IDS.RAIL, 6: MATERIAL_IDS.WATER };
   const LAYERED = [];   // V3.8.2 S1：已分层的地表网格登记表（供 __zgCtl.layers 运行时开关做 A/B 探针）
   // V3.8.2 S1 修订：factor 收敛到 0.6~1.4（v2 探针实测：factor 1.6~4.6 在近景掠射角下偏移量被放大，
   // 老街/王爷庙近景闪烁反而上升；远景收益主要来自 near/far 精度与 units，故取小 factor + 递增 units）
@@ -20,6 +22,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       m.polygonOffset = true;
       m.polygonOffsetFactor = off.factor;
       m.polygonOffsetUnits = off.units;
+      if (!(m.userData && m.userData.zgMatId)) tagMaterial(m, LAYER_MAT_ID[level] || MATERIAL_IDS.UNCLASSIFIED);
       m.needsUpdate = true;
     }
     mesh.renderOrder = level;
@@ -58,7 +61,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     if (!TERR) {
       const geo = new THREE.PlaneGeometry(40000, 40000);
       geo.rotateX(-Math.PI / 2);
-      const mat = new THREE.MeshLambertMaterial({ map: tex });
+      const mat = tagMaterial(new THREE.MeshLambertMaterial({ map: tex }), MATERIAL_IDS.GROUND);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = 'ground-fallback';   // V4.0 B2b P2-2：与地形分支重名分离（原 'ground'）
       mesh.position.y = 0;
@@ -96,7 +99,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    const mat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true });
+    const mat = tagMaterial(new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }), MATERIAL_IDS.GROUND);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'ground-terrain';   // V4.0 B2b P2-2：与无地形分支重名分离（原 'ground'）
     mesh.frustumCulled = false;
@@ -256,7 +259,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     for (let c = 0; c < 4; c++) {
       if (!groups[c].length) continue;
       const g = buildRibbonGeometry(groups[c], 0.09, true, true);
-      const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: makeRoadTexture(c) })), LAYER.road);
+      const m = layerize(new THREE.Mesh(g, makeRoadMaterial(c)), LAYER.road);
       m.name = 'road-' + c;   // V4.0 B2a：拆块目标名
       m.frustumCulled = false; m.receiveShadow = true; getScene().add(m);
     }
@@ -497,7 +500,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       g.setAttribute('normal', new THREE.Float32BufferAttribute(rib.nor, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(rib.uv, 2));
       g.setIndex(rib.idx);
-      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: makeRoadTexture(c) }));
+      const m = new THREE.Mesh(g, tagMaterial(makeRoadMaterial(c), MATERIAL_IDS.ROAD_BRIDGE_DECK));
       m.name = 'bridge-deck-' + c;   // V4.0 B2a：审计名（本轮未拆，<15k tris）
       m.frustumCulled = false; m.receiveShadow = true; getScene().add(m);
     }
@@ -507,7 +510,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       g.setAttribute('normal', new THREE.Float32BufferAttribute(con.nor, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(con.col, 3));
       g.setIndex(con.idx);
-      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      const m = new THREE.Mesh(g, tagMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), MATERIAL_IDS.BRIDGE_CONCRETE));
       m.name = 'bridge-concrete';   // V4.0 B2a：拆块目标名（castShadow 块，不注册相机可见性剔除）
       m.frustumCulled = false; m.receiveShadow = true; m.castShadow = true; getScene().add(m);
     }

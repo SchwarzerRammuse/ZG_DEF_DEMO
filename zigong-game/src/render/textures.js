@@ -1,6 +1,6 @@
 // V4.0 A1 模块拆分 · render/textures：程序化 Canvas 贴图生成（仅依赖 THREE.CanvasTexture 与 document）
 // 从 src/game.js 迁出 makeCanvas / makeFacadeTextures / makeGroundTexture / makeSignTexture / makeRoadTexture / makeUrbanTexture；
-// 像素绘制、随机分布与 CanvasTexture 参数逐字保持一致。
+// 像素绘制、随机分布与 CanvasTexture 参数逐字保持一致；V4.5 B4 起道路标线从贴图移到解析 AA 材质。
 export function createTextures({ THREE, document }) {
   function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 
@@ -112,19 +112,8 @@ export function createTextures({ THREE, document }) {
       x.fillStyle = 'rgba(14,16,20,.10)';
       x.fillRect(0, H * 0.44, W, H * 0.12);
     }
-    const line = (yv, h, col) => { x.fillStyle = col; x.fillRect(0, Math.round(yv * H - h / 2), W, h); };
-    if (cls === 0) {
-      line(0.05, 3, 'rgba(214,220,226,.62)'); line(0.95, 3, 'rgba(214,220,226,.62)');
-      line(0.487, 2, 'rgba(228,176,52,.88)'); line(0.513, 2, 'rgba(228,176,52,.88)');
-      x.fillStyle = 'rgba(214,220,226,.62)';
-      x.fillRect(12, Math.round(0.25 * H - 1.5), 118, 3); x.fillRect(12, Math.round(0.75 * H - 1.5), 118, 3);
-    } else if (cls === 1) {
-      line(0.05, 3, 'rgba(210,216,222,.55)'); line(0.95, 3, 'rgba(210,216,222,.55)');
-      x.fillStyle = 'rgba(214,220,226,.60)';
-      x.fillRect(12, Math.round(0.5 * H - 1.5), 92, 3);
-    } else {
-      line(0.04, 2, 'rgba(200,204,210,.28)'); line(0.96, 2, 'rgba(200,204,210,.28)');
-    }
+    // V4.5 B4：标线不再烘焙进 256px 贴图（细线 minify 后锯齿/闪烁），改由 render/materials.js
+    // makeRoadMaterial 用 fwidth 解析覆盖率叠加；本贴图只保留沥青底纹/修补色差，桥面与地面共用同一口径。
     const t = new THREE.CanvasTexture(c);
     t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 8;
     return t;
