@@ -38,13 +38,21 @@
 - **"AST 作用域扫描无问题" ≠ 注入正确（R11 教训）**：`check-scope` 把函数形参视为已绑定，查不出「工厂按值捕获顶层 `let` 的 undefined」（`game.js:300` 的 `camera/clock` 在 `createActions({…})` 后才于 `boot()` 赋值）。抽模块复核必须**逐个工厂核对裸传的顶层晚绑定变量必须用 getter 注入**，并实跑「受击、拆楼、击杀、重建」等主循环入口的无头探针，别只靠静态扫描 + 启动/爆炸 smoke。
 - **拆楼/受击类探针可直接驱动**：密集建筑点可从 `data/game-data.json.buildings` 算质心密度（如 `-3896,1919.5`）；`?autostart=1&nolock=1&at=x,z` 传送 + `state.freeLook=true; state.weapon=1` + 左键扫射即可拆楼；`page.keyboard.press('j')` 起波后等 ~20–35 s 怪物近战即涉受击。脚本 `.workbuddy/tmp/{hurt_probe,destroy_probe,kill_probe}.mjs`。
 
-## 长期遗留（截至 2026-12-25 00:30）
+## 长期遗留（截至 2026-12-25 09:30）
 
-- **A1 收口通过（R12，`02e707e`）→ 下一步 B3→B1**：R11 的 2 条 P0（`actions.js` `camera/clock` 按值捕获 undefined）已改 getter 注入，真实入口探针（拆楼 `destroyed=1` / 受击 `hp=0,lastHurt=50.38,dead=true` / 击杀 `kills=1`）均 `pageerrors=[]`；`smoke` 6/6；`check` 四道全绿（含新增 `tools/check-late-bind.mjs`）
-- **A1 遗留 P2（B3 顺手）**：`check-late-bind.mjs:38` 跳过带初值 `let/var`，只覆盖 18/36 顶层变量；7 处裸传可变数组（`landmarkGroups/rideableDinos/pickups` → `createLandmarkHelpers/createActorModels/createEffects/createHud/createUpdate`）当前只因「只原地 push、无重新赋值」而安全，将来若 `pickups = []` 重置会静默失效。建议扩到全部 36 个或改 getter
-- **A1 遗留 P3**：rework2 后未复跑 `perf`/`check-flicker`（仅读值方式改动，并入 B3 首检）
+- **B3 静态阴影缓存（`e6f0d03`）复核：主体成立，但 1 条 P1 阻塞收口（R13）→ 等 B3 收尾返工（R14 复核）→ 收口转 B1**
+  - 成立：`render/shadow-cache.js`（73 行，`autoUpdate=false` + 脏标记 + 0.2 s 低频）；A/B 像素比对（固定 `Math.random` 种子、缓存构建 vs `autoUpdate=!0` 对照、`freeze=1`、4 机位）**max diff = 0**；`check` 四道全绿（34 模块）；`smoke` 6/6；`perf-result/flicker-result` 已复跑入库（R12 P3 销账）。
+  - **P1**：动态投影体阴影滞后。`interval=0.2 s / MOVE_STEP=4 m`，会动且投影的只有 420 行人（`peds.js:82`）+ 可骑恐龙/骑手（`models.js:72`/`actions.js:51`）；玩家模型/车辆/怪物不投影。**实测骑恐龙 `Shift+W` 25.3 m/s、updates 14/97 帧=6.0/s → 阴影拖后最多 4 m、~6 Hz 跳变**。修：`interval=clamp(0.5/max(1,speed),0.033,0.2)` 或 `onDino` 0.05s/每帧。
+  - **P2**：① `__zgCtl.perf()` calls/tris 二态随机（跳过帧 765/766、2.62M；含阴影帧 807–825、3.03M；入库「825→766」为跨相位，均值 ~771/3.05M）；② interval 绑 `mode==='play'`，start/pause 停刷（start 3 s updates +0、行人走 9.2 m；被不透明开始屏/78% 暂停遮罩挡住不可见）；③ smoke 只查计数 → 补脏标记断言 + A/B 像素比对入 `tools/`。
+  - **P3**：`shadow-cache.js` 末尾缺换行（wc 72 vs 73 行；进度 80 写「约 90 行」）；`SHADOW_MOVE_STEP` 在 play 下几乎失效；`lastReason` 混用待消费 dirty 与上次刷新原因；文档未记折衷数值。
+  - **本机与开发机不同**：当前机器 Intel Iris Xe（`tier=mid`），入库 perf 来自开发机 GTX 1050 Ti（high）。本机 perf 噪声大（B3 两次一 FAIL 一 PASS；`git archive 735383f` pre-B3 一次也 FAIL）→ 本机 perf 不能归因，只能看趋势。
+- **A1 收口通过（R12，`02e707e`）**：R11 的 2 条 P0（`actions.js` `camera/clock` 按值捕获 undefined）已改 getter 注入，真实入口探针（拆楼 `destroyed=1` / 受击 `hp=0,lastHurt=50.38,dead=true` / 击杀 `kills=1`）均 `pageerrors=[]`；`smoke` 6/6；`check` 四道全绿（含新增 `tools/check-late-bind.mjs`）；R12 P3 两项（flicker/perf 复跑、SKILL 本机路径）已随 B3 销账
+- **A1 遗留 P2（顺延 B1）**：`check-late-bind.mjs:38` 跳过带初值 `let/var`，只覆盖 18/36 顶层变量；7 处裸传可变数组（`landmarkGroups/rideableDinos/pickups`）当前只因「只原地 push、无重新赋值」而安全，将来若 `pickups = []` 重置会静默失效。建议扩到全部 36 个或改 getter
 - **git tag 已恢复**：`v3.8.2-legacy` 本地+远端指 `86b6cb9`（R10 P2 销账）；R10 其它 P2（残留 `_a1-*` 脚本、计划总览/目录表）也已销账
 - **R10/R11/R12 三轮共同根因**：抽模块后「游戏状态注入契约」失守 5 处（3 作用域泄漏 + 2 按值 undefined）。教训：AST 作用域扫描（check-scope）查不到按值捕获 undefined，需 `check-late-bind` + 真实入口探针（受击/拆楼/击杀/重建）双保险
+- **A/B 像素比对要固定随机种子**：游戏里 `spawnRideableDino`/`spawnMonster`/车流等用 `Math.random()`，两次加载画面自不相同；用 `page.evaluateOnNewDocument` 注入 mulberry32 种子后，再比「缓存构建 vs `autoUpdate=!0` 对照构建」才干净（`.workbuddy/tmp/b3_ab.mjs`）。
+- **阴影缓存的坏帧要先看“谁在动且投影”**：`grep -rn castShadow src/` 分清单个 Mesh 与 `traverse` 批量赋值；本作玩家模型/车辆/怪物都不投影，只有行人 InstancedMesh 与可骑恐龙/骑手投影 → 动态滞后问题要按速度×刷新间隔算拖影（25 m/s × 0.2 s = 5 m，被 4 m 步长截到 4 m）。
+- **`__zgCtl.perf()` 的 calls/tris 只反映最后一帧**：开启阴影缓存后一帧含/不含阴影 pass 是两个相位（本机 766/2.62M vs 824/3.03M），采样随机；比较前后版本或连续复跑时要取近 N 帧均值/最大。
 - 文档小缺口：进度 78 已改门禁模式并写明基线来源（销账）
 - `bridge-whitelist.json` 3 条 hump 桥挂账、caideng manual 25.39 m、tag 指错 等 R6–R9 挂账：A3 已销账（hump 0 / manual 仅 gongjing 1.49 + aiye 2.01 / 白名单 v5 空 / caideng 2.13）
 - `nat-eng-gate --gate` 仍为已知 FAIL（建筑 15 栋 max 5.53 m、路廊 8,778 采样 / 778 段 / 1,165 / 2,989，最大 167.5%）= A3 已归因移交 C5，**不是回归**
