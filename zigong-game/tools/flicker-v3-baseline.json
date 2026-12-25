@@ -1,0 +1,735 @@
+{
+  "date": "2026-12-25T04:44:32.451Z",
+  "schema": "flicker-probe-v3",
+  "version": "v3",
+  "method": "freeze=1 + 固定随机种子 + 同会话同相机基帧 vs 亚像素微抖动帧；排除边缘 2 px 与高频纹理区（3×3 亮度极差<=sth 且梯度<=hf）；每机位 3 次取中位",
+  "params": {
+    "runs": 3,
+    "th": 16,
+    "sth": 20,
+    "hf": 30,
+    "edgePx": 2,
+    "quality": "auto"
+  },
+  "cameras": [
+    {
+      "name": "spawn",
+      "group": "perf",
+      "qs": "time=1"
+    },
+    {
+      "name": "street",
+      "group": "perf",
+      "qs": "time=1&cam=-3560,30,1080,-3500,3,1235"
+    },
+    {
+      "name": "cldmuseum_orbit",
+      "group": "perf",
+      "qs": "time=1&orbit=cldmuseum,70,32,90,8"
+    },
+    {
+      "name": "top",
+      "group": "perf",
+      "qs": "time=1&top=1"
+    },
+    {
+      "name": "oldstreet_day",
+      "group": "shadow-ab",
+      "qs": "time=1&cam=-3560,30,1080,-3500,3,1235"
+    },
+    {
+      "name": "spawn_day",
+      "group": "shadow-ab",
+      "qs": "time=1"
+    },
+    {
+      "name": "spawn_dusk",
+      "group": "shadow-ab",
+      "qs": "time=0"
+    },
+    {
+      "name": "spawn_night",
+      "group": "shadow-ab",
+      "qs": "time=2"
+    },
+    {
+      "name": "caideng",
+      "group": "district",
+      "qs": "time=1&orbit=caideng,90,40,120,8"
+    },
+    {
+      "name": "far",
+      "group": "district",
+      "qs": "time=1&cam=-3000,220,1500,-1500,0,3000"
+    }
+  ],
+  "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A6) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "perf": {
+    "calls": 419,
+    "tris": 2667567,
+    "meshes": 1183,
+    "quality": "mid"
+  },
+  "results": [
+    {
+      "name": "spawn",
+      "group": "perf",
+      "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1",
+      "runs": 3,
+      "errs": 0,
+      "medianPct": 0.0685,
+      "minPct": 0.0569,
+      "maxPct": 0.2604,
+      "meanPct": 0.1286,
+      "stdevPct": 0.0933,
+      "rawPctMedian": 0.3461,
+      "validPct": 91.7,
+      "hfSkipPct": 7.4,
+      "runsDetail": [
+        {
+          "run": 1,
+          "jitter": [
+            0.015,
+            0.008,
+            0.01
+          ],
+          "changed": 2201,
+          "valid": 845336,
+          "rawChanged": 13781,
+          "total": 921600,
+          "changedPct": 0.2604,
+          "rawPct": 1.4953,
+          "validPct": 91.7,
+          "hfSkipPct": 7.4
+        },
+        {
+          "run": 2,
+          "jitter": [
+            -0.015,
+            0.008,
+            -0.01
+          ],
+          "changed": 579,
+          "valid": 845336,
+          "rawChanged": 3190,
+          "total": 921600,
+          "changedPct": 0.0685,
+          "rawPct": 0.3461,
+          "validPct": 91.7,
+          "hfSkipPct": 7.4
+        },
+        {
+          "run": 3,
+          "jitter": [
+            0.01,
+            -0.008,
+            0.015
+          ],
+          "changed": 481,
+          "valid": 845336,
+          "rawChanged": 3139,
+          "total": 921600,
+          "changedPct": 0.0569,
+          "rawPct": 0.3406,
+          "validPct": 91.7,
+          "hfSkipPct": 7.4
+        }
+      ],
+      "ms": 13248
+    },
+    {
+      "name": "street",
+      "group": "perf",
+      "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1&cam=-3560,30,1080,-3500,3,1235",
+      "runs": 3,
+      "errs": 0,
+      "medianPct": 0.0997,
+      "minPct": 0.0993,
+      "maxPct": 0.1145,
+      "meanPct": 0.1045,
+      "stdevPct": 0.0071,
+      "rawPctMedian": 0.4207,
+      "validPct": 88.6,
+      "hfSkipPct": 10.5,
+      "runsDetail": [
+        {
+          "run": 1,
+          "jitter": [
+            0.015,
+            0.008,
+            0.01
+          ],
+          "changed": 811,
+          "valid": 816819,
+          "rawChanged": 4214,
+          "total": 921600,
+          "changedPct": 0.0993,
+          "rawPct": 0.4572,
+          "validPct": 88.6,
+          "hfSkipPct": 10.5
+        },
+        {
+          "run": 2,
+          "jitter": [
+            -0.015,
+            0.008,
+            -0.01
+          ],
+          "changed": 814,
+          "valid": 816819,
+          "rawChanged": 3859,
+          "total": 921600,
+          "changedPct": 0.0997,
+          "rawPct": 0.4187,
+          "validPct": 88.6,
+          "hfSkipPct": 10.5
+        },
+        {
+          "run": 3,
+          "jitter": [
+            0.01,
+            -0.008,
+            0.015
+          ],
+          "changed": 935,
+          "valid": 816819,
+          "rawChanged": 3877,
+          "total": 921600,
+          "changedPct": 0.1145,
+          "rawPct": 0.4207,
+          "validPct": 88.6,
+          "hfSkipPct": 10.5
+        }
+      ],
+      "ms": 12161
+    },
+    {
+      "name": "cldmuseum_orbit",
+      "group": "perf",
+      "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1&orbit=cldmuseum,70,32,90,8",
+      "runs": 3,
+      "errs": 0,
+      "medianPct": 0.0844,
+      "minPct": 0.0378,
+      "maxPct": 0.0903,
+      "meanPct": 0.0708,
+      "stdevPct": 0.0235,
+      "rawPctMedian": 0.5263,
+      "validPct": 84.8,
+      "hfSkipPct": 14.4,
+      "runsDetail": [
+        {
+          "run": 1,
+          "jitter": [
+            0.015,
+            0.008,
+            0.01
+          ],
+          "changed": 295,
+          "valid": 781155,
+          "rawChanged": 2984,
+          "total": 921600,
+          "changedPct": 0.0378,
+          "rawPct": 0.3238,
+          "validPct": 84.8,
+          "hfSkipPct": 14.4
+        },
+        {
+          "run": 2,
+          "jitter": [
+            -0.015,
+            0.008,
+            -0.01
+          ],
+          "changed": 659,
+          "valid": 781155,
+          "rawChanged": 4908,
+          "total": 921600,
+          "changedPct": 0.0844,
+          "rawPct": 0.5326,
+          "validPct": 84.8,
+          "hfSkipPct": 14.4
+        },
+        {
+          "run": 3,
+          "jitter": [
+            0.01,
+            -0.008,
+            0.015
+          ],
+          "changed": 705,
+          "valid": 781155,
+          "rawChanged": 4850,
+          "total": 921600,
+          "changedPct": 0.0903,
+          "rawPct": 0.5263,
+          "validPct": 84.8,
+          "hfSkipPct": 14.4
+        }
+      ],
+      "ms": 10886
+    },
+    {
+      "name": "top",
+      "group": "perf",
+      "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1&top=1",
+      "runs": 3,
+      "errs": 0,
+      "medianPct": 0,
+      "minPct": 0,
+      "maxPct": 0,
+      "meanPct": 0,
+      "stdevPct": 0,
+      "rawPctMedian": 0,
+      "validPct": 76.6,
+      "hfSkipPct": 22.5,
+      "runsDetail": [
+        {
+          "run": 1,
+          "jitter": [
+            0.015,
+            0.008,
+            0.01
+          ],
+          "changed": 0,
+          "valid": 706106,
+          "rawChanged": 0,
+          "total": 921600,
+          "changedPct": 0,
+          "rawPct": 0,
+          "validPct": 76.6,
+          "hfSkipPct": 22.5
+        },
+        {
+          "run": 2,
+          "jitter": [
+            -0.015,
+            0.008,
+            -0.01
+          ],
+          "changed": 0,
+          "valid": 706106,
+          "rawChanged": 0,
+          "total": 921600,
+          "changedPct": 0,
+          "rawPct": 0,
+          "validPct": 76.6,
+          "hfSkipPct": 22.5
+        },
+        {
+          "run": 3,
+          "jitter": [
+            0.01,
+            -0.008,
+            0.015
+          ],
+          "changed": 0,
+          "valid": 706106,
+          "rawChanged": 0,
+          "total": 921600,
+          "changedPct": 0,
+          "rawPct": 0,
+          "validPct": 76.6,
+          "hfSkipPct": 22.5
+        }
+      ],
+      "ms": 12587
+    },
+    {
+      "name": "oldstreet_day",
+      "group": "shadow-ab",
+      "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1&cam=-3560,30,1080,-3500,3,1235",
+      "runs": 3,
+      "errs": 0,
+      "medianPct": 0.0997,
+      "minPct": 0.0993,
+      "maxPct": 0.1145,
+      "meanPct": 0.1045,
+      "stdevPct": 0.0071,
+      "rawPctMedian": 0.4207,
+      "validPct": 88.6,
+      "hfSkipPct": 10.5,
+      "runsDetail": [
+        {
+          "run": 1,
+          "jitter": [
+            0.015,
+            0.008,
+            0.01
+          ],
+          "changed": 811,
+          "valid": 816819,
+          "rawChanged": 4214,
+          "total": 921600,
+          "changedPct": 0.0993,
+          "rawPct": 0.4572,
+          "validPct": 88.6,
+          "hfSkipPct": 10.5
+        },
+        {
+          "run": 2,
+          "jitter": [
+            -0.015,
+            0.008,
+            -0.01
+          ],
+          "changed": 814,
+          "valid": 816819,
+          "rawChanged": 3859,
+          "total": 921600,
+          "changedPct": 0.0997,
+          "rawPct": 0.4187,
+          "validPct": 88.6,
+          "hfSkipPct": 10.5
+        },
+        {
+          "run": 3,
+          "jitter": [
+            0.01,
+            -0.008,
+            0.015
+          ],
+          "changed": 935,
+          "valid": 816819,
+          "rawChanged": 3877,
+          "total": 921600,
+          "changedPct": 0.1145,
+          "rawPct": 0.4207,
+          "validPct": 88.6,
+          "hfSkipPct": 10.5
+        }
+      ],
+      "ms": 11408
+    },
+    {
+      "name": "spawn_day",
+      "group": "shadow-ab",
+      "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1",
+      "runs": 3,
+      "errs": 0,
+      "medianPct": 0.0685,
+      "minPct": 0.0569,
+      "maxPct": 0.2604,
+      "meanPct": 0.1286,
+      "stdevPct": 0.0933,
+      "rawPctMedian": 0.3461,
+      "validPct": 91.7,
+      "hfSkipPct": 7.4,
+      "runsDetail": [
+        {
+          "run": 1,
+          "jitter": [
+            0.015,
+            0.008,
+            0.01
+          ],
+          "changed": 2201,
+          "valid": 845336,
+          "rawChanged": 13781,
+          "total": 921600,
+          "changedPct": 0.2604,
+          "rawPct": 1.4953,
+          "validPct": 91.7,
+          "hfSkipPct": 7.4
+        },
+        {
+          "run": 2,
+          "jitter": [
+            -0.015,
+            0.008,
+            -0.01
+          ],
+          "changed": 579,
+          "valid": 845336,
+          "rawChanged": 3190,
+          "total": 921600,
+          "changedPct": 0.0685,
+          "rawPct": 0.3461,
+          "validPct": 91.7,
+          "hfSkipPct": 7.4
+        },
+        {
+          "run": 3,
+          "jitter": [
+            0.01,
+            -0.008,
+            0.015
+          ],
+          "changed": 481,
+          "valid": 845336,
+          "rawChanged": 3139,
+          "total": 921600,
+          "changedPct": 0.0569,
+          "rawPct": 0.3406,
+          "validPct": 91.7,
+          "hfSkipPct": 7.4
+        }
+      ],
+      "ms": 11849
+    },
+    {
+      "name": "spawn_dusk",
+      "group": "shadow-ab",
+      "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=0",
+      "runs": 3,
+      "errs": 0,
+      "medianPct": 0.084,
+      "minPct": 0.0817,
+      "maxPct": 0.2901,
+      "meanPct": 0.1519,
+      "stdevPct": 0.0977,
+      "rawPctMedian": 0.3302,
+      "validPct": 91.9,
+      "hfSkipPct": 7.2,
+      "runsDetail": [
+        {
+          "run": 1,
+          "jitter": [
+            0.015,
+            0.008,
+            0.01
+          ],
+          "changed": 2458,
+          "valid": 847373,
+          "rawChanged": 13263,
+          "total": 921600,
+          "changedPct": 0.2901,
+          "rawPct": 1.4391,
+          "validPct": 91.9,
+          "hfSkipPct": 7.2
+        },
+        {
+          "run": 2,
+          "jitter": [
+            -0.015,
+            0.008,
+            -0.01
+          ],
+          "changed": 692,
+          "valid": 847373,
+          "rawChanged": 3043,
+          "total": 921600,
+          "changedPct": 0.0817,
+          "rawPct": 0.3302,
+          "validPct": 91.9,
+          "hfSkipPct": 7.2
+        },
+        {
+          "run": 3,
+          "jitter": [
+            0.01,
+            -0.008,
+            0.015
+          ],
+          "changed": 712,
+          "valid": 847373,
+          "rawChanged": 3025,
+          "total": 921600,
+          "changedPct": 0.084,
+          "rawPct": 0.3282,
+          "validPct": 91.9,
+          "hfSkipPct": 7.2
+        }
+      ],
+      "ms": 11579
+    },
+    {
+      "name": "spawn_night",
+      "group": "shadow-ab",
+      "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=2",
+      "runs": 3,
+      "errs": 0,
+      "medianPct": 0.0867,
+      "minPct": 0.0813,
+      "maxPct": 0.2636,
+      "meanPct": 0.1439,
+      "stdevPct": 0.0847,
+      "rawPctMedian": 0.3204,
+      "validPct": 91.9,
+      "hfSkipPct": 7.3,
+      "runsDetail": [
+        {
+          "run": 1,
+          "jitter": [
+            0.015,
+            0.008,
+            0.01
+          ],
+          "changed": 2231,
+          "valid": 846492,
+          "rawChanged": 12747,
+          "total": 921600,
+          "changedPct": 0.2636,
+          "rawPct": 1.3831,
+          "validPct": 91.9,
+          "hfSkipPct": 7.3
+        },
+        {
+          "run": 2,
+          "jitter": [
+            -0.015,
+            0.008,
+            -0.01
+          ],
+          "changed": 688,
+          "valid": 846492,
+          "rawChanged": 2938,
+          "total": 921600,
+          "changedPct": 0.0813,
+          "rawPct": 0.3188,
+          "validPct": 91.9,
+          "hfSkipPct": 7.3
+        },
+        {
+          "run": 3,
+          "jitter": [
+            0.01,
+            -0.008,
+            0.015
+          ],
+          "changed": 734,
+          "valid": 846492,
+          "rawChanged": 2953,
+          "total": 921600,
+          "changedPct": 0.0867,
+          "rawPct": 0.3204,
+          "validPct": 91.9,
+          "hfSkipPct": 7.3
+        }
+      ],
+      "ms": 11497
+    },
+    {
+      "name": "caideng",
+      "group": "district",
+      "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1&orbit=caideng,90,40,120,8",
+      "runs": 3,
+      "errs": 0,
+      "medianPct": 0.0497,
+      "minPct": 0.0483,
+      "maxPct": 0.0549,
+      "meanPct": 0.051,
+      "stdevPct": 0.0028,
+      "rawPctMedian": 0.3526,
+      "validPct": 85.3,
+      "hfSkipPct": 13.8,
+      "runsDetail": [
+        {
+          "run": 1,
+          "jitter": [
+            0.015,
+            0.008,
+            0.01
+          ],
+          "changed": 380,
+          "valid": 786399,
+          "rawChanged": 2726,
+          "total": 921600,
+          "changedPct": 0.0483,
+          "rawPct": 0.2958,
+          "validPct": 85.3,
+          "hfSkipPct": 13.8
+        },
+        {
+          "run": 2,
+          "jitter": [
+            -0.015,
+            0.008,
+            -0.01
+          ],
+          "changed": 432,
+          "valid": 786399,
+          "rawChanged": 3512,
+          "total": 921600,
+          "changedPct": 0.0549,
+          "rawPct": 0.3811,
+          "validPct": 85.3,
+          "hfSkipPct": 13.8
+        },
+        {
+          "run": 3,
+          "jitter": [
+            0.01,
+            -0.008,
+            0.015
+          ],
+          "changed": 391,
+          "valid": 786399,
+          "rawChanged": 3250,
+          "total": 921600,
+          "changedPct": 0.0497,
+          "rawPct": 0.3526,
+          "validPct": 85.3,
+          "hfSkipPct": 13.8
+        }
+      ],
+      "ms": 11836
+    },
+    {
+      "name": "far",
+      "group": "district",
+      "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1&cam=-3000,220,1500,-1500,0,3000",
+      "runs": 3,
+      "errs": 0,
+      "medianPct": 0.0224,
+      "minPct": 0.0175,
+      "maxPct": 0.049,
+      "meanPct": 0.0296,
+      "stdevPct": 0.0138,
+      "rawPctMedian": 0.2766,
+      "validPct": 77.9,
+      "hfSkipPct": 21.2,
+      "runsDetail": [
+        {
+          "run": 1,
+          "jitter": [
+            0.015,
+            0.008,
+            0.01
+          ],
+          "changed": 352,
+          "valid": 718006,
+          "rawChanged": 4310,
+          "total": 921600,
+          "changedPct": 0.049,
+          "rawPct": 0.4677,
+          "validPct": 77.9,
+          "hfSkipPct": 21.2
+        },
+        {
+          "run": 2,
+          "jitter": [
+            -0.015,
+            0.008,
+            -0.01
+          ],
+          "changed": 126,
+          "valid": 718006,
+          "rawChanged": 2281,
+          "total": 921600,
+          "changedPct": 0.0175,
+          "rawPct": 0.2475,
+          "validPct": 77.9,
+          "hfSkipPct": 21.2
+        },
+        {
+          "run": 3,
+          "jitter": [
+            0.01,
+            -0.008,
+            0.015
+          ],
+          "changed": 161,
+          "valid": 718006,
+          "rawChanged": 2549,
+          "total": 921600,
+          "changedPct": 0.0224,
+          "rawPct": 0.2766,
+          "validPct": 77.9,
+          "hfSkipPct": 21.2
+        }
+      ],
+      "ms": 12391
+    }
+  ]
+}

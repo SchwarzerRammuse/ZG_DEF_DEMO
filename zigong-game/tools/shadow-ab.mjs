@@ -1,5 +1,5 @@
 // V4.0 B1：跨构建 A/B 画面回归工具（R14 P2-3 / R15 首检挂账）
-// 用法：node tools/shadow-ab.mjs --a <distDirA> --b <distDirB> [--out <pngDir>] [--views spawn_day,oldstreet_day,cldmuseum_orbit_day,spawn_dusk]
+// 用法：node tools/shadow-ab.mjs --a <distDirA> --b <distDirB> [--out <pngDir>] [--views spawn_day,oldstreet_day,spawn_dusk,spawn_night]
 // 口径：4 个固定机位 + freeze=1 + 固定 Math.random 种子 + 1280×720；输出每机位 max/mean/over8 像素差与 pageerror 数。
 // 典型：node tools/shadow-ab.mjs --a ../.workbuddy/tmp/pre_b1 --b dist   （或自建 A=旧提交 dist、B=当前 dist）
 import fs from 'node:fs';
@@ -26,8 +26,10 @@ const VIEWS = {
   oldstreet_day: 'autostart=1&clean=1&time=1&nolock=1&freeze=1&cam=-3560,30,1080,-3500,3,1235',
   cldmuseum_orbit_day: 'autostart=1&clean=1&time=1&nolock=1&freeze=1&orbit=cldmuseum,70,32,90,8',
   spawn_dusk: 'autostart=1&clean=1&time=0&nolock=1&freeze=1',
+  spawn_night: 'autostart=1&clean=1&time=2&nolock=1&freeze=1',
 };
-const viewNames = arg('--views', Object.keys(VIEWS).join(',')).split(',').filter(Boolean);
+// R17 冻结：默认 4 机位 = spawn_day / oldstreet_day / spawn_dusk / spawn_night（cldmuseum_orbit_day 可选）
+const viewNames = arg('--views', 'spawn_day,oldstreet_day,spawn_dusk,spawn_night').split(',').filter(Boolean);
 const resolveIndex = (p) => { const abs = path.resolve(p); return fs.existsSync(abs) && fs.statSync(abs).isDirectory() ? path.join(abs, 'index.html') : abs; };
 const indexA = resolveIndex(A), indexB = resolveIndex(B);
 for (const f of [indexA, indexB]) if (!fs.existsSync(f)) { console.error('找不到 A/B 入口: ' + f); process.exit(1); }

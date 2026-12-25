@@ -1,0 +1,54 @@
+// V4.0 A5a：构件数据模型静态/单测校验（不进 bundle，不改渲染）
+// 用法：node tools/check-components.mjs [--json]
+import { createComponentModel, createHouse, PIECE_TYPES, COMPONENT_GRID_SIZE } from '../src/city/components.js';
+
+const JSON_OUT = process.argv.includes('--json');
+let fails = 0;
+const ok = (cond, msg) => { if (!cond) { fails++; console.log('FAIL ' + msg); } else if (!JSON_OUT) console.log('ok   ' + msg); };
+
+function buildSample() {
+  const m = createComponentModel({ district: { id: 'model-district', cx: -3650, cz: 830, r: 520 } });
+  m.addHouse(createHouse({ id: 'sample-old-house', name: 'A5a 样板数据（非渲染）', x: -3560, z: 800, floors: 3 }));
+  for (let l = 0; l < 3; l++) {
+    m.addPiece('sample-old-house', { id: `f${l}-floor`, type: 'floor', floor: l, x: -3560, z: 800, w: 10, d: 8, h: 0.2, thickness: 0.2, materialId: 'wood-floor', loadWeight: 1 });
+    m.addPiece('sample-old-house', { id: `f${l}-core`, type: 'core', floor: l, x: -3564, z: 800, w: 1.2, d: 1.2, h: 3.2, thickness: 0.2, materialId: 'brick-core', loadWeight: 2 });
+    m.addPiece('sample-old-house', { id: `f${l}-wall-e`, type: 'wall', floor: l, x: -3555, z: 800, w: 0.4, d: 8, h: 3.2, thickness: 0.4, materialId: 'timber-wall', loadWeight: 1 });
+    m.addPiece('sample-old-house', { id: `f${l}-trim`, type: 'trim', floor: l, x: -3554.6, z: 800, w: 0.3, d: 8.2, h: 0.4, thickness: 0.3, materialId: 'wood-trim', loadWeight: 0 });
+  }
+  m.addPiece('sample-old-house', { id: 'f2-lintel', type: 'lintel', floor: 2, x: -3555, z: 800, w: 0.5, d: 8, h: 0.5, thickness: 0.5, materialId: 'timber-lintel', loadWeight: 1 });
+  m.addForm('sample-old-house', { id: 'f0-box', type: 'box', floor: 0, pieceIds: ['f0-floor', 'f0-core', 'f0-wall-e'] });
+  return m;
+}
+
+const m = buildSample();
+m.buildGrid();
+const v = m.validate();
+ok(v.ok, `样例模型校验通过（houses=${v.stats.houses} pieces=${v.stats.pieces} cells=${v.stats.cells} grid=${v.stats.gridSize}m）`);
+ok(v.stats.houses === 1 && v.stats.pieces === 13 && v.stats.cells > 0, '样例统计字段正确');
+ok(COMPONENT_GRID_SIZE === 4, '4 m 网格常量 = 4');
+
+const s0 = m.supportCounts('sample-old-house');
+ok(s0.counts.join(',') === '3,3,4' && s0.left.join(',') === '3,3,4', '每层支撑 counts/left 初始 = 3,3,4（顶层含 1 过梁）');
+const s1 = m.supportCounts('sample-old-house', ['f1-wall-e']);
+ok(s1.counts[1] === 3 && s1.left[1] === 2, '移除 1 个墙件后 left[1] = 2，counts 保持 3');
+const q = m.queryGrid(-3564, 800);
+ok(q.length >= 3 && q.every((p) => p.houseId === 'sample-old-house'), '4 m 网格按中心 cell 可查');
+
+// 负向：缺 materialId / floor 越界 / 零厚度 / 未知类型 / 重复 id
+const bad = createComponentModel();
+bad.addHouse(createHouse({ id: 'bad', floors: 2 }));
+bad.addPiece('bad', { id: 'b1', type: 'wall', floor: 0, x: 0, z: 0, w: 1, d: 1, h: 1, thickness: 0.2, materialId: 'x' });
+bad.addPiece('bad', { id: 'b2', type: 'trim', floor: 5, x: 0, z: 0, w: 1, d: 1, h: 1, thickness: 0.2, materialId: 'x' });
+bad.addPiece('bad', { id: 'b3', type: 'wall', floor: 0, x: 0, z: 0, w: 1, d: 1, h: 1, thickness: 0, materialId: 'x' });
+bad.addPiece('bad', { id: 'b4', type: 'unknown', floor: 0, x: 0, z: 0, w: 1, d: 1, h: 1, thickness: 0.2, materialId: '' });
+const bv = bad.validate();
+ok(!bv.ok && bv.errors.length >= 4, `负向样例被检出（errors=${bv.errors.length}）`);
+ok(bv.errors.some((e) => e.includes('floor=5')), '负向：floor 越界被检出');
+ok(bv.errors.some((e) => e.includes('厚度')), '负向：零厚度被检出');
+ok(bv.errors.some((e) => e.includes('materialId')), '负向：缺 materialId 被检出');
+ok(bv.errors.some((e) => e.includes('未知 type')), '负向：未知 type 被检出');
+ok(PIECE_TYPES.join(',') === 'floor,wall,core,lintel,trim', 'piece 类型字段 = floor/wall/core/lintel/trim');
+
+if (JSON_OUT) console.log(JSON.stringify({ ok: fails === 0, fails, stats: v.stats, negativeErrors: bv.errors.length }, null, 2));
+else console.log(fails ? `check-components FAILED (${fails})` : 'check-components PASSED');
+process.exit(fails ? 1 : 0);

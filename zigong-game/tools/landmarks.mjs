@@ -24,3 +24,5 @@ export const NOBUILD = LANDMARKS.map((l) => [l.x, l.z, l.nb]);
 // 旧接口兼容：{ id: [x, z] }
 export const LANDMARK_XY = Object.fromEntries(LANDMARKS.map((l) => [l.id, [l.x, l.z]]));
 export const ZILIUJING_ZONE = { minX: -4750, maxX: -2700, minZ: 100, maxZ: 4700 };
+// V4.0 C1 冻结：模范街区红圈（2026-12-24 用户确认「差不多，就按这个」；此前仅写在 district-map 默认参数里）
+export const MODEL_DISTRICT = { id: 'model-district', name: '模范街区', cx: -3650, cz: 830, r: 520 };

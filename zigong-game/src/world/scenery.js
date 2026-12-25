@@ -12,7 +12,7 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
   let headConeBatch = null, headPoolBatch = null;
   let playerLight = null;                 // 玩家当前车共享灯槽（不随不同停放车累加）
   let playerConeSlot = -1, playerPoolSlot = -1;
-  const HEADLIGHT_CAP = TRAFFIC_COUNT + 1 + 4;   // 18 AI 专用槽 + 1 玩家共享槽 + 4 余量
+  const HEADLIGHT_CAP = TRAFFIC_COUNT + 1 + 4;   // 18 AI 专用槽 + 1 玩家共享槽 + 4 余量（R18 P3-3：车流数须与 TRAFFIC_COUNT 同步改动本式）
   const _hlZero = new THREE.Matrix4().makeScale(0, 0, 0);
   const _hlM = new THREE.Matrix4();
   // =====================================================================
@@ -201,7 +201,8 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
       } else {
         playerLight = { model: g, shared: true, coneLocal, poolLocal, shown: false };
       }
-      g.userData.lights = { model: g, always: false, shared: true, coneLocal, poolLocal };
+      // R18 P3-2：共享条目不暴露 coneSlot/poolSlot/shown，B2 可见性处理不得假设 lights.coneSlot 对所有车都存在
+    g.userData.lights = { model: g, always: false, shared: true, coneLocal, poolLocal };
       return;
     }
     const entry = {

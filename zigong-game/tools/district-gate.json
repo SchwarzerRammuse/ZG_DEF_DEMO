@@ -1,0 +1,279 @@
+{
+  "date": "2026-12-25T04:42:00.526Z",
+  "schema": "district-gate-v1",
+  "note": "建筑覆盖率按质心在圆内口径；与 check-stats 的 box 口径不同",
+  "offline": {
+    "district": {
+      "id": "model-district",
+      "name": "模范街区",
+      "cx": -3650,
+      "cz": 830,
+      "r": 520
+    },
+    "areaKm2": 0.8495,
+    "buildings": {
+      "insideByCentroid": 233,
+      "footprintKm2": 0.0455,
+      "coveragePct": 5.36,
+      "heightKnown": 233,
+      "avgHeight": 13.3,
+      "tall30": 2,
+      "hsrcOrConf": 0,
+      "top10": [
+        {
+          "x": -4022.4,
+          "z": 957.2,
+          "area": 869.5,
+          "h": 91.1
+        },
+        {
+          "x": -3991,
+          "z": 982.5,
+          "area": 574,
+          "h": 87.3
+        },
+        {
+          "x": -3981.5,
+          "z": 1160,
+          "area": 97,
+          "h": 27.9
+        },
+        {
+          "x": -4008,
+          "z": 641,
+          "area": 130,
+          "h": 27.8
+        },
+        {
+          "x": -4080.3,
+          "z": 773.5,
+          "area": 74.5,
+          "h": 27.7
+        },
+        {
+          "x": -3463.8,
+          "z": 786.5,
+          "area": 81.5,
+          "h": 27.1
+        },
+        {
+          "x": -3192,
+          "z": 649.3,
+          "area": 128,
+          "h": 27.1
+        },
+        {
+          "x": -3654,
+          "z": 902.5,
+          "area": 111,
+          "h": 26.5
+        },
+        {
+          "x": -3889.5,
+          "z": 1270.3,
+          "area": 415.5,
+          "h": 25.6
+        },
+        {
+          "x": -4031.4,
+          "z": 992,
+          "area": 1064,
+          "h": 25.5
+        }
+      ]
+    },
+    "landmarks": {
+      "inside": [
+        {
+          "id": "zilaostreet",
+          "name": "自流井老街",
+          "x": -3560,
+          "z": 800,
+          "r": 48,
+          "dist": 94.9,
+          "inside": true
+        },
+        {
+          "id": "salt",
+          "name": "盐业历史博物馆",
+          "x": -3559,
+          "z": 911,
+          "r": 74,
+          "dist": 121.8,
+          "inside": true
+        },
+        {
+          "id": "cldmuseum",
+          "name": "中国彩灯博物馆",
+          "x": -3759,
+          "z": 623,
+          "r": 56,
+          "dist": 233.9,
+          "inside": true
+        },
+        {
+          "id": "wangyemiao",
+          "name": "王爷庙",
+          "x": -3625,
+          "z": 1198,
+          "r": 58,
+          "dist": 368.8,
+          "inside": true
+        },
+        {
+          "id": "caideng",
+          "name": "彩灯公园",
+          "x": -3772,
+          "z": 451,
+          "r": 110,
+          "dist": 398.2,
+          "inside": true
+        }
+      ],
+      "outside": [
+        {
+          "id": "ziliujing",
+          "name": "自流井区政府",
+          "x": -2952,
+          "z": 2194,
+          "r": 78,
+          "dist": 1532.2,
+          "inside": false
+        },
+        {
+          "id": "laoyan",
+          "name": "老盐场1957",
+          "x": -2846,
+          "z": -1418,
+          "r": 88,
+          "dist": 2387.5,
+          "inside": false
+        },
+        {
+          "id": "shenhai",
+          "name": "燊海井",
+          "x": -1917,
+          "z": -1866,
+          "r": 64,
+          "dist": 3205,
+          "inside": false
+        },
+        {
+          "id": "nanhu",
+          "name": "南湖公园",
+          "x": -2818,
+          "z": 4133,
+          "r": 112,
+          "dist": 3406.2,
+          "inside": false
+        },
+        {
+          "id": "zhangboqing",
+          "name": "张家花园",
+          "x": -8749,
+          "z": 1828,
+          "r": 72,
+          "dist": 5195.7,
+          "inside": false
+        },
+        {
+          "id": "gongjing",
+          "name": "贡井老街",
+          "x": -9370,
+          "z": 1046,
+          "r": 96,
+          "dist": 5724.1,
+          "inside": false
+        },
+        {
+          "id": "dinomuseum",
+          "name": "自贡恐龙博物馆",
+          "x": 2060,
+          "z": -4330,
+          "r": 104,
+          "dist": 7696.1,
+          "inside": false
+        },
+        {
+          "id": "fangte",
+          "name": "方特恐龙王国",
+          "x": 1864,
+          "z": -4866,
+          "r": 134,
+          "dist": 7927.7,
+          "inside": false
+        },
+        {
+          "id": "lanternworld",
+          "name": "中华彩灯大世界",
+          "x": 4108,
+          "z": -1258,
+          "r": 150,
+          "dist": 8034.1,
+          "inside": false
+        },
+        {
+          "id": "aiye",
+          "name": "艾叶古镇",
+          "x": -12388,
+          "z": 409,
+          "r": 72,
+          "dist": 8748.1,
+          "inside": false
+        }
+      ],
+      "coreInside": 5,
+      "missingCore": []
+    },
+    "roads": {
+      "ways": 95,
+      "kmInside": 15.2
+    },
+    "water": {
+      "n": 1,
+      "km2": 0.0105,
+      "pctOfDistrict": 1.23
+    },
+    "greens": {
+      "n": 12,
+      "km2": 0.0106,
+      "pctOfDistrict": 1.25
+    },
+    "parks": {
+      "n": 3,
+      "km2": 0.1847,
+      "pctOfDistrict": 21.75
+    },
+    "forests": {
+      "n": 0,
+      "km2": 0,
+      "pctOfDistrict": 0
+    },
+    "terrain": {
+      "nodes": 274,
+      "min": 0,
+      "max": 41.5,
+      "mean": 12.5,
+      "flatUnder1Pct": 29.2,
+      "steepGE20Pct": 4.7
+    }
+  },
+  "runtime": {
+    "camera": "cam=-3650,300,1450,-3650,0,830",
+    "perf": {
+      "fps": 48.64759680871768,
+      "calls": 550,
+      "callsAvg": 551,
+      "tris": 2460725,
+      "trisAvg": 2501538,
+      "meshes": 1183,
+      "geo": 377,
+      "quality": "mid"
+    },
+    "urban": {
+      "redZoneTiles": 14234,
+      "redZoneKm2": 4.9,
+      "redZoneAreaKm2": 9.43
+    }
+  }
+}

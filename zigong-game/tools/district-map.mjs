@@ -5,12 +5,13 @@ import puppeteer from 'puppeteer-core';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { MODEL_DISTRICT } from './landmarks.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
-const CX = +arg('--cx', -3650), CZ = +arg('--cz', 830), R = +arg('--r', 520);
+const CX = +arg('--cx', MODEL_DISTRICT.cx), CZ = +arg('--cz', MODEL_DISTRICT.cz), R = +arg('--r', MODEL_DISTRICT.r);
 const OUT = path.join(root, arg('--out', 'district_v40_proposed.png'));
 const MARGIN = 160, SIZE = 1100;
 
