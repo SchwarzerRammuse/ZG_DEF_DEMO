@@ -243,16 +243,21 @@ for (const w of rawBuild.elements) {
   if (area < 16) continue;
   const b = t.building || 'yes';
   let h = parseNum(t.height);
-  if (!(h > 2 && h < 320)) {
+  let conf = 0.45;
+  if (h > 2 && h < 320) conf = 0.85;
+  else {
     const lv = parseNum(t['building:levels']);
-    if (lv > 0 && lv < 90) h = lv * 3.2 + 1;
+    if (lv > 0 && lv < 90) { h = lv * 3.2 + 1; conf = 0.75; }
   }
-  if (!(h > 2)) h = B_HEIGHT[b] !== undefined ? B_HEIGHT[b] : 13;
+  if (!(h > 2)) {
+    if (B_HEIGHT[b] !== undefined) { h = B_HEIGHT[b]; conf = 0.55; }
+    else h = 13; // fallback 13 m，conf 保持 0.45
+  }
   h *= 0.85 + hash01(w.id) * 0.45;
   h = Math.max(4.5, Math.min(125, Math.round(h * 10) / 10));
   const ty = typeOf(t);
   if (t.name === '王爷庙') continue; // V3.6：王爷庙改为手工建模地标（buildLandmarkWangyemiao），跳过 OSM 轮廓避免重叠
-  const rec = { p: flat, h, t: TYPE_IDX[ty], n: t.name || '', r: w.id };
+  const rec = { p: flat, h, t: TYPE_IDX[ty], n: t.name || '', r: w.id, hsrc: 'osm', conf };
   if (t.name) landmarkCenters[t.name] = [(minX + maxX) / 2, (minZ + maxZ) / 2];
   buildings.push(rec);
 }
@@ -392,7 +397,7 @@ const infill = (() => {
             // 轮廓：A(-t,-n) B(+t,-n) C(+t,+n) D(-t,+n)
             const pt = (su, sv) => [Math.round(cx + tx * hx0 * su + nx * hz0 * sv), Math.round(cz + tz * hx0 * su + nz * hz0 * sv)];
             const A = pt(-1, -1), B = pt(1, -1), C = pt(1, 1), D = pt(-1, 1);
-            const rec = { p: [A[0], A[1], B[0], B[1], C[0], C[1], D[0], D[1]], h, t, n: '', r: 800000000 + buildings.length * 7 + 3 };
+            const rec = { p: [A[0], A[1], B[0], B[1], C[0], C[1], D[0], D[1]], h, t, n: '', r: 800000000 + buildings.length * 7 + 3, hsrc: 'infill', conf: 0.2 };
             line(rec);
             occAdd2(cx, cz, rad);
             placed++;

@@ -123,7 +123,7 @@ for (const r of cand) {
         h = Math.round(Math.max(6, Math.min(40, h)) * 10) / 10;
         const pt = (su, sv) => [Math.round(cx + tx * hx0 * su + nx * hz0 * sv), Math.round(cz + tz * hx0 * su + nz * hz0 * sv)];
         const A = pt(-1, -1), B = pt(1, -1), C = pt(1, 1), D = pt(-1, 1);
-        buildings.push({ p: [A[0], A[1], B[0], B[1], C[0], C[1], D[0], D[1]], h, t, n: '', r: 1900000000 + placed });
+        buildings.push({ p: [A[0], A[1], B[0], B[1], C[0], C[1], D[0], D[1]], h, t, n: '', r: 1900000000 + placed, hsrc: 'infill', conf: 0.2 });
         occAdd2(cx, cz, rad);
         placed++;
         const key = (oldCore ? 'old:' : 'new:') + 't' + t;

@@ -1,7 +1,7 @@
 // V4.0 A5a：构件数据模型静态/单测校验（不进 bundle，不改渲染）
 // 用法：node tools/check-components.mjs [--json]
 import { createComponentModel, createHouse, PIECE_TYPES, COMPONENT_GRID_SIZE } from '../src/city/components.js';
-import { buildSampleHouseModel } from '../src/city/sample-house.js';
+import { buildSampleHouseModel, createSampleHouse } from '../src/city/sample-house.js';
 import { MODEL_DISTRICT } from './landmarks.mjs';
 
 const JSON_OUT = process.argv.includes('--json');
@@ -90,6 +90,40 @@ ok(bi.typeCounts.floor === 4 && bi.typeCounts.wall === 12 && bi.typeCounts.core 
 ok(bi.supportCounts.join(',') === '9,8,8' && bi.supportLeft.join(',') === '9,8,8' && bi.supportTotal === 25, `A5b 支撑计数 counts/left = ${bi.supportCounts.join(',')} / ${bi.supportLeft.join(',')}（总 ${bi.supportTotal}）`);
 ok(bi.forms === 4 && bi.cells > 0, `A5b forms=${bi.forms} / 4m 网格 cells=${bi.cells}`);
 ok(bi.site.x === MODEL_DISTRICT.cx && bi.site.z === MODEL_DISTRICT.cz + 20 && bi.districtOk, 'A5b 落点在 MODEL_DISTRICT 冻结圈内（中心北 20 m）');
+// R26 P3-R26-3 负向：落点随传入 district 相对计算；district 圈过小时 districtOk=false
+const a5bAlt = buildSampleHouseModel({ ...MODEL_DISTRICT, id: 'alt', name: 'alt', cx: 100, cz: -200, r: 520 });
+ok(a5bAlt.info.site.x === 100 && a5bAlt.info.site.z === -180 && a5bAlt.info.districtOk, 'A5b 落点相对传入 district 计算（非写死 SAMPLE_HOUSE_SITE）');
+const a5bTiny = buildSampleHouseModel({ ...MODEL_DISTRICT, id: 'tiny', name: 'tiny', cx: 0, cz: 0, r: 10 });
+ok(a5bTiny.info.site.x === 0 && a5bTiny.info.site.z === 20 && a5bTiny.info.districtOk === false, 'A5b 负向：district 半径不足时 districtOk=false');
+// R26 P3-R26-2：checksum 覆盖 index/position/normal；position 损坏负向测试 + 拆建恢复（用最小 THREE 替身，不依赖浏览器）
+const fakeScene = { add(g) { g.parent = this; }, remove(g) { if (g.parent === this) g.parent = null; } };
+class FakeAttr { constructor(arr) { this.array = Float32Array.from(arr); this.count = this.array.length; } }
+class FakeGeo {
+  constructor() { this.attributes = {}; this.index = null; }
+  setAttribute(n, a) { this.attributes[n] = a; }
+  setIndex(a) { this.index = { array: new Uint32Array(a) }; }
+  computeBoundingSphere() {} computeBoundingBox() {}
+}
+class FakeMesh { constructor(geo, mat) { this.geometry = geo; this.material = mat; this.parent = null; } }
+const fakeTHREE = {
+  Group: class { constructor() { this.children = []; this.userData = {}; this.parent = null; this.visible = true; } add(m) { this.children.push(m); } },
+  BufferGeometry: FakeGeo,
+  Float32BufferAttribute: class extends FakeAttr {},
+  MeshLambertMaterial: class { constructor(o) { this.color = o.color; this.name = ''; } },
+  Mesh: FakeMesh,
+};
+const sh = createSampleHouse({ THREE: fakeTHREE, getScene: () => fakeScene, groundH: () => 10 });
+const sh0 = sh.stats();
+const posArr = sh.meshes[0].geometry.attributes.position.array;
+const posOld = posArr[0];
+posArr[0] = posOld + 0.01;
+const shPos = sh.stats();
+ok(/^[0-9a-f]{8}$/.test(sh0.checksum) && shPos.checksum !== sh0.checksum && shPos.checksumOk === false, `A5b checksum 覆盖 position（负向：改 position[0] → ${sh0.checksum} → ${shPos.checksum}）`);
+posArr[0] = posOld;
+const shRestored = sh.stats();
+ok(shRestored.checksum === sh0.checksum && shRestored.checksumOk, 'A5b checksum position 恢复后回到初值');
+const shEn = sh.setEnabled(true), shDm = sh.demolish(), shRb = sh.rebuild();
+ok(shEn.enabled && shDm.demolished && shDm.checksumOk === false && shRb.checksum === sh0.checksum && shRb.checksumOk, `A5b 拆建 checksum 恢复（${sh0.checksum} → ${shDm.checksum} → ${shRb.checksum}）`);
 
 if (JSON_OUT) console.log(JSON.stringify({ ok: fails === 0, fails, stats: v.stats, negativeErrors: bv.errors.length }, null, 2));
 else console.log(fails ? `check-components FAILED (${fails})` : 'check-components PASSED');

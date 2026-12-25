@@ -16,7 +16,7 @@ const RUNTIME = argv.includes('--runtime');
 const HAS_OUT = argv.includes('--out');
 const OUT = path.resolve(root, arg('--out', 'tools/district-gate.json'));
 // R19 P2-2 街区基线下限（C2 上调目标时同步抬阈值，不暗改）
-const MIN = { buildings: 233, coveragePct: 5.30, avgHeight: 13.0, tall30: 2, roadsWays: 95, roadsKm: 15.0, terrainNodes: 270, coreInside: 5, hsrcOrConf: 0 };
+const MIN = { buildings: 233, coveragePct: 5.30, avgHeight: 13.0, tall30: 2, roadsWays: 95, roadsKm: 15.0, terrainNodes: 270, coreInside: 5, hsrcOrConf: 233 };
 const D = JSON.parse(fs.readFileSync(path.join(root, 'data/game-data.json'), 'utf8'));
 const { cx, cz, r } = MODEL_DISTRICT;
 const inCircle = (x, z, margin = 0) => Math.hypot(x - cx, z - cz) <= r + margin;
@@ -35,7 +35,7 @@ for (const b of D.buildings) {
   const h = Number(b.h) || 0;
   if (h > 0) { hSum += h; hKnown++; }
   if (h >= 30) tall30++;
-  if (b.hsrc || b.conf) hsrcCount++;
+  if (b.hsrc && typeof b.conf === 'number') hsrcCount++;
   bList.push({ x: +bx.toFixed(1), z: +bz.toFixed(1), area: +a.toFixed(1), h });
 }
 bList.sort((a, b) => b.h - a.h);

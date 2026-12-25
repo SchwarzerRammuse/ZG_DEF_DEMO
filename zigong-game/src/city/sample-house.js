@@ -1,13 +1,16 @@
 // V4.0 A5b：1 栋构件样板楼（A5a 构件模型 → 独立 Group / 调试开关；不接 buildings[] 与玩法破坏系统）
-// 落点：C1 冻结的模范街区 MODEL_DISTRICT（单源 tools/landmarks.mjs）中心北侧 20 m（-3650, 850）；实测 57 m 内无道路、无建筑占地。
+// 落点：C1 冻结的模范街区 MODEL_DISTRICT（单源 tools/landmarks.mjs）中心北侧 20 m（-3650, 850）；实测距最近道路 57.30 m、距最近建筑边界 46.00 m（57 m 内无道路、46 m 内无建筑占地）。
 // 默认关闭（不加入 scene）；?a5b=1 或 __zgCtl.sampleHouse.enable() 才渲染；关闭时对现有画面 0 影响。
-// 拆楼/重建：demolish 将各 mesh 的 index 清零并隐藏 Group，rebuild 按备份恢复 index，并断言 index checksum 恢复初值。
+// 拆楼/重建：demolish 将各 mesh 的 index 清零并隐藏 Group，rebuild 按备份恢复 index；checksum 覆盖 7 个 mesh 的 index/position/normal 全量字节，不限于 index。
 import { createComponentModel, createHouse } from './components.js';
 import { MODEL_DISTRICT } from '../../tools/landmarks.mjs';
 
 export const SAMPLE_HOUSE_ID = 'sample-a5b';
 export const SAMPLE_HOUSE_FLOORS = 3;
-export const SAMPLE_HOUSE_SITE = Object.freeze({ x: MODEL_DISTRICT.cx, z: MODEL_DISTRICT.cz + 20, rotation: 0 });
+export function sampleHouseSite(district = MODEL_DISTRICT) {
+  return Object.freeze({ x: district.cx, z: district.cz + 20, rotation: 0 });
+}
+export const SAMPLE_HOUSE_SITE = sampleHouseSite(MODEL_DISTRICT);
 const W = 10, D = 8, FLOOR_H = 3.2, SLAB_H = 0.22, WALL_H = FLOOR_H - SLAB_H, WALL_T = 0.3, CORE = 1.4, BASE_H = 0.6;
 const MATERIAL_COLORS = {
   'concrete-base': 0x7f7f7a,
@@ -43,10 +46,11 @@ function appendBox(out, cx, cy, cz, w, h, d) {
 
 // 纯数据层：只用 A5a 接口生成 1 栋 3 层 10×8 m 样板楼模型（可被 Node 单测直接调用，不依赖 THREE）
 export function buildSampleHouseModel(district = MODEL_DISTRICT) {
-  const { x: x0, z: z0 } = SAMPLE_HOUSE_SITE;
+  const site = sampleHouseSite(district);
+  const { x: x0, z: z0 } = site;
   const model = createComponentModel({ gridSize: 4, district });
   const house = model.addHouse(createHouse({
-    id: SAMPLE_HOUSE_ID, name: 'A5b 构件样板楼', x: x0, z: z0, rotation: SAMPLE_HOUSE_SITE.rotation, floors: SAMPLE_HOUSE_FLOORS,
+    id: SAMPLE_HOUSE_ID, name: 'A5b 构件样板楼', x: x0, z: z0, rotation: site.rotation, floors: SAMPLE_HOUSE_FLOORS,
   }));
   // 基础承台（floor=0 承重件，保证坡地上不悬空）
   model.addPiece(SAMPLE_HOUSE_ID, {
@@ -114,7 +118,6 @@ export function buildSampleHouseModel(district = MODEL_DISTRICT) {
   const support = model.supportCounts(SAMPLE_HOUSE_ID);
   const typeCounts = {};
   for (const p of modelHouse.pieces) typeCounts[p.type] = (typeCounts[p.type] || 0) + 1;
-  const site = { x: SAMPLE_HOUSE_SITE.x, z: SAMPLE_HOUSE_SITE.z, rotation: SAMPLE_HOUSE_SITE.rotation };
   const districtOk = Math.hypot(site.x - district.cx, site.z - district.cz) <= district.r;
   return {
     model, house: modelHouse, validation,
@@ -132,7 +135,7 @@ export function createSampleHouse({ THREE, getScene, groundH }) {
   const built = buildSampleHouseModel();
   const getSc = () => (typeof getScene === 'function' ? getScene() : null);
   const house = built.house;
-  const x0 = SAMPLE_HOUSE_SITE.x, z0 = SAMPLE_HOUSE_SITE.z;
+  const x0 = built.info.site.x, z0 = built.info.site.z;
   const gs = [groundH(x0, z0)];
   for (const [ox, oz] of [[W / 2 + 0.3, D / 2 + 0.3], [-W / 2 - 0.3, D / 2 + 0.3], [W / 2 + 0.3, -D / 2 - 0.3], [-W / 2 - 0.3, -D / 2 - 0.3]]) gs.push(groundH(x0 + ox, z0 + oz));
   const baseY = Math.min(...gs) - 0.05;
@@ -176,16 +179,21 @@ export function createSampleHouse({ THREE, getScene, groundH }) {
     tris += geo.index.count / 3;
   }
   let demolished = false;
+  function hashArray(h, a) {
+    h ^= a.length & 0xffff; h = Math.imul(h, 16777619) >>> 0;
+    const u8 = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+    for (let i = 0; i < u8.length; i++) {
+      h ^= u8[i]; h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h;
+  }
   function checksum() {
     let h = 2166136261 >>> 0;
     for (const m of meshes) {
-      const a = m.geometry.index.array;
-      h ^= a.length & 0xffff; h = Math.imul(h, 16777619) >>> 0;
-      for (let i = 0; i < a.length; i++) {
-        const v = a[i];
-        h ^= v & 0xff; h = Math.imul(h, 16777619) >>> 0;
-        h ^= (v >>> 8) & 0xff; h = Math.imul(h, 16777619) >>> 0;
-      }
+      const g = m.geometry;
+      h = hashArray(h, g.index.array);
+      h = hashArray(h, g.attributes.position.array);
+      h = hashArray(h, g.attributes.normal.array);
     }
     return ('00000000' + (h >>> 0).toString(16)).slice(-8);
   }

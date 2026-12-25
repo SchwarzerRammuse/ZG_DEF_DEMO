@@ -203,7 +203,7 @@ for (let gz = BOX.minZ + 8; gz < BOX.maxZ && placed.length < TARGET; gz += PITCH
       const p = [];
       for (const q of c4) p.push(q[0], q[1]);
       const hh = Math.round((h + (rnd() - 0.5) * 2.2) * 10) / 10;
-      const bld = { p, h: hh, t, n: '', r: RID_BASE + placed.length };
+      const bld = { p, h: hh, t, n: '', r: RID_BASE + placed.length, hsrc: 'infill', conf: 0.2 };
       data.buildings.push(bld);
       addBox(bhash, a, b, c, dd);
       placed.push(bld);
