@@ -1,7 +1,7 @@
 // V4.0 B1 批次化：动态 InstancedMesh 批次（r128 只有单段 BufferAttribute.updateRange）
 // 用途：同模板/同材质的单位图元合并为 1 次 draw call，仅刷新本帧变化的实例区间（局部上传）。
 // r128→r180 返工：updateRange 在 r159 改为 addUpdateRange()/clearUpdateRanges()，升级时替换 flush() 中的赋值。
-export function createInstancedBatch({ THREE, geometry, material, capacity, colored = false, castShadow = false, receiveShadow = true, name = '' }) {
+export function createInstancedBatch({ THREE, geometry, material, capacity, colored = false, castShadow = false, receiveShadow = true, name = '', diagnostic = null }) {
   const mesh = new THREE.InstancedMesh(geometry, material, capacity);
   mesh.name = name;
   mesh.count = 0;
@@ -24,7 +24,11 @@ export function createInstancedBatch({ THREE, geometry, material, capacity, colo
   let lastRange = null;
 
   function alloc() {
-    if (allocated >= capacity) throw new Error(`InstancedBatch ${name} 容量耗尽 (${capacity})`);
+    if (allocated >= capacity) {
+      // R16 P1 / 方案 B1：耗尽时输出容量契约上下文，而非裸抛
+      const hint = typeof diagnostic === 'function' ? diagnostic() : (typeof diagnostic === 'string' ? diagnostic : '');
+      throw new Error(`InstancedBatch ${name} 容量耗尽 (${capacity})；已分配 ${allocated}${hint ? '；' + hint : ''}`);
+    }
     return allocated++;
   }
   function markMatrix(i) {

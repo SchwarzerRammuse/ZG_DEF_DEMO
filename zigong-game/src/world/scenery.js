@@ -156,10 +156,12 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
 
   // 车灯光束贴图：顶点（车头，v=1）亮 → 远端（v=0）淡出
   // 车辆前照灯：锥形光束 + 车头地面光斑（Additive，夜间由 updateCarLights 点亮）
+  // 方案 B1：容量契约诊断——TRAFFIC_COUNT AI 专用槽 + 1 玩家共享槽 + 4 余量，禁止按换乘次数重复 alloc
+  const headlightDiagnostic = () => `TRAFFIC_COUNT=${TRAFFIC_COUNT} 玩家共享槽=1 CAP=${HEADLIGHT_CAP}；检查是否按换乘次数重复 alloc`;
   function ensureHeadlightBatches() {
     if (headConeBatch) return;
-    headConeBatch = createInstancedBatch({ THREE, geometry: headConeGeo, material: headConeMat, capacity: HEADLIGHT_CAP, castShadow: false, receiveShadow: false, name: 'car:headCone' });
-    headPoolBatch = createInstancedBatch({ THREE, geometry: headPoolGeo, material: headPoolMat, capacity: HEADLIGHT_CAP, castShadow: false, receiveShadow: false, name: 'car:headPool' });
+    headConeBatch = createInstancedBatch({ THREE, geometry: headConeGeo, material: headConeMat, capacity: HEADLIGHT_CAP, castShadow: false, receiveShadow: false, name: 'car:headCone', diagnostic: headlightDiagnostic });
+    headPoolBatch = createInstancedBatch({ THREE, geometry: headPoolGeo, material: headPoolMat, capacity: HEADLIGHT_CAP, castShadow: false, receiveShadow: false, name: 'car:headPool', diagnostic: headlightDiagnostic });
     headConeBatch.mesh.renderOrder = 4; headPoolBatch.mesh.renderOrder = 3;
     headConeBatch.mesh.visible = false; headPoolBatch.mesh.visible = false;
     getScene().add(headConeBatch.mesh); getScene().add(headPoolBatch.mesh);

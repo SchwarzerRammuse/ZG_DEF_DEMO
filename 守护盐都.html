@@ -7846,7 +7846,7 @@ vec3 winGlow = vec3(0.0);
   }
 
   // src/render/instanced-batch.js
-  function createInstancedBatch({ THREE: THREE2, geometry, material, capacity, colored = false, castShadow = false, receiveShadow = true, name = "" }) {
+  function createInstancedBatch({ THREE: THREE2, geometry, material, capacity, colored = false, castShadow = false, receiveShadow = true, name = "", diagnostic = null }) {
     const mesh = new THREE2.InstancedMesh(geometry, material, capacity);
     mesh.name = name;
     mesh.count = 0;
@@ -7868,7 +7868,10 @@ vec3 winGlow = vec3(0.0);
     let uploads = 0;
     let lastRange = null;
     function alloc() {
-      if (allocated >= capacity) throw new Error(`InstancedBatch ${name} \u5BB9\u91CF\u8017\u5C3D (${capacity})`);
+      if (allocated >= capacity) {
+        const hint = typeof diagnostic === "function" ? diagnostic() : typeof diagnostic === "string" ? diagnostic : "";
+        throw new Error(`InstancedBatch ${name} \u5BB9\u91CF\u8017\u5C3D (${capacity})\uFF1B\u5DF2\u5206\u914D ${allocated}${hint ? "\uFF1B" + hint : ""}`);
+      }
       return allocated++;
     }
     function markMatrix(i) {
@@ -8107,10 +8110,11 @@ vec3 winGlow = vec3(0.0);
         getScene().add(lampPoolMesh);
       }
     }
+    const headlightDiagnostic = () => `TRAFFIC_COUNT=${TRAFFIC_COUNT} \u73A9\u5BB6\u5171\u4EAB\u69FD=1 CAP=${HEADLIGHT_CAP}\uFF1B\u68C0\u67E5\u662F\u5426\u6309\u6362\u4E58\u6B21\u6570\u91CD\u590D alloc`;
     function ensureHeadlightBatches() {
       if (headConeBatch) return;
-      headConeBatch = createInstancedBatch({ THREE: THREE2, geometry: headConeGeo, material: headConeMat, capacity: HEADLIGHT_CAP, castShadow: false, receiveShadow: false, name: "car:headCone" });
-      headPoolBatch = createInstancedBatch({ THREE: THREE2, geometry: headPoolGeo, material: headPoolMat, capacity: HEADLIGHT_CAP, castShadow: false, receiveShadow: false, name: "car:headPool" });
+      headConeBatch = createInstancedBatch({ THREE: THREE2, geometry: headConeGeo, material: headConeMat, capacity: HEADLIGHT_CAP, castShadow: false, receiveShadow: false, name: "car:headCone", diagnostic: headlightDiagnostic });
+      headPoolBatch = createInstancedBatch({ THREE: THREE2, geometry: headPoolGeo, material: headPoolMat, capacity: HEADLIGHT_CAP, castShadow: false, receiveShadow: false, name: "car:headPool", diagnostic: headlightDiagnostic });
       headConeBatch.mesh.renderOrder = 4;
       headPoolBatch.mesh.renderOrder = 3;
       headConeBatch.mesh.visible = false;

@@ -18,6 +18,9 @@ const root = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
 const AS_JSON = argv.includes('--json');
+const GATE = argv.includes('--gate');
+// 方案 B2：--gate 无显式 --out 时只读，避免门禁把入库 JSON 的 date/结果冲掉
+const WRITE = !(GATE && !argv.includes('--out'));
 const OUT = path.resolve(root, arg('--out', 'tools/nat-eng-gate.json'));
 
 const DATA_FILE = arg('--data', 'data/game-data.json');
@@ -405,7 +408,7 @@ const out = {
   gateA, gateB: { landmark: { pass: lmsFailRange.length === 0 && lmsFailZero.length === 0, failRange: lmsFailRange.map((r) => r.id), failZero: lmsFailZero.map((r) => r.id), rows: lmRows }, building: gateBld, road: gateRoad }, gateC,
   pass: gateA.pass && lmsFailRange.length === 0 && lmsFailZero.length === 0 && gateBld.pass && gateRoad.pass && gateC.pass,
 };
-fs.writeFileSync(OUT, JSON.stringify(out, null, 2));
+if (WRITE) fs.writeFileSync(OUT, JSON.stringify(out, null, 2));
 if (AS_JSON) console.log(JSON.stringify(out, null, 2));
 else {
   console.log(`== NAT/ENG 分类 + 双向高程闸门（只读）==`);
@@ -416,6 +419,6 @@ else {
   if (bFailTop.length) console.log('   建筑超限 Top: ' + bFailTop.slice(0, 5).map((t) => `(${t.cx},${t.cz}) eff ${t.eff} ref ${t.hRef} d ${t.d}${t.hasBY ? ' [by]' : ''}`).join(' | '));
   console.log(`[闸门B 路廊] 采样 ${rSamp}：纵坡 >8% 步 ${rSteepSteps}（${rSteepSegs} 段，最大 ${gateRoad.steepMaxPct}% @ ${JSON.stringify(rMaxAt)}）；路廊核心节点 ${roadN}：与相邻 NAT 高差 >2 m ${roadNbFail}（最大 ${gateRoad.natAdjMaxM} m @ ${JSON.stringify(roadNbAt)}，无 NAT 邻 ${roadNoNb}）→ ${gateRoad.pass ? 'PASS' : 'FAIL'}`);
   console.log(`[闸门C 零干地] 干地 h<0.05：${dry.total} 节点 = ${gateC.zeroDryKm2} km²（水域 ${gateC.waterKm2} km²）；分区 红圈 ${dry.red} / 贡井艾叶 ${dry.gjAiye} / 王爷庙300m ${dry.wangyemiao} / 其它 ${dry.other}；0.05–0.85 m 平台节点 ${floorHit}（x>−6000 ${floorHitRight} / x<−6000 ${floorHitLeft}）；红圈压平率(h<1.0) ${gateC.redFlatTh1Pct}% → ${gateC.pass ? 'PASS' : 'FAIL'}`);
-  console.log(`总判定：${out.pass ? 'PASS' : 'FAIL'}；写入 ${path.relative(root, OUT)}`);
+  console.log(`总判定：${out.pass ? 'PASS' : 'FAIL'}；${WRITE ? '写入 ' + path.relative(root, OUT) : '未写盘（--gate 无 --out；入库 JSON 保持不变）'}`);
 }
-if (argv.includes('--gate')) process.exit(out.pass ? 0 : 1);
+if (GATE) process.exit(out.pass ? 0 : 1);

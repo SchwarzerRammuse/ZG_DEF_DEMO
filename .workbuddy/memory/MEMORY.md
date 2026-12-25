@@ -1,5 +1,7 @@
 # 项目指令 · GTAZG_DEMO（守护盐都）
 
+> **A1 实测数字单一事实源（2026-12-25 15:35 起）**：具体性能/审计实测数字只写 `workbuddy/进度主文件.md` 最近一轮（机器产物为原始证据）。本文件保留协作约定、踩坑教训与长期遗留；教训中不可分割的局部数字（如同一座桥差 8.5 m、容量 32 病灶）保留，不再新增实测快照，核心重复锚点以引用代替。
+
 ## 协作流程约定
 
 ### 写入即提交（2026-12-24 用户明确要求）
@@ -47,24 +49,24 @@
   - A6-1 v3：`tools/flicker-probe-v3.mjs` 10 机位 + `flicker-v3-baseline.json`（spawn 0.0685 / street 0.0997 / cldmuseum_orbit 0.0844 / top 0 / oldstreet_day 0.0997 / spawn_day 0.0685 / spawn_dusk 0.084 / spawn_night 0.0867 / caideng 0.0497 / far 0.0224 %），独立重跑逐位复现；C1 `MODEL_DISTRICT={cx:-3650,cz:830,r:520}` 单源，`district-gate` 233 栋 / 5.36% / 均高 13.3 / 核心 5/5 / 95 路 15.2 km / 274 节点 0–41.5，复跑与入库离线字段相等。
   - **R19 P2（未销）**：① `district-gate --gate` 每次写回已入库 `tools/district-gate.json`（date + runtime→null，工作区变脏）→ `--gate` 不写盘/写 tmp；② 街区门禁仅锁边界/核心地标/有建筑/面积，覆盖率等只打印不判定，C1 原定义 4 维度只落覆盖率+perf（街区内 check-ground、街区内闪烁未落）；③ v3 抖动为固定米数（0.015/0.008/0.010 m）：默认跟随机位 camDist 8.5 m ≈1.06/0.56/0.70 px（合成 ~1.4 px，非亚像素），far 0.004 px，跨机位 ~330× 不可横比；第 1 组抖动方向响应为 run2/3 的 3.2–4.6×（逐位复现）→ A6-2 接门禁前改像素当量或按机位设阈值 + 报 max；④ 文档 3 处不符：shadow-ab 实测 spawn_day max=2/mean 0.0217、oldstreet max=2/mean 0.0013（非 max=0/mean=0）；runtime「tris 2.50M」实为 trisAvg 2,501,538（当帧 2,460,725）；A7-1「96% 不在红圈」无口径 + 「红圈」与 `ZILIUJING_ZONE` 专名冲突。
   - **R19 P3**：8 新文件缺末尾换行；`components.js` 3 边界（floor 默认厚度 `min(w,d)`=8 m、`validate` form.pieceIds 用全局 seenIds 跨 house 漏检、`snapshot()` 活引用）；`check-components` 硬编码 district；`district-gate --runtime` 无 pageerror；入库 JSON 混公司机 runtime；`scenery.js` 注释缩进 + 共享灯条目仍无槽位字段（B2b 须写死）；10 机位 2 对别名（spawn≡spawn_day、street≡oldstreet_day，均值双计权重）；v3 `perf` 为 freeze 单帧口径与 §15.4 不同；计划 345 行 + §15.1 三行滞后、A7-1 报告落根目录非「差异/评估报告」。
-  - **下一步**：豆包小修 P2-1/P2-4 + P3-2/P3-9 → WB 快检（不另开评审轮）→ 序 1 收口；B2a 可并行开工（B1 基线四机位主 pass tris 均值 2,483,537，首切片降 ≥30% ≤1,738,476；calls ≤+10% spawn ≤491；meshes ≤1,400；shadow-ab over8=0）。
+  - **下一步**：豆包小修 P2-1/P2-4 + P3-2/P3-9 → WB 快检（不另开评审轮）→ 序 1 收口；B2a 可并行开工（B1 基线见进度主文件；首切片降 ≥30% ≤1,738,476；calls ≤+10% spawn ≤491；meshes ≤1,400；shadow-ab over8=0）。
 - **R16 返工已复核（R18，`d8388b5` + `12ab2c5`）：P1 清零，B1 收口通过**
   - 修复：车灯 = AI 车流专用槽 18 + 玩家当前车 **1 个共享槽**（`ensurePlayerLightSlot()` 首次 alloc 固定复用；`attachHeadlights(g,type,true)` 只换 `playerLight.model/coneLocal/poolLocal`），`HEADLIGHT_CAP = TRAFFIC_COUNT+1+4 = 23`；`enterCar` 先挂灯再置 `occupied`；`btnPauseRestart` 重置 `cars[].occupied=false`；`?test=hop` 连进 58 辆。
   - 实测：夜间 F 键换乘 **58/58**、pageerror 0、`count` 恒 19 / cap 23、车内 on=19 车外 on=18、共享槽索引恒 18、矩阵误差 ≤4.3e-4；白天 16 辆 0 错 + 第 15 辆重试成功 + 重开可再进；车内切时间 夜 0.13 → 黄昏 0.065 → 白天 off → 夜 on；18 AI 矩阵误差 6.7e-8/3.8e-7；`shadow-ab oldstreet_day` meanAbs 0.0013 / max 2 / over8 0 / errs 0；`smoke` **8/8**；`check` 四道全绿（36/36/37）。
-  - 常量收口 `core/constants.js`：`BUILD_CELL=72 / TILE_CELLS=20 / PARKED_CAR_COUNT=58 / TRAFFIC_COUNT=18` 单一来源；文档补正与实测一致（1,128/56/1,184、19 个 Lambert 1.53M、geo 312–326、top 240、SKILL fps）；`12ab2c5` 命名统一（WB R17 = 计划评审，返工复核称「WB 返工复核」，本次记 R18）。
+  - 常量收口 `core/constants.js`：`BUILD_CELL=72 / TILE_CELLS=20 / PARKED_CAR_COUNT=58 / TRAFFIC_COUNT=18` 单一来源；文档补正与实测一致（数字见进度主文件）；`12ab2c5` 命名统一（WB R17 = 计划评审，返工复核称「WB 返工复核」，本次记 R18）。
   - **挂账（转 A6-2）**：P2-1 fps 同会话旧/新对比、P2-2 `perf-result.json` 重跑入库（需用户家机 GTX 1050 Ti / high；建议 A6-2 写死责任与期限）；P3-2 auditScene 语义 / P3-4 备份数组 16 MB 留 B2。
   - **R18 P3**：共享槽点亮滞后 1 帧（探针读取间隔需 ≥200 ms，70 ms 会读到瞬态）；`userData.lights` 共享条目无 `coneSlot/poolSlot/shown`（B2 若按 `lights.coneSlot` 剔除会踩空）；`+4` 魔法数；`重构整改计划` 第 8 行头部「待 WB 复核」残留 + 进度 84 历史条目 7/7、app.js 309KB；两项挂账未写责任人/期限；`?test=hop` 走内部 API（建议 smoke 补 F 键换乘或探针入库）。
-  - **`639a330`（R17 计划修订）快检**：§15 按 R17 逐条落地（B2a 约 19 个大合并 Mesh 拆块 + 双可见性 → B2b 建筑 tile LOD + 车辆/车灯 → B2c 地标拾取物；前置小切片 = A6-1+A5a+C1+文档数字；10 机位表；门槛 2,483,537→1,738,476/1,365,945/1,241,768；calls ≤491/542；meshes ≤1,400）。仅快检，非独立评审。
+  - **`639a330`（R17 计划修订）快检**：§15 按 R17 逐条落地（B2a 约 19 个大合并 Mesh 拆块 + 双可见性 → B2b 建筑 tile LOD + 车辆/车灯 → B2c 地标拾取物；前置小切片 = A6-1+A5a+C1+文档数字；10 机位表；B1 基线见进度主文件，门槛 ≤1,738,476/1,365,945/1,241,768；calls ≤491/542；meshes ≤1,400）。仅快检，非独立评审。
   - **下一步**：序 1「B2 前置小切片」（A6-1 探针 v3 + A5a 构件接口 + C1 边界确认 + 文档数字修正；A7-1 只读并行），一次开发一次评审。
 - **计划 V4.4 已评审（R17，`1a92acb`）：方向正确；2 条 P1 修订后开工**
-  - **P1-1 B2 范围错配**：R16 实测 spawn 主 pass 2,667,671 tris 中建筑 tile 668,583（25.1%，166 Mesh，已 frustumCulled=true）vs **unculled 大型合并 Mesh 1,531,957（57.4%；>10k 13 个 1,494,640、>100k 6 个 1,233,173）**；要求 B2a = 大合并 Mesh 拆 72 m cell 分块 + 自建视锥剔除、B2b = 建筑 tile LOD + 车辆/车灯、B2c = 地标细件/拾取物。
-  - **P1-2 §15 未纳入 R16 结论**：序 0 应为「R17 返工复核（车灯 P1）」；A4 数字统一 1,128/56/1,184 + 1,531,957；calls 449/494 → 注明 R16 复测 446/493；「文档数字以最近一轮复核实测为唯一来源」。
+  - **P1-1 B2 范围错配**：R16 实测建筑 tile 已 `frustumCulled=true`（占比小），真正大头是 **unculled 大型合并 Mesh 永远全量提交**（实测数字见进度主文件 R16/R17 条目）；要求 B2a = 大合并 Mesh 拆 72 m cell 分块 + 自建视锥剔除、B2b = 建筑 tile LOD + 车辆/车灯、B2c = 地标细件/拾取物。
+  - **P1-2 §15 未纳入 R16 结论**：序 0 应为「R17 返工复核（车灯 P1）」；A4 数字与 calls 口径统一以进度主文件最近一轮为准；「文档数字以最近一轮复核实测为唯一来源」。
   - **P2**：C1 提前（A5b 序 4 依赖序 7 的 C1）；A6-1+A5a+C1+文档修正合并「B2 前置小切片」（A6-1 作为 B2 开工前置；A7-1 只读并行）；**B2 硬约束：相机视锥剔除不得作用于阴影 caster**（静态阴影缓存 10–15% 刷新、光源视锥≠相机视锥；r128 无 per-pass layers）；拆块 vs calls 冲突 → 新增 Mesh ≤200、总 ≤1,400、calls ≤+10%；B4 设计须说明 B7 clip-space 替代是否依赖 material-id；A5a 验收 A/B 0 差、A5b 独立 Group + 校验和断言。
-  - **B2 验收数字（R17 拍板）**：主口径主 pass 可见 tris（cached 帧）四机位均值，B1 基线 **2,483,537**（spawn 2,667,671 / street 2,629,547 / cldmuseum 2,330,835 / top 2,306,093）；B2a ≥30%（≤1,738,476）、B2 收口 ≥45%（≤1,365,945）、B4–B7 后汇总 ≥50%（≤1,241,768）；含阴影 avg 均值 2,540,990 同步报不设门槛；calls 同会话 A/B 允许 ≤+10%（spawn ≤491/542）；shadow-ab 阴影区 A/B 0 差。
+  - **B2 验收数字（R17 拍板）**：主口径主 pass 可见 tris（cached 帧）四机位均值，B1 基线见进度主文件 15:34 条目；B2a ≥30%（≤1,738,476）、B2 收口 ≥45%（≤1,365,945）、B4–B7 后汇总 ≥50%（≤1,241,768）；含阴影 tris 同步报不设门槛；calls 同会话 A/B 允许 ≤+10%（spawn ≤491/542）；shadow-ab 阴影区 A/B 0 差。
   - **修订后顺序**：0 R17 返工复核 → 1 B2 前置小切片（A6-1+A5a+C1+文档；A7-1 并行）→ 2 B2 → 3 A5b + A6-2 → 4 A7-2 首片（C2 前）→ 5 B4→B7→B5→B6 → 6 阶段 C → 7 阶段 D。
 - **B1 收口切片已复核（R16，`f574a2a`）：建筑批次 + A4 成立；车灯批次容量 P1 → B1 暂不收口，进一处小返工**
-  - 建筑：4,266 个 72 m cell → 83 个 1,440 m tile → 166 个基础 Mesh / 668,583 tris（facade 260,624 + roof 407,959）；单栋 index 区间 `hideBuilding/restoreBuilding` + `flushBaseUpdates()` updateRange；受损存活走 72 m cell overlay，全毁仅隐藏；`resetBuildingBatches()` 重开恢复。实测炸楼 hidden 2 / overlay 1（20 tris）、zeroTri 68；长按 E 重建与重开校验和 `29,450,294,611` 逐位恢复。
-  - A4：`city/spatial-index.js` cells 4,266 / buildings 9,735 / tris 668,583 / verts 1,271,331 / maxCell 1,344 @ "-59,29"；`auditScene` 实测 true 1,128 / false 56 / total 1,184（文档 1,046/56 不符）。
+  - 建筑：72 m cell → 1,440 m tile → 基础 Mesh 合并（结构统计见进度主文件）；单栋 index 区间 `hideBuilding/restoreBuilding` + `flushBaseUpdates()` updateRange；受损存活走 72 m cell overlay，全毁仅隐藏；`resetBuildingBatches()` 重开恢复。实测炸楼 hidden 2 / overlay 1（20 tris）、zeroTri 68；长按 E 重建与重开校验和 `29,450,294,611` 逐位恢复。
+  - A4：`city/spatial-index.js` 72 m cell 统计 + `auditScene` frustumCulled 审计（实测数字见进度主文件；R16 曾发现文档写 1,046 与实测不符）。
   - A/B（925cd4e vs f574a2a，固定种子 freeze=1）：`oldstreet_day` max 2/over8 0、`car_rear` 0、`origin_night`（18 组车灯叠加）max 2/over8 0、`cldmuseum_orbit_day` 54 px（0.006%）、spawn 三机位 4.1–5.0% 全为恐龙确定性朝向轮廓；new-new max 2/over8 0。→ 合批类改造 A/B 口径：车体/建筑/灯体 0 差异 + 同版本 0 差 + 残差可归因。
   - perf 本机 Iris Xe mid：callsAvg spawn 578→446（−22.8%）、street 317→218（−31.2%）、cldmuseum 284→256、top 256→240；trisAvg 2.683M→2.750M（+2.5%）；meshes 1319→1183、carMeshes 36→0、inst 33；交替 4 轮 fps spawn 旧中位 42.1 vs 新 32.7（本机噪声大，需开发机同会话交替 old/new 复核）。
   - **P1（阻塞 B1 收口）**：`world/scenery.js:11 HEADLIGHT_CAP=32` + `game.js:602 enterCar()` 对每辆首次进入的停放车 `attachHeadlights` 永久占 1 槽不回收（`exitCar` 不回收）→ 18 AI + 14 辆停放车后耗尽，第 15 辆不同停放车起抛 `InstancedBatch car:headCone 容量耗尽 (32)`、`inCar=false`，且 `car.occupied=true`（`:601`）已置位 → 本局永久卡死（`btnPauseRestart` 不恢复）；白天/夜晚均复现（`r16_headlight/r16_stuck`）。修法：玩家车共用 1 槽（推荐）或 exitCar 回收/容量 76 + attach 先于 occupied + 重开重置 occupied + smoke 补换乘 ≥20 辆回归。

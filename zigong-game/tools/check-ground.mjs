@@ -23,6 +23,8 @@ const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
 const OUT = path.resolve(root, arg('--out', 'tools/ground-result.json'));
 const GATE = argv.includes('--gate');
+// 方案 B2：--gate 无显式 --out 时只读，避免门禁把入库 JSON 的 date/结果冲掉（与 district-gate 一致）
+const WRITE = !(GATE && !argv.includes('--out'));
 // V4.0 P0-1③ 桥面净空白名单：仅『跨山脊疑似误标』(needLift>5 m) 可登记；按 (x,z) ±5 m 匹配
 const WL_PATH = path.resolve(root, 'tools/bridge-whitelist.json');
 let bridgeWL = [];
@@ -233,8 +235,12 @@ if (res.bridges) {
   for (const b of (B.midBuriedList || []).slice(0, 10)) console.log(`  中跨被埋  ${b.n}（${b.x},${b.z}）L=${b.L} m c=${b.c} w=${b.w}：中跨桥面 ${b.midDy} m / 中跨地形 ${b.midTy} m → 净空 ${b.midCl} m（主跨最小净空 ${b.spanMinCl} m），全线最大被埋 ${b.maxBury} m`);
   if ((B.midBuriedList || []).length > 10) console.log(`  …… 另 ${B.midBuriedList.length - 10} 条见 tools/ground-result.json`);
 }
-fs.writeFileSync(OUT, JSON.stringify({ date: new Date().toISOString(), ...res }, null, 2));
-console.log(`写入 ${path.relative(root, OUT)}`);
+if (WRITE) {
+  fs.writeFileSync(OUT, JSON.stringify({ date: new Date().toISOString(), ...res }, null, 2));
+  console.log(`写入 ${path.relative(root, OUT)}`);
+} else {
+  console.log('未写盘（--gate 无 --out；入库 JSON 保持不变）');
+}
 
 if (GATE) {
   const pave = res.layers.find((l) => l.layer === 1);

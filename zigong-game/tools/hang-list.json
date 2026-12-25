@@ -1,0 +1,62 @@
+{
+  "schema": "hang-list-v1",
+  "updated": "2026-12-25",
+  "note": "方案 B4 活挂账账本：机器可读，不解析 Markdown 计数。门禁尾部打印 open 条数；新增白名单/豁免必须在此登记「原因 + 责任人 + 销账条件」，不允许静默豁免。workbuddy/进度主文件.md 引用本文件。",
+  "whitelistRef": "tools/bridge-whitelist.json",
+  "items": [
+    {
+      "id": "H-001",
+      "title": "caideng 彩灯公园 manual 地标高差 25.39 m",
+      "reason": "台地未被接受，spawn 机位落在此处，视野横切 37 m 断崖；与 spawn perf FAIL 为同一病灶（R6 P0-2 / R7）",
+      "owner": "豆包 work",
+      "closeCondition": "caideng 台基落地，manual 地标 worstGapM ≤10 m，spawn perf 通过且 shadow-ab 0 差",
+      "source": "workbuddy/reviews/评审意见_2026-12-24_R7.md",
+      "status": "open"
+    },
+    {
+      "id": "H-002",
+      "title": "3 条 hump 桥游戏内主跨仍被埋",
+      "reason": "bridge-whitelist.json v5 已销账清空（humpSuspects 3→0），但地形剖面显示主跨被埋 −9.13 / −9.02 / −7.83 m，属 OSM 沿崖路误标 bridge=yes 而非跨路高架（R6 P0-3）",
+      "owner": "豆包 work",
+      "closeCondition": "主跨净空 ≥0.5 m 或在 C5 按跨断崖结构改线/桥隧完成；若再现 humpSuspect 须重新登记白名单并同步本账本",
+      "source": "workbuddy/reviews/评审意见_2026-12-24_R6.md",
+      "status": "open"
+    },
+    {
+      "id": "H-003",
+      "title": "圈内 38 条跨断崖道路移交 C5（移交非销账）",
+      "reason": "距 ≥15 m 陡坎 ≤120 m 的陡坡路廊，A3 数据侧无可行动作（Gate A 禁削 NAT、填方会恶化 natAdjFailOver2m），R9 裁决有条件移交 C5",
+      "owner": "豆包 work",
+      "closeCondition": "tools/cliff-handoff-c5.json 对应条目回填 resolvedCommit；重跑 nat-eng-gate 本段 10 m 采样纵坡全部 ≤8%、路廊核心节点与相邻 NAT 高差 ≤2 m",
+      "source": "tools/cliff-handoff-c5.json",
+      "status": "open"
+    },
+    {
+      "id": "H-004",
+      "title": "tag v3.8.2-legacy 指向 docs 提交",
+      "reason": "当前 v3.8.2-legacy = 7a5b080（docs），不是 V3.8.2 末次代码提交 86b6cb9；本地与远端均未修正",
+      "owner": "豆包 work",
+      "closeCondition": "本地与远端 tag 均指向 86b6cb9 并核对对应提交内容",
+      "source": "workbuddy/进度主文件.md 长期遗留",
+      "status": "open"
+    },
+    {
+      "id": "H-005",
+      "title": "tools/perf-result.json 未反映 B2a 实测",
+      "reason": "入库 JSON 日期停在 2026-12-24T16:51（v382 冻结基线，四机位 tris 3,022,300 等），B2a 的 1,731,943 均值未入库；R16 P2-2 起多轮顺延",
+      "owner": "豆包 work",
+      "closeCondition": "干净环境复跑 npm run perf -- --out tools/perf-result.json 并核对四机位 tris/calls 与当轮汇报一致",
+      "source": "workbuddy/reviews/评审意见_2026-12-25_R16.md",
+      "status": "open"
+    },
+    {
+      "id": "H-006",
+      "title": "B2a spawn / street 单机位 tris 仍超 B2a 上限",
+      "reason": "B2a 四机位均值 −30.26% 达首切片门槛，但 spawn 2,118,955 > 1,867,370、street 2,004,452 > 1,840,683，待 R20 研判与 B2b 处理",
+      "owner": "豆包 work",
+      "closeCondition": "B2b 完成后四机位单机位 tris 均 ≤B2 收口上限，或经 WB 复核给出有证据的口径修订",
+      "source": "重构整改计划_V4.0_2026-12-24.md §15",
+      "status": "open"
+    }
+  ]
+}
