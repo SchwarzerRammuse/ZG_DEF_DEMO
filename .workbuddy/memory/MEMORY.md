@@ -40,8 +40,14 @@
 - **"AST 作用域扫描无问题" ≠ 注入正确（R11 教训）**：`check-scope` 把函数形参视为已绑定，查不出「工厂按值捕获顶层 `let` 的 undefined」（`game.js:300` 的 `camera/clock` 在 `createActions({…})` 后才于 `boot()` 赋值）。抽模块复核必须**逐个工厂核对裸传的顶层晚绑定变量必须用 getter 注入**，并实跑「受击、拆楼、击杀、重建」等主循环入口的无头探针，别只靠静态扫描 + 启动/爆炸 smoke。
 - **拆楼/受击类探针可直接驱动**：密集建筑点可从 `data/game-data.json.buildings` 算质心密度（如 `-3896,1919.5`）；`?autostart=1&nolock=1&at=x,z` 传送 + `state.freeLook=true; state.weapon=1` + 左键扫射即可拆楼；`page.keyboard.press('j')` 起波后等 ~20–35 s 怪物近战即涉受击。脚本 `.workbuddy/tmp/{hurt_probe,destroy_probe,kill_probe}.mjs`。
 
-## 长期遗留（截至 2026-12-25 12:13）
+## 长期遗留（截至 2026-12-25 12:22）
 
+- **计划 V4.4 已评审（R17，`1a92acb`）：方向正确；2 条 P1 修订后开工**
+  - **P1-1 B2 范围错配**：R16 实测 spawn 主 pass 2,667,671 tris 中建筑 tile 668,583（25.1%，166 Mesh，已 frustumCulled=true）vs **unculled 大型合并 Mesh 1,531,957（57.4%；>10k 13 个 1,494,640、>100k 6 个 1,233,173）**；要求 B2a = 大合并 Mesh 拆 72 m cell 分块 + 自建视锥剔除、B2b = 建筑 tile LOD + 车辆/车灯、B2c = 地标细件/拾取物。
+  - **P1-2 §15 未纳入 R16 结论**：序 0 应为「R17 返工复核（车灯 P1）」；A4 数字统一 1,128/56/1,184 + 1,531,957；calls 449/494 → 注明 R16 复测 446/493；「文档数字以最近一轮复核实测为唯一来源」。
+  - **P2**：C1 提前（A5b 序 4 依赖序 7 的 C1）；A6-1+A5a+C1+文档修正合并「B2 前置小切片」（A6-1 作为 B2 开工前置；A7-1 只读并行）；**B2 硬约束：相机视锥剔除不得作用于阴影 caster**（静态阴影缓存 10–15% 刷新、光源视锥≠相机视锥；r128 无 per-pass layers）；拆块 vs calls 冲突 → 新增 Mesh ≤200、总 ≤1,400、calls ≤+10%；B4 设计须说明 B7 clip-space 替代是否依赖 material-id；A5a 验收 A/B 0 差、A5b 独立 Group + 校验和断言。
+  - **B2 验收数字（R17 拍板）**：主口径主 pass 可见 tris（cached 帧）四机位均值，B1 基线 **2,483,537**（spawn 2,667,671 / street 2,629,547 / cldmuseum 2,330,835 / top 2,306,093）；B2a ≥30%（≤1,738,476）、B2 收口 ≥45%（≤1,365,945）、B4–B7 后汇总 ≥50%（≤1,241,768）；含阴影 avg 均值 2,540,990 同步报不设门槛；calls 同会话 A/B 允许 ≤+10%（spawn ≤491/542）；shadow-ab 阴影区 A/B 0 差。
+  - **修订后顺序**：0 R17 返工复核 → 1 B2 前置小切片（A6-1+A5a+C1+文档；A7-1 并行）→ 2 B2 → 3 A5b + A6-2 → 4 A7-2 首片（C2 前）→ 5 B4→B7→B5→B6 → 6 阶段 C → 7 阶段 D。
 - **B1 收口切片已复核（R16，`f574a2a`）：建筑批次 + A4 成立；车灯批次容量 P1 → B1 暂不收口，进一处小返工**
   - 建筑：4,266 个 72 m cell → 83 个 1,440 m tile → 166 个基础 Mesh / 668,583 tris（facade 260,624 + roof 407,959）；单栋 index 区间 `hideBuilding/restoreBuilding` + `flushBaseUpdates()` updateRange；受损存活走 72 m cell overlay，全毁仅隐藏；`resetBuildingBatches()` 重开恢复。实测炸楼 hidden 2 / overlay 1（20 tris）、zeroTri 68；长按 E 重建与重开校验和 `29,450,294,611` 逐位恢复。
   - A4：`city/spatial-index.js` cells 4,266 / buildings 9,735 / tris 668,583 / verts 1,271,331 / maxCell 1,344 @ "-59,29"；`auditScene` 实测 true 1,128 / false 56 / total 1,184（文档 1,046/56 不符）。
