@@ -97,6 +97,7 @@
 - **`__zgCtl.perf()` 的 calls/tris 只反映最后一帧**：开启阴影缓存后一帧含/不含阴影 pass 是两个相位（本机 766/2.62M vs 824/3.03M），采样随机；比较前后版本或连续复跑时要取近 N 帧均值/最大。
 - 文档小缺口：进度 78 已改门禁模式并写明基线来源（销账）
 - `bridge-whitelist.json` 3 条 hump 桥挂账、caideng manual 25.39 m、tag 指错 等 R6–R9 挂账：A3 已销账（hump 0 / manual 仅 gongjing 1.49 + aiye 2.01 / 白名单 v5 空 / caideng 2.13）
+- **挂账账本 `tools/hang-list.json` 核销（2026-12-25 21:00）**：6 → **2 open**；H-001/H-002/H-004/H-006 置 `status=closed`（保留条目 + `closedAt/closeEvidence`，门禁只计 open）；仍 open = H-003（C5 移交未回填）、H-005（`perf-result.json` 未重跑入库；`perf.mjs` 无 `--out`，跑完直接覆盖 save）
 - `nat-eng-gate --gate` 仍为已知 FAIL（建筑 15 栋 max 5.53 m、路廊 8,778 采样 / 778 段 / 1,165 / 2,989，最大 167.5%）= A3 已归因移交 C5，**不是回归**
 - **`进度主文件.md` 自 2026-12-25 15:35 起是实测数字唯一人工汇总权威**（机器产物为原始证据），不再只是「评审 session 条目」；计划/README/SKILL 只留目标门槛与指针；A1 进度 51–77 没进主文件属历史，不是缺口
 

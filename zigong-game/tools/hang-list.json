@@ -1,7 +1,7 @@
 {
   "schema": "hang-list-v1",
   "updated": "2026-12-25",
-  "note": "方案 B4 活挂账账本：机器可读，不解析 Markdown 计数。门禁尾部打印 open 条数；新增白名单/豁免必须在此登记「原因 + 责任人 + 销账条件」，不允许静默豁免。workbuddy/进度主文件.md 引用本文件。",
+  "note": "方案 B4 活挂账账本：机器可读，不解析 Markdown 计数。门禁尾部打印 open 条数；新增白名单/豁免必须在此登记「原因 + 责任人 + 销账条件」，不允许静默豁免。workbuddy/进度主文件.md 引用本文件。已销账条目保留原条目并置 status=closed（附 closedAt/closeEvidence 留痕），门禁只统计 status=open。",
   "whitelistRef": "tools/bridge-whitelist.json",
   "items": [
     {
@@ -11,7 +11,10 @@
       "owner": "豆包 work",
       "closeCondition": "caideng 台基落地，manual 地标 worstGapM ≤10 m，spawn perf 通过且 shadow-ab 0 差",
       "source": "workbuddy/reviews/评审意见_2026-12-24_R7.md",
-      "status": "open"
+      "status": "closed",
+      "closedAt": "2026-12-25",
+      "closedBy": "WB 账本核销（R22 复核后）",
+      "closeEvidence": "verify:ground --gate（2026-12-25）：caideng manual=false、worstGapM=2.13 m ≤10 m，台基 31.1..34.03（110×110 m，覆盖地形 31.9..33.98）；spawn perf 1,448,861 ≤1,467,219 PASS（R22，GTX 1050 Ti / mid，build:all 后）；同版本 shadow-ab 地面/阴影区 lowerOver8=0（R21）"
     },
     {
       "id": "H-002",
@@ -20,7 +23,10 @@
       "owner": "豆包 work",
       "closeCondition": "主跨净空 ≥0.5 m 或在 C5 按跨断崖结构改线/桥隧完成；若再现 humpSuspect 须重新登记白名单并同步本账本",
       "source": "workbuddy/reviews/评审意见_2026-12-24_R6.md",
-      "status": "open"
+      "status": "closed",
+      "closedAt": "2026-12-25",
+      "closedBy": "WB 账本核销（R23 复核后）",
+      "closeEvidence": "verify:ground --gate（2026-12-25）：humpSuspect=0、白名单登记 0/0、主跨段被埋 0 条、中跨点被埋 0 条、主跨最大被埋 0 m（原 −9.13/−9.02/−7.83 m 已清零（humpSuspect 3→0 后不再走「hump 不抬升」分支））；**残余（不挂账）**：非 hump 主跨净空 <0.5 m 3 条、均为 0.05 m（(1982,4864)、(2097,4728)、燊海井路(-196,-2839)），非被埋、属门禁软 WARN 常显。若再现 humpSuspect 按 closeCondition 重新登记"
     },
     {
       "id": "H-003",
@@ -38,14 +44,17 @@
       "owner": "豆包 work",
       "closeCondition": "本地与远端 tag 均指向 86b6cb9 并核对对应提交内容",
       "source": "workbuddy/进度主文件.md 长期遗留",
-      "status": "open"
+      "status": "closed",
+      "closedAt": "2026-12-25",
+      "closedBy": "WB 账本核销（R23 复核后）",
+      "closeEvidence": "git tag -l --format：v3.8.2-legacy → 86b6cb9（commit，annotated/轻量对象同为该提交）；git ls-remote --tags origin：refs/tags/v3.8.2-legacy = 86b6cb92d7efc3b1dd038718646683b5577c9170，本地与远端同点；86b6cb9 = V3.8.2 S2 末次提交（check-flicker.mjs + flicker-s2*.json + SKILL + 报告）"
     },
     {
       "id": "H-005",
       "title": "tools/perf-result.json 未反映 B2a 实测",
-      "reason": "入库 JSON 日期停在 2026-12-24T16:51（v382 冻结基线，四机位 tris 3,022,300 等），B2a 的 1,731,943 均值未入库；R16 P2-2 起多轮顺延",
+      "reason": "入库 JSON 日期停在 2026-12-24T16:51（v382 冻结基线，四机位 tris 3,022,300 等），B2a 的 1,731,943 均值未入库；R16 P2-2 起多轮顺延（R22 复核仍为 2026-12-24T16:51）",
       "owner": "豆包 work",
-      "closeCondition": "干净环境复跑 npm run perf -- --out tools/perf-result.json 并核对四机位 tris/calls 与当轮汇报一致",
+      "closeCondition": "干净环境 npm run build:all 后复跑 npm run perf（该脚本不解析 --out，总是覆盖写 tools/perf-result.json），将更新后的 JSON 随同提交，四机位 tris/calls 与当轮进度主文件汇报一致",
       "source": "workbuddy/reviews/评审意见_2026-12-25_R16.md",
       "status": "open"
     },
@@ -56,7 +65,10 @@
       "owner": "豆包 work",
       "closeCondition": "B2b 完成后四机位单机位 tris 均 ≤B2 收口上限，或经 WB 复核给出有证据的口径修订",
       "source": "重构整改计划_V4.0_2026-12-24.md §15",
-      "status": "open"
+      "status": "closed",
+      "closedAt": "2026-12-25",
+      "closedBy": "WB 账本核销（R22 复核后）",
+      "closeEvidence": "R22 独立实跑（GTX 1050 Ti / --q mid / build:all 后）：spawn 1,448,861 ≤1,467,219（余量 18,358）、street 1,370,180、cldmuseum_orbit 1,145,531、top 993,052，均值 1,239,406 ≤1,365,945（−50.09%）；callsMax 463/215/282/298、meshes 1,223 全过；R21 同版本均值 1,239,417 / spawn 1,448,906 一致"
     }
   ]
 }
