@@ -40,8 +40,16 @@
 - **"AST 作用域扫描无问题" ≠ 注入正确（R11 教训）**：`check-scope` 把函数形参视为已绑定，查不出「工厂按值捕获顶层 `let` 的 undefined」（`game.js:300` 的 `camera/clock` 在 `createActions({…})` 后才于 `boot()` 赋值）。抽模块复核必须**逐个工厂核对裸传的顶层晚绑定变量必须用 getter 注入**，并实跑「受击、拆楼、击杀、重建」等主循环入口的无头探针，别只靠静态扫描 + 启动/爆炸 smoke。
 - **拆楼/受击类探针可直接驱动**：密集建筑点可从 `data/game-data.json.buildings` 算质心密度（如 `-3896,1919.5`）；`?autostart=1&nolock=1&at=x,z` 传送 + `state.freeLook=true; state.weapon=1` + 左键扫射即可拆楼；`page.keyboard.press('j')` 起波后等 ~20–35 s 怪物近战即涉受击。脚本 `.workbuddy/tmp/{hurt_probe,destroy_probe,kill_probe}.mjs`。
 
-## 长期遗留（截至 2026-12-25 10:58）
+## 长期遗留（截至 2026-12-25 12:13）
 
+- **B1 收口切片已复核（R16，`f574a2a`）：建筑批次 + A4 成立；车灯批次容量 P1 → B1 暂不收口，进一处小返工**
+  - 建筑：4,266 个 72 m cell → 83 个 1,440 m tile → 166 个基础 Mesh / 668,583 tris（facade 260,624 + roof 407,959）；单栋 index 区间 `hideBuilding/restoreBuilding` + `flushBaseUpdates()` updateRange；受损存活走 72 m cell overlay，全毁仅隐藏；`resetBuildingBatches()` 重开恢复。实测炸楼 hidden 2 / overlay 1（20 tris）、zeroTri 68；长按 E 重建与重开校验和 `29,450,294,611` 逐位恢复。
+  - A4：`city/spatial-index.js` cells 4,266 / buildings 9,735 / tris 668,583 / verts 1,271,331 / maxCell 1,344 @ "-59,29"；`auditScene` 实测 true 1,128 / false 56 / total 1,184（文档 1,046/56 不符）。
+  - A/B（925cd4e vs f574a2a，固定种子 freeze=1）：`oldstreet_day` max 2/over8 0、`car_rear` 0、`origin_night`（18 组车灯叠加）max 2/over8 0、`cldmuseum_orbit_day` 54 px（0.006%）、spawn 三机位 4.1–5.0% 全为恐龙确定性朝向轮廓；new-new max 2/over8 0。→ 合批类改造 A/B 口径：车体/建筑/灯体 0 差异 + 同版本 0 差 + 残差可归因。
+  - perf 本机 Iris Xe mid：callsAvg spawn 578→446（−22.8%）、street 317→218（−31.2%）、cldmuseum 284→256、top 256→240；trisAvg 2.683M→2.750M（+2.5%）；meshes 1319→1183、carMeshes 36→0、inst 33；交替 4 轮 fps spawn 旧中位 42.1 vs 新 32.7（本机噪声大，需开发机同会话交替 old/new 复核）。
+  - **P1（阻塞 B1 收口）**：`world/scenery.js:11 HEADLIGHT_CAP=32` + `game.js:602 enterCar()` 对每辆首次进入的停放车 `attachHeadlights` 永久占 1 槽不回收（`exitCar` 不回收）→ 18 AI + 14 辆停放车后耗尽，第 15 辆不同停放车起抛 `InstancedBatch car:headCone 容量耗尽 (32)`、`inCar=false`，且 `car.occupied=true`（`:601`）已置位 → 本局永久卡死（`btnPauseRestart` 不恢复）；白天/夜晚均复现（`r16_headlight/r16_stuck`）。修法：玩家车共用 1 槽（推荐）或 exitCar 回收/容量 76 + attach 先于 occupied + 重开重置 occupied + smoke 补换乘 ≥20 辆回归。
+  - **R16 挂账**：P2-1 本机交替 fps 方向性下降（汇报未列 fps 前后）；P2-2 `tools/perf-result.json` 仍未重跑入库（旧 schema、meshes 1941）；P2-3 进度 84/SKILL 数字与实测不符（frustumAudit 1,046 vs 1,128、15 个/170 万 tris vs 19 个/1.53M、geo 282 vs 312–326、SKILL fps 45/44/47/46 vs 28.6/38.8/43.7/45.3）；P3 `shadow-ab.mjs` 无末尾换行 + 固定 sleep 不等 play/shadow 帧、`auditScene` 语义与 InstancedMesh tris 未 ×count、BUILD_CELL/CLUSTER 两份 72、`_base` 备份数组约 16 MB、`enterCar` occupied 先置位。
+  - 教训：**InstancedMesh 批次化时「按需分配槽位、从不回收」的入口（上车挂灯）必须按最坏情况算容量或做回收/共享槽**；R15 已提醒「容量硬编码 128/512」是 P3，本次车灯仍硬编码 32 且不足。
 - **B1 首切片已复核（R15，`925cd4e`）：车辆批次化成立、可收下；B1 整体未收口**
   - 76 辆车 → 23 个 `InstancedMesh`（`src/render/instanced-batch.js` 新增 78 行：单段 `updateRange` + 可选 `instanceColor` + `frustumCulled=false`）；`meshes 1941→1319`、`carMeshes 681→36`、`inst 8→31`、`callsAvg 772→580`（−24.9%）、`callsMax 825→632`（−23.4%）、`trisAvg 2.668M→2.696M`（+1.1%，不宣称下降）；`check` 四道全绿（35 模块）、`smoke` 7/7。
   - 跨版本 A/B（pre-B1 `6b54d0f` vs 当前，固定种子、`freeze=1`、1280×720；同版本对照 0 差）：`car_rear` 1.544% / `car_front` 2.508% / `spawn_day` 5.115% / `oldstreet_day` 1.805% / `cldmuseum_orbit_day` 0.911% / `spawn_dusk` 4.269% / `car_rear+q=low` 0.600%；差异全在路面标线（黄↔灰互换）、车顶灯箱交界、车身轮廓边、阴影边缘，**车体内部 0 差异**（draw order 改变令历史共面 z-fighting 胜者变化 + 阴影刷新时序）。→ 合批类改造的 A/B 预期：允许非车体共面几何与阴影边缘残差，验收以「车体内部 0 差异 + 同版本 0 差 + 差异可归因」为准。
