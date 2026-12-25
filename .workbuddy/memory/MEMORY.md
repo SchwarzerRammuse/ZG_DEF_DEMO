@@ -15,11 +15,10 @@
 3. 用户说"写入" → 写入 + 提交 + 推送 + 同步在线资料库（一次做完，不分步等确认）
 
 ### 同步在线资料库
-- **两个账号/节点分叉（2026-12-25 09:40 记录，待用户拍板）**：
-  - **deck 账号（本机 uid `eb1912a2-7b57-4e73-aeae-711694219960`，本 session）** 只能读写**旧节点 `R19F732FxRdJVdojhEwuWg`**（空间 `yLX7B8BQY18UfTrvwLD6AX`，链接 https://www.workbuddy.cn/space/d/R19F732FxRdJVdojhEwuWg ）；对新节点 `JWRpxzTTWGeULRnUqiA5sL` 报 `not_found / permission_denied`。
-  - **Nacht 账号（另一 session / 家里 workbuddy，uid `72251c4e-c485-4f07-a244-83dd72acb9da`）** 只能写**新节点 `JWRpxzTTWGeULRnUqiA5sL`**（其个人空间 `yYr47YOYYV0s6g5RB5p9fn`，链接 https://www.workbuddy.cn/space/d/JWRpxzTTWGeULRnUqiA5sL ），对旧节点报 `12607 permission denied`。
-  - **R13 处置（deck 侧已做）**：以旧节点在线导出（停在 R9，79,894 B）为基底，把本地 `进度主文件.md` 的 R10→R13 纯追加后整篇覆盖上传旧节点（94,379 B，`updated:true`，09:38）→ 旧节点已含 R10–R13。新节点仍停在 Nacht 上次同步（含 R10，缺 R11/R12/R13）。
-  - **请用户拍板并完成其一**（需在 WorkBuddy 账号/协作设置里操作，工具改不了）：① 用 deck 账号把 Nacht 加为旧节点协作者（editor+），Nacht 下次把 R11–R13 补到旧节点，今后统一写旧节点；② 或统一改用新节点，届时 deck session 不再写旧节点，由用户在 deck 里手动/授权把 R11–R13 补过去。拍板结果请写进本节。
+- **单一在线主文件（2026-12-25 09:33 用户拍板，已定案）**：**deck 账号节点 `R19F732FxRdJVdojhEwuWg`**（空间 `yLX7B8BQY18UfTrvwLD6AX`，文档名 `守护盐都_工作进度主文件_2026-12-23`，链接 https://www.workbuddy.cn/space/d/R19F732FxRdJVdojhEwuWg ）。Nacht 已在工程里提交添加到 deck 在线资料库的权限请求；**两个 session 今后都同步到 `R19F…`**。
+  - 背景：2026-12-24 22:20–2026-12-25 09:33 期间因权限分叉，Nacht 曾临时使用其个人空间节点 `JWRpxzTTWGeULRnUqiA5sL`（内容停在 R10）；deck session 于 09:38 已把本地 R10–R13 纯追加回填 `R19F…`（94,379 B，`updated:true`）。**`JWR…` 自 2026-12-25 09:33 起停用、不再写入**。
+  - 两个 session 同步时都以 `R19F…` 的在线导出为基底（`mcp__space-mount__library_download` file_id `library_R19F732FxRdJVdojhEwuWg`），核对最后一条条目与本地一致后，在其末尾追加本地新段落 → `LibraryUpload` 带 `file_id=library_R19F732FxRdJVdojhEwuWg`、`file_name=守护盐都_工作进度主文件_2026-12-23.md` 覆盖。
+- 若某侧对 `R19F…` 仍报 `12607 permission denied`，说明协作者权限尚未生效：先告知用户，不要退回写 `JWR…`，避免再次分叉。
 - 先比对在线 `contentVersion` / 导出内容末尾与本地条目，**条目双向核对**（防单边缺失），以较新者为基底整篇覆盖上传
 - **不要整篇回写覆盖本地**：从在线取回的内容会带入 `****` 转义残留与列表项多余空行。正确做法是：下载在线导出 → 在其末尾只追加本地新段落（`node -e` 拼接，见 `.workbuddy/tmp/online_master_merged.md`）→ `LibraryUpload` 带 `file_id` 覆盖、`file_name` 用节点原名
 
