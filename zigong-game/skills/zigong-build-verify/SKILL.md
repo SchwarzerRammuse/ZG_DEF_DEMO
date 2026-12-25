@@ -17,7 +17,7 @@ description: 《守护盐都》项目的构建、冒烟与无头截图验证流�
 - 依赖：`npm install` 后只有 `esbuild` 与 `puppeteer-core`
 - Chrome：`C:\Program Files\Google\Chrome\Application\chrome.exe`
 
-## 标准四步（每次改完必做）
+## 标准四步（批次/交付收口必做；中间过程按下方“执行效率与验证分级”先用快检）
 
 ```powershell
 cd C:\Users\laiju\Desktop\GTAZG_DEMO\zigong-game
@@ -28,11 +28,39 @@ npm run check              # check-landmarks + check-stats --strict + verify:bui
 npm run perf               # V3.8.1 新增：4 机位真实 rAF 基准（Iris Xe 1280×720 默认 mid），超门槛退出 1；--no-gate 只测
 ```
 
-- `npm run smoke` 是唯一的自动化回归；改动后必须跑，不能只靠 `node --check`。
+- `npm run smoke` 是唯一的自动化回归；**交付/批次收口前必须跑全量并全过**，不能只靠 `node --check`。中间迭代可先做快检，但不得把“快检通过”当作验收通过，详见下方「执行效率与验证分级」。
 - **perf 门禁（V4.0 起）**：`minFps` 四机位阈值读 `tools/perf-baseline.json` 的 `shotsMinFps`（不再硬编码）；`calls`（800 / 阴影 1200）与 `meshes`（2000）仍是硬卡；**`bootMs: 10000` 数值未改但降级为 WARN 不计 fail**（干净基线实测 street 10391 已 FAIL，boot 对机器负载敏感，留阶段 B 重定基线）。`npm run perf` 单次约 1–2 分钟（4 机位）；R16 公司机（Iris Xe / mid）新版实测 spawn/street/cldmuseum_orbit/top ≈ **28.6/38.8/43.7/45.3 fps**（旧版 49.9/49.8/53.7/50.3，同机噪声大，不作为门禁；待家中 GTX 1050 Ti / high 干净环境同会话复核），meshes 1183（B1 建筑+车灯批次后；B1 车辆切片时 1319，B1 前 1940/1941）。公司机（Iris Xe / mid）跑 perf 后若覆盖 `tools/perf-result.json` 必须 `git checkout -- tools/perf-result.json` 还原（入库基准仍待家中 GTX 1050 Ti / high 干净环境重跑）。
 - 若改的是数据：先 `node tools/process-terrain.mjs` 重算地形，再 `build:all`。
 - 改了 `src/index.html` 的版本号 / 初始计数时别忘了重新 `build:all` 让单文件版同步。
 - 性能回归：`tools/perf.mjs` 用 puppeteer 启动真实 GPU（`--enable-gpu --use-angle=d3d11 --ignore-gpu-blocklist`）跑 spawn / street / cldmuseum_orbit / top 四机位；注意后台 CPU 高负载会显著拉低 fps 与 bootMs，测量前先确认没有残留 headless Chrome（`Get-CimInstance Win32_Process -Filter "name='chrome.exe'" | Where-Object CommandLine -match headless`）。
+
+## 执行效率与验证分级（V4.5，所有 session 共用）
+
+> 目标：把时间留给编码和问题定位，不反复付全量验证与文档重写的成本；**验证门槛不降，只是把全量验证移到批次/交付收口**。
+
+### 1. 验证阶梯：先快后慢
+
+1. **每轮改动后的快检（秒级–分钟级）**：`npm run check`（build-guard / scope / late-bind / components / gate hygiene，编译+静态安全网）；改了数据先跑离线快速工具（`bridge-probe`、`bridge-water-qc`、`pad-probe` 等），不要动辄跑 5–10 分钟的 `check-ground`。
+2. **定向验证（只测受影响面）**：单机位/单用例优先，用工具已有的过滤参数（如 `flicker-probe-v3` / `shots` / `landmark-probe` 的 `--only`）或专用探针（闪烁单机位约 3–5 分钟，`bridge-probe` 约几十秒）；不做与改动无关的全机位扫描。
+3. **批次/交付收口全量（不得省略）**：`npm run build:all` → `npm run check` → `npm run smoke`（8/8）→ `npm run perf`（按门槛，对照可用 `--no-gate`）→ `node tools/shadow-ab.mjs --a <旧dist> --b <新dist> --out <目录>`；涉及闪烁/材质/AA 改动加 `npm run flicker:v3`；涉及地形/数据/水面/桥改动才加 `check-ground --gate` 与 `nat-eng-gate --gate`。
+4. **全量只跑一次为主**：同一批次内先攒住改动、合并构建再跑全量；若中途失败，先定位修复再重跑对应失败项，不每改一行重生一整轮。
+
+### 2. 耗时命令后台化
+
+- `check-ground`（5–10 分钟）、`flicker:v3`、`check-flicker`、`shots` 批量、`smoke`（约 1.5–2 分钟）、`perf`（约 1–2 分钟）优先用后台任务运行，结束后取输出；前台单次超时会拖死流程。
+- **不要并行跑两个浏览器探针**（会互相拖慢、fps 数据失真）；等待后台验证时只做只读检查或文档草稿，不改正在被构建/测试读取的源码。
+- 跑 `perf` / `flicker:v3` 若会覆盖 `tools/perf-result.json` / `tools/flicker-v3-baseline.json` 等 tracked 文件，结束后按 SKILL 还原，除非任务就是显式重出证据（重出时用 `--out` 或明确入库）。
+
+### 3. 文档一次收口
+
+- 过程不边做边重写多份文档；任务/批次结束时**一次统一同步**：`workbuddy/进度主文件.md`（实测数字唯一人工汇总权威）、`下一步开发计划.md`、`重构整改计划`（仅目标门槛/顺序，不抄实测数字）、必要时 README/SKILL，并 `git commit + push origin main`、按约定同步在线主文件。
+- 实测数字只写 `workbuddy/进度主文件.md` 最近一轮或机器产物；其他文档只写指针，遵守 A1。
+
+### 4. 上下文与并行边界
+
+- 接手先读：`AGENTS.md` → `.workbuddy/memory/MEMORY.md` → `workbuddy/进度主文件.md` 最近一轮 → `workbuddy/现行计划_V4.5.md` → 最新评审；历史计划只在追溯时按需读，不通读。
+- 主线保持单写入者：`src/`、产物、计划/进度、tracked JSON 同一时间只由主线改。
+- 可并行出去的只读/独立任务：`ref/shrjy` 模块盘点、r170+ 迁移清单、只读数据评估、独立 `tools/` 小工具；使用独立 worktree 时按 lockfile `npm ci`，**禁止 junction 共享 `node_modules`**；结果由主线统一合并、统一跑全量门禁并提交。
 
 ## 调试 URL 参数（`守护盐都.html?` 或 `dist/index.html?`）
 
