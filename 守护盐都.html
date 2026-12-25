@@ -4408,9 +4408,27 @@ vec3 winGlow = vec3(0.0);
         topCells: list.slice(0, 5).map((c) => ({ key: c.key, buildings: c.buildings, tris: c.tris, facadeTris: c.facadeTris, roofTris: c.roofTris }))
       };
     }
-    function auditScene(scene) {
+    function worldBox(o) {
+      const g = o.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const b = g.boundingBox, e = o.matrixWorld.elements;
+      let minX = 1e9, minY = 1e9, minZ = 1e9, maxX = -1e9, maxY = -1e9, maxZ = -1e9;
+      for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) {
+        const wx = e[0] * x + e[4] * y + e[8] * z + e[12];
+        const wy = e[1] * x + e[5] * y + e[9] * z + e[13];
+        const wz = e[2] * x + e[6] * y + e[10] * z + e[14];
+        if (wx < minX) minX = wx;
+        if (wx > maxX) maxX = wx;
+        if (wy < minY) minY = wy;
+        if (wy > maxY) maxY = wy;
+        if (wz < minZ) minZ = wz;
+        if (wz > maxZ) maxZ = wz;
+      }
+      return { minX: Math.round(minX), maxX: Math.round(maxX), minY: Math.round(minY), maxY: Math.round(maxY), minZ: Math.round(minZ), maxZ: Math.round(maxZ) };
+    }
+    function auditScene(scene, detailLimit = 0) {
       let culled = 0, unculled = 0;
-      const groups = /* @__PURE__ */ new Map();
+      const groups = /* @__PURE__ */ new Map(), detail = [];
       scene.traverse((o) => {
         if (!o.geometry || !(o.isMesh || o.isPoints || o.isSprite)) return;
         if (o.frustumCulled !== false) {
@@ -4436,10 +4454,30 @@ vec3 winGlow = vec3(0.0);
         }
         g.meshes++;
         const idx = o.geometry.index, p = o.geometry.attributes && o.geometry.attributes.position;
-        g.tris += idx ? idx.count / 3 : p ? p.count / 3 : 0;
+        const t = idx ? idx.count / 3 : p ? p.count / 3 : 0;
+        g.tris += t;
+        if (detailLimit > 0 && o.isMesh && !o.isInstancedMesh) {
+          const par = o.parent;
+          detail.push({
+            name: o.name || "",
+            parent: par ? par.name || par.type : "",
+            mat: o.material && o.material.type || "?",
+            tris: Math.round(t),
+            verts: p ? p.count : 0,
+            indexed: !!idx,
+            castShadow: !!o.castShadow,
+            receiveShadow: !!o.receiveShadow,
+            renderOrder: o.renderOrder || 0,
+            attrs: Object.keys(o.geometry.attributes).join(","),
+            box: worldBox(o)
+          });
+        }
       });
       const unculledGroups = Array.from(groups.values()).map((g) => ({ label: g.label, meshes: g.meshes, tris: Math.round(g.tris) })).sort((a, b) => b.tris - a.tris);
-      return { culled, unculled, total: culled + unculled, unculledGroups };
+      detail.sort((a, b) => b.tris - a.tris);
+      const res = { culled, unculled, total: culled + unculled, unculledGroups };
+      if (detailLimit > 0) res.detail = detail.slice(0, detailLimit);
+      return res;
     }
     return { reset, addBuilding, snapshot, auditScene };
   }
@@ -4543,6 +4581,60 @@ vec3 winGlow = vec3(0.0);
       }
       return { removed: remove.length, merged };
     }
+    function mergeColorLambert(root) {
+      root.updateMatrixWorld(true);
+      const inv = new THREE2.Matrix4().copy(root.matrixWorld).invert();
+      const buckets = /* @__PURE__ */ new Map();
+      const remove = [];
+      const white = new THREE2.Color(1, 1, 1);
+      root.traverse((o) => {
+        if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
+        const m = o.material;
+        if (!m || Array.isArray(m) || !m.isMeshLambertMaterial) return;
+        if (m.map || m.vertexColors || m.transparent || m.alphaTest || m.side !== THREE2.FrontSide) return;
+        if (m.emissive && (m.emissive.r || m.emissive.g || m.emissive.b)) return;
+        for (let p = o; p && p !== root.parent; p = p.parent) if (p.userData && p.userData.dynamic) return;
+        if (!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+        const key = o.castShadow ? 1 : 0;
+        let bk = buckets.get(key);
+        if (!bk) {
+          bk = { cast: !!o.castShadow, pos: [], nor: [], col: [] };
+          buckets.set(key, bk);
+        }
+        const gm = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+        const rel = new THREE2.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+        gm.applyMatrix4(rel);
+        const pa = gm.attributes.position.array, na = gm.attributes.normal ? gm.attributes.normal.array : null;
+        const vc = pa.length / 3, r = m.color.r, g = m.color.g, b = m.color.b;
+        for (let i = 0; i < pa.length; i++) {
+          bk.pos.push(pa[i]);
+          bk.nor.push(na ? na[i] : i % 3 === 1 ? 1 : 0);
+        }
+        for (let v = 0; v < vc; v++) bk.col.push(r, g, b);
+        gm.dispose();
+        remove.push(o);
+      });
+      for (const o of remove) if (o.parent) o.parent.remove(o);
+      let merged = 0;
+      for (const bk of buckets.values()) {
+        if (!bk.pos.length) continue;
+        const geo = new THREE2.BufferGeometry();
+        geo.setAttribute("position", new THREE2.Float32BufferAttribute(bk.pos, 3));
+        geo.setAttribute("normal", new THREE2.Float32BufferAttribute(bk.nor, 3));
+        geo.setAttribute("color", new THREE2.Float32BufferAttribute(bk.col, 3));
+        geo.computeBoundingSphere();
+        const mm = new THREE2.MeshLambertMaterial({ color: white.clone(), vertexColors: true });
+        const m = new THREE2.Mesh(geo, mm);
+        m.castShadow = bk.cast;
+        m.receiveShadow = true;
+        m.userData.merged = true;
+        m.userData.zgColorMerged = true;
+        m.name = "landmark-color-merged" + (bk.cast ? "-cast" : "");
+        root.add(m);
+        merged++;
+      }
+      return { removed: remove.length, merged };
+    }
     const PLINTH_MAT = new THREE2.MeshLambertMaterial({ color: 9144450 });
     const PLINTH_MAX_H = 12;
     function addLandmarkBase(lm, group) {
@@ -4578,6 +4670,12 @@ vec3 winGlow = vec3(0.0);
       }
       const ms = mergeStaticGroup(group);
       if (ms.removed) window2.__zgMergeStat = (window2.__zgMergeStat || 0) + ms.removed;
+      const mc = mergeColorLambert(group);
+      if (mc.removed) {
+        const s = window2.__zgMergeColorStat || (window2.__zgMergeColorStat = { removed: 0, merged: 0 });
+        s.removed += mc.removed;
+        s.merged += mc.merged;
+      }
       const pad = PAD_INFO[lm.id] || null;
       const baseY = pad && pad.pad ? pad.base : terrSample(lm.x, lm.z);
       const clampC = (v) => Math.max(-cap, Math.min(cap, v));
@@ -4661,7 +4759,7 @@ vec3 winGlow = vec3(0.0);
       group.userData.zgLandmark = { id: lm.id, name: lm.name, x: lm.x, z: lm.z, r: LM_R[lm.id] || 60, padBase: baseY, plinth, manual, bboxOutlier: outlier, fullRange };
       getLandmarkGroups().push({ lm, group });
     }
-    return { basicGlow, lambert, box, cyl, groundNear, mergeStaticGroup, addLandmarkBase };
+    return { basicGlow, lambert, box, cyl, groundNear, mergeStaticGroup, mergeColorLambert, addLandmarkBase };
   }
 
   // src/city/landmark-utils.js
@@ -6770,8 +6868,139 @@ vec3 winGlow = vec3(0.0);
     return { ...a, ...b, ...c, ...d };
   }
 
+  // src/render/static-chunks.js
+  var quantile = (arr, p) => {
+    const s = arr.slice().sort((a, b) => a - b);
+    return s[Math.min(s.length - 1, Math.max(0, Math.floor((s.length - 1) * p)))];
+  };
+  function chunkStaticMesh(THREE2, mesh, { nx = 3, nz = 3, minTris = 2e4 } = {}) {
+    const geo = mesh.geometry;
+    if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh || !geo || !geo.attributes || !geo.attributes.position) return null;
+    const pos = geo.attributes.position;
+    const index = geo.index;
+    const triCount = Math.floor((index ? index.count : pos.count) / 3);
+    if (triCount < minTris) return null;
+    const attrNames = Object.keys(geo.attributes);
+    if (attrNames.some((n) => !geo.attributes[n].array)) return null;
+    mesh.updateMatrixWorld(true);
+    const e = mesh.matrixWorld.elements;
+    const pa = pos.array, vCount = pos.count;
+    const wx = new Float32Array(vCount), wz = new Float32Array(vCount);
+    for (let i = 0; i < vCount; i++) {
+      const lx = pa[i * 3], ly = pa[i * 3 + 1], lz = pa[i * 3 + 2];
+      wx[i] = e[0] * lx + e[4] * ly + e[8] * lz + e[12];
+      wz[i] = e[2] * lx + e[6] * ly + e[10] * lz + e[14];
+    }
+    const ia = index ? index.array : null;
+    const vi = (t, c) => ia ? ia[t * 3 + c] : t * 3 + c;
+    const stride = Math.max(1, Math.floor(triCount / 2e4));
+    const sx = [], sz = [];
+    for (let t = 0; t < triCount; t += stride) {
+      const a = vi(t, 0), b = vi(t, 1), c = vi(t, 2);
+      sx.push((wx[a] + wx[b] + wx[c]) / 3);
+      sz.push((wz[a] + wz[b] + wz[c]) / 3);
+    }
+    let x0 = quantile(sx, 0.01), x1 = quantile(sx, 0.99), z0 = quantile(sz, 0.01), z1 = quantile(sz, 0.99);
+    if (!(x1 > x0)) {
+      x0 = Math.min(...sx);
+      x1 = Math.max(...sx);
+      if (!(x1 > x0)) x1 = x0 + 1;
+    }
+    if (!(z1 > z0)) {
+      z0 = Math.min(...sz);
+      z1 = Math.max(...sz);
+      if (!(z1 > z0)) z1 = z0 + 1;
+    }
+    const cells = /* @__PURE__ */ new Map();
+    for (let t = 0; t < triCount; t++) {
+      const a = vi(t, 0), b = vi(t, 1), c = vi(t, 2);
+      const px = (wx[a] + wx[b] + wx[c]) / 3, pz = (wz[a] + wz[b] + wz[c]) / 3;
+      let gx = Math.floor((px - x0) / (x1 - x0) * nx);
+      if (gx < 0) gx = 0;
+      else if (gx >= nx) gx = nx - 1;
+      let gz = Math.floor((pz - z0) / (z1 - z0) * nz);
+      if (gz < 0) gz = 0;
+      else if (gz >= nz) gz = nz - 1;
+      const key = gz * nx + gx;
+      let list = cells.get(key);
+      if (!list) {
+        list = [];
+        cells.set(key, list);
+      }
+      list.push(t);
+    }
+    const chunks = [];
+    for (const [key, tris] of cells) {
+      const cg = new THREE2.BufferGeometry();
+      const n3 = tris.length * 3;
+      for (const name of attrNames) {
+        const src = geo.attributes[name], isz = src.itemSize, sa = src.array;
+        const arr = new src.array.constructor(n3 * isz);
+        let o = 0;
+        for (let k = 0; k < tris.length; k++) {
+          const t = tris[k];
+          for (let c = 0; c < 3; c++) {
+            const base = vi(t, c) * isz;
+            for (let j = 0; j < isz; j++) arr[o + j] = sa[base + j];
+            o += isz;
+          }
+        }
+        cg.setAttribute(name, new THREE2.BufferAttribute(arr, isz, !!src.normalized));
+      }
+      cg.computeBoundingBox();
+      cg.computeBoundingSphere();
+      const cm = new THREE2.Mesh(cg, mesh.material);
+      cm.name = `${mesh.name || "mesh"}#${key}`;
+      cm.position.copy(mesh.position);
+      cm.quaternion.copy(mesh.quaternion);
+      cm.scale.copy(mesh.scale);
+      cm.castShadow = mesh.castShadow;
+      cm.receiveShadow = mesh.receiveShadow;
+      cm.renderOrder = mesh.renderOrder;
+      cm.frustumCulled = true;
+      cm.userData = Object.assign({}, mesh.userData, { zgChunk: { src: mesh.name || "", grid: [nx, nz], cell: key, tris: tris.length } });
+      cm.updateMatrix();
+      cm.updateMatrixWorld(true);
+      chunks.push(cm);
+    }
+    return chunks;
+  }
+  function createChunkCuller(THREE2) {
+    const items = [];
+    const projScreenMatrix = new THREE2.Matrix4();
+    const frustum = new THREE2.Frustum();
+    function register(mesh, { manual = true } = {}) {
+      if (!manual || !mesh || !mesh.geometry) return;
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      const box = mesh.geometry.boundingBox.clone();
+      box.applyMatrix4(mesh.matrixWorld);
+      items.push({ mesh, box });
+    }
+    function update(camera) {
+      if (!items.length) return;
+      camera.updateMatrixWorld();
+      projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(projScreenMatrix);
+      const pl = frustum.planes;
+      for (let k = 0; k < items.length; k++) {
+        const it = items[k], b = it.box;
+        let vis = true;
+        for (let i = 0; i < 6; i++) {
+          const n = pl[i].normal, c = pl[i].constant;
+          const x = n.x >= 0 ? b.max.x : b.min.x, y = n.y >= 0 ? b.max.y : b.min.y, z = n.z >= 0 ? b.max.z : b.min.z;
+          if (n.x * x + n.y * y + n.z * z + c < 0) {
+            vis = false;
+            break;
+          }
+        }
+        it.mesh.visible = vis;
+      }
+    }
+    return { register, update, count: () => items.length };
+  }
+
   // src/world/terrain-build.js
-  function createTerrainBuild({ THREE: THREE2, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeGroundTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
+  function createTerrainBuild({ chunkCuller, THREE: THREE2, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeGroundTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
     let waterMat = null;
     const LAYER = { pave: 1, green: 2, walk: 3, road: 4, rail: 5, water: 6 };
     const LAYERED = [];
@@ -6810,6 +7039,7 @@ vec3 winGlow = vec3(0.0);
         geo2.rotateX(-Math.PI / 2);
         const mat2 = new THREE2.MeshLambertMaterial({ map: tex });
         const mesh2 = new THREE2.Mesh(geo2, mat2);
+        mesh2.name = "ground";
         mesh2.position.y = 0;
         mesh2.frustumCulled = false;
         mesh2.receiveShadow = true;
@@ -6850,6 +7080,7 @@ vec3 winGlow = vec3(0.0);
       geo.computeVertexNormals();
       const mat = new THREE2.MeshLambertMaterial({ map: tex, vertexColors: true });
       const mesh = new THREE2.Mesh(geo, mat);
+      mesh.name = "ground";
       mesh.frustumCulled = false;
       mesh.receiveShadow = true;
       getScene().add(mesh);
@@ -6992,6 +7223,7 @@ vec3 winGlow = vec3(0.0);
       geo.setIndex(idx);
       geo.computeVertexNormals();
       const mesh = layerize(new THREE2.Mesh(geo, new THREE2.MeshLambertMaterial({ map: makeUrbanTexture(), vertexColors: true })), LAYER.pave);
+      mesh.name = "urban-ground";
       mesh.frustumCulled = false;
       mesh.receiveShadow = true;
       getScene().add(mesh);
@@ -7022,6 +7254,7 @@ vec3 winGlow = vec3(0.0);
         if (!groups[c].length) continue;
         const g = buildRibbonGeometry2(groups[c], 0.09, true, true);
         const m = layerize(new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ map: makeRoadTexture(c) })), LAYER.road);
+        m.name = "road-" + c;
         m.frustumCulled = false;
         m.receiveShadow = true;
         getScene().add(m);
@@ -7029,6 +7262,7 @@ vec3 winGlow = vec3(0.0);
       if (walks.length) {
         const g = buildRibbonGeometry2(walks, 0.052, false, true);
         const m = layerize(new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ vertexColors: true })), LAYER.walk);
+        m.name = "walk";
         m.frustumCulled = false;
         m.receiveShadow = true;
         getScene().add(m);
@@ -7037,6 +7271,7 @@ vec3 winGlow = vec3(0.0);
         const rails = DATA.rails.map((r) => ({ p: r.p, w: 3.2, col: [46, 50, 56], y: 0.1 }));
         const g = buildRibbonGeometry2(rails, 0.1, false, true);
         const m = layerize(new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ vertexColors: true })), LAYER.rail);
+        m.name = "rail";
         m.frustumCulled = false;
         getScene().add(m);
       }
@@ -7336,6 +7571,7 @@ vec3 winGlow = vec3(0.0);
         g.setAttribute("uv", new THREE2.Float32BufferAttribute(rib.uv, 2));
         g.setIndex(rib.idx);
         const m = new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ map: makeRoadTexture(c) }));
+        m.name = "bridge-deck-" + c;
         m.frustumCulled = false;
         m.receiveShadow = true;
         getScene().add(m);
@@ -7347,6 +7583,7 @@ vec3 winGlow = vec3(0.0);
         g.setAttribute("color", new THREE2.Float32BufferAttribute(con.col, 3));
         g.setIndex(con.idx);
         const m = new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ vertexColors: true, side: THREE2.DoubleSide }));
+        m.name = "bridge-concrete";
         m.frustumCulled = false;
         m.receiveShadow = true;
         m.castShadow = true;
@@ -7473,6 +7710,7 @@ vec3 winGlow = vec3(0.0);
         g.setAttribute("color", new THREE2.Float32BufferAttribute(col, 3));
         g.setIndex(idx);
         const m = new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ vertexColors: true, side: THREE2.DoubleSide }));
+        m.name = "tunnel-shell";
         m.frustumCulled = false;
         m.receiveShadow = true;
         m.castShadow = true;
@@ -7483,6 +7721,7 @@ vec3 winGlow = vec3(0.0);
         g.setAttribute("position", new THREE2.Float32BufferAttribute(ovP, 3));
         g.setIndex(ovI);
         const m = new THREE2.Mesh(g, new THREE2.MeshBasicMaterial({ color: 395276, transparent: true, opacity: 0.46, depthWrite: false, side: THREE2.DoubleSide }));
+        m.name = "tunnel-overlay";
         m.frustumCulled = false;
         m.renderOrder = 2;
         getScene().add(m);
@@ -7494,6 +7733,7 @@ vec3 winGlow = vec3(0.0);
         for (let i = 0; i < lp.length / 3; i += 4) li.push(i, i + 1, i + 2, i, i + 2, i + 3);
         g.setIndex(li);
         const m = new THREE2.Mesh(g, new THREE2.MeshBasicMaterial({ color: 16769700, side: THREE2.DoubleSide }));
+        m.name = "tunnel-lamps";
         m.frustumCulled = false;
         getScene().add(m);
       }
@@ -7527,6 +7767,7 @@ vec3 winGlow = vec3(0.0);
         }
         if (flatW.length) {
           const water = layerize(buildPolygons2(flatW, waterYFor, () => [46, 122, 164], 0.93, waterMat), LAYER.water);
+          water.name = "water-poly-flat";
           water.userData.zgWater = "poly";
           getScene().add(water);
         }
@@ -7534,6 +7775,7 @@ vec3 winGlow = vec3(0.0);
           const dw = buildConformalPolygons2(drapeW, 0.06, () => [46, 122, 164], waterMat);
           if (dw) {
             const water = layerize(dw, LAYER.water);
+            water.name = "water-poly-drape";
             water.userData.zgWater = "poly";
             getScene().add(water);
           }
@@ -7542,22 +7784,65 @@ vec3 winGlow = vec3(0.0);
       if (DATA.waters.length) {
         const g = buildWaterRibbon2(DATA.waters, 0.15, DATA.water);
         const m = layerize(new THREE2.Mesh(g, waterMat), LAYER.water);
+        m.name = "water-river";
         m.userData.zgWater = "river";
         m.frustumCulled = false;
         getScene().add(m);
       }
-      const addGreen = (list, y, colorFn) => {
+      const addGreen = (list, y, colorFn, name) => {
         const m = buildConformalPolygons2(list, y, colorFn);
         if (m) {
+          m.name = name;
           m.receiveShadow = true;
           getScene().add(layerize(m, LAYER.green));
         }
       };
-      if (DATA.parks.length) addGreen(DATA.parks, 0.06, () => [100, 180, 108]);
-      if (DATA.greens.length) addGreen(DATA.greens, 0.05, (p) => p.n ? [114, 180, 102] : [106, 176, 106]);
-      if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [84, 152, 96]);
+      if (DATA.parks.length) addGreen(DATA.parks, 0.06, () => [100, 180, 108], "green-parks");
+      if (DATA.greens.length) addGreen(DATA.greens, 0.05, (p) => p.n ? [114, 180, 102] : [106, 176, 106], "green-greens");
+      if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [84, 152, 96], "green-forests");
+      chunkStaticScene();
     }
-    return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, getWaterMat: () => waterMat, layerOffset };
+    const CHUNK_PLAN = { "urban-ground": [4, 4], ground: [4, 4], "bridge-concrete": [4, 4], "road-2": [4, 4], walk: [4, 3], "green-greens": [3, 3], "green-parks": [3, 3] };
+    function chunkingEnabled() {
+      if (typeof window !== "undefined" && window.__ZG_CHUNK_OFF__ === 1) return false;
+      try {
+        if (typeof location !== "undefined" && /[?&]chunk=0(?:&|$)/.test(String(location.search || ""))) return false;
+      } catch (e) {
+      }
+      return true;
+    }
+    function chunkStaticScene() {
+      const scene = getScene();
+      const stat = { enabled: chunkingEnabled(), targets: [], beforeTris: 0, afterTris: 0, chunks: 0, replaced: 0, newMeshes: 0, cullers: chunkCuller && chunkCuller.count ? chunkCuller.count() : 0 };
+      window.__zgChunkStat = stat;
+      if (!stat.enabled) return stat;
+      const targets = scene.children.filter((o) => o && o.isMesh && !o.isInstancedMesh && o.frustumCulled === false && o.geometry && CHUNK_PLAN[o.name]);
+      for (const mesh of targets) {
+        const g = mesh.geometry;
+        const tris = Math.floor((g.index ? g.index.count : g.attributes.position.count) / 3);
+        const [nx, nz] = CHUNK_PLAN[mesh.name];
+        const chunks = chunkStaticMesh(THREE2, mesh, { nx, nz, minTris: 1 });
+        if (!chunks || chunks.length < 2) continue;
+        scene.remove(mesh);
+        let added = 0, cTris = 0;
+        for (const cm of chunks) {
+          scene.add(cm);
+          if (!cm.castShadow && chunkCuller && chunkCuller.register) chunkCuller.register(cm);
+          added++;
+          cTris += cm.userData.zgChunk && cm.userData.zgChunk.tris || 0;
+        }
+        stat.targets.push({ name: mesh.name, tris, grid: [nx, nz], chunks: added, chunkTris: cTris });
+        stat.beforeTris += tris;
+        stat.afterTris += cTris;
+        stat.chunks += added;
+        stat.replaced++;
+        stat.newMeshes += added - 1;
+        if (g.dispose) g.dispose();
+      }
+      stat.cullers = chunkCuller && chunkCuller.count ? chunkCuller.count() : 0;
+      return stat;
+    }
+    return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, chunkStaticScene, getWaterMat: () => waterMat, layerOffset };
   }
 
   // src/render/instanced-batch.js
@@ -11507,7 +11792,9 @@ vec3 winGlow = vec3(0.0);
       sp.scale.set(w, h, 1);
       return sp;
     }
+    const chunkCuller = createChunkCuller(THREE);
     const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, getWaterMat, layerOffset } = createTerrainBuild({
+      chunkCuller,
       THREE,
       TERR,
       DATA,
@@ -12358,6 +12645,7 @@ void main(){
         camera.lookAt(player.pos.x, tp, player.pos.z - 80);
       }
       if (!FROZEN) updateAmbient(dt);
+      chunkCuller.update(camera);
       syncCarBatches();
       if (player) player.model.visible = !player.inCar && !player.onDino && !(state.view === "fps" && !player.inCar && !player.onDino) && state.mode !== "start";
       if (state.mode === "play" || state.mode === "pause" || state.mode === "map") updateHUD(dt);
@@ -12529,7 +12817,69 @@ void main(){
         buildingBatches: () => clusterStats(),
         // V4.0 B1：建筑基础 tile / 隐藏建筑 / 72 m cell overlay
         spatialIndex: () => spatialIndex.snapshot(),
-        frustumAudit: () => spatialIndex.auditScene(scene),
+        frustumAudit: (detailLimit = 0) => spatialIndex.auditScene(scene, detailLimit),
+        // B2a：传 40 可看未剔除大网格的包围盒/材质
+        chunkReport: (all = false) => {
+          camera.updateMatrixWorld(true);
+          const fr = new THREE.Frustum(), pm = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+          fr.setFromProjectionMatrix(pm);
+          const per = {};
+          let total = 0, visible = 0;
+          const add = (key, tris, grid) => {
+            let e = per[key];
+            if (!e) {
+              e = per[key] = grid ? { visible: 0, total: 0, visTris: 0, allTris: 0, grid } : { visible: 0, total: 0, visTris: 0, allTris: 0 };
+            }
+            e.total++;
+            e.visible++;
+            e.visTris += tris;
+            e.allTris += tris;
+          };
+          scene.traverse((o) => {
+            if (!(o.isMesh || o.isPoints || o.isSprite)) return;
+            const idx = o.geometry && o.geometry.index, p = o.geometry && o.geometry.attributes && o.geometry.attributes.position;
+            const tris = idx ? idx.count / 3 : p ? p.count / 3 : 0;
+            const c = o.userData && o.userData.zgChunk;
+            if (c) {
+              let e = per[c.src];
+              if (!e) {
+                e = per[c.src] = { visible: 0, total: 0, visTris: 0, allTris: 0, grid: c.grid };
+              }
+              e.total++;
+              total++;
+              e.allTris += tris;
+              if (o.visible && (o.frustumCulled === false || fr.intersectsObject(o))) {
+                e.visible++;
+                visible++;
+                e.visTris += tris;
+              }
+              return;
+            }
+            if (!all) return;
+            let pv = true;
+            for (let q = o; q; q = q.parent) if (q.visible === false) {
+              pv = false;
+              break;
+            }
+            if (!pv) return;
+            if (o.frustumCulled !== false && !fr.intersectsObject(o)) return;
+            let key;
+            if (o.isInstancedMesh) key = "inst:" + (o.name || o.parent && o.parent.name || "unnamed");
+            else {
+              const par = o.parent;
+              let gid = par && (par.name || par.type) || "";
+              if (par && par.userData && par.userData.zgLandmark) gid = "LM:" + par.userData.zgLandmark.id;
+              else if (par && par.userData && (par.userData.legs || par.userData.dynamic)) gid = "actor";
+              key = (o.name || "mesh") + "@" + gid + "/" + (o.material && o.material.type || "?");
+            }
+            add(key, tris);
+          });
+          for (const k of Object.keys(per)) {
+            per[k].visTris = Math.round(per[k].visTris);
+            per[k].allTris = Math.round(per[k].allTris);
+          }
+          return { visible, total, per };
+        },
         perf: () => {
           let mc = 0, inst = 0, caster = 0, cm = 0, grpM = 0, directM = 0;
           scene.traverse((o) => {

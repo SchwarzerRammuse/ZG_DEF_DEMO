@@ -76,6 +76,54 @@ export function createLandmarkHelpers({ THREE, glowRefs, buildingAt, TAU, terrSa
     return { removed: remove.length, merged };
   }
 
+  // V4.0 B2a（R17 P2-4 合批抵消）：把「纯色、无贴图、无顶点色、无自发光、不透明、FrontSide」的 MeshLambertMaterial 地标件
+// 按 castShadow 分桶合成为 1 个顶点色 MeshLambert：颜色逐顶点烘焙，光照公式与原材质逐像素等价；发光/贴图/透明/双面件不动。
+  // 实测地标组内 172 个唯一色 lambert 网格（如 caideng/gongjing 数十个）→ 每组 1–2 个 draw call，为 B2a 拆块腾出 calls 预算。
+  function mergeColorLambert(root) {
+    root.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+    const buckets = new Map(); const remove = [];
+    const white = new THREE.Color(1, 1, 1);
+    root.traverse((o) => {
+      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
+      const m = o.material;
+      if (!m || Array.isArray(m) || !m.isMeshLambertMaterial) return;
+      if (m.map || m.vertexColors || m.transparent || m.alphaTest || m.side !== THREE.FrontSide) return;
+      if (m.emissive && (m.emissive.r || m.emissive.g || m.emissive.b)) return;   // 发光件保留（glowRefs 夜间动画按原材质实例驱动）
+      for (let p = o; p && p !== root.parent; p = p.parent) if (p.userData && p.userData.dynamic) return;
+      if (!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+      const key = o.castShadow ? 1 : 0;
+      let bk = buckets.get(key);
+      if (!bk) { bk = { cast: !!o.castShadow, pos: [], nor: [], col: [] }; buckets.set(key, bk); }
+      const gm = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      const rel = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+      gm.applyMatrix4(rel);
+      const pa = gm.attributes.position.array, na = gm.attributes.normal ? gm.attributes.normal.array : null;
+      const vc = pa.length / 3, r = m.color.r, g = m.color.g, b = m.color.b;
+      for (let i = 0; i < pa.length; i++) { bk.pos.push(pa[i]); bk.nor.push(na ? na[i] : (i % 3 === 1 ? 1 : 0)); }
+      for (let v = 0; v < vc; v++) bk.col.push(r, g, b);
+      gm.dispose();
+      remove.push(o);
+    });
+    for (const o of remove) if (o.parent) o.parent.remove(o);
+    let merged = 0;
+    for (const bk of buckets.values()) {
+      if (!bk.pos.length) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(bk.pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(bk.nor, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(bk.col, 3));
+      geo.computeBoundingSphere();
+      const mm = new THREE.MeshLambertMaterial({ color: white.clone(), vertexColors: true });
+      const m = new THREE.Mesh(geo, mm);
+      m.castShadow = bk.cast; m.receiveShadow = true;
+      m.userData.merged = true; m.userData.zgColorMerged = true;
+      m.name = 'landmark-color-merged' + (bk.cast ? '-cast' : '');
+      root.add(m); merged++;
+    }
+    return { removed: remove.length, merged };
+  }
+
   // V4.0 A3：地标落位 + 台基（堡坎）。
   // 数据侧 landmarkPads 负责「可以便宜压平」的地标（地形在数据里就平了）；
   // 其余地标（河畔 / 水中 / 山坡）**不再削山填谷**，改由按模型落地范围生成的台基承担高差：
@@ -118,6 +166,8 @@ export function createLandmarkHelpers({ THREE, glowRefs, buildingAt, TAU, terrSa
     }
     const ms = mergeStaticGroup(group);
     if (ms.removed) window.__zgMergeStat = (window.__zgMergeStat || 0) + ms.removed;
+    const mc = mergeColorLambert(group);
+    if (mc.removed) { const s = window.__zgMergeColorStat || (window.__zgMergeColorStat = { removed: 0, merged: 0 }); s.removed += mc.removed; s.merged += mc.merged; }
     const pad = PAD_INFO[lm.id] || null;
     const baseY = (pad && pad.pad) ? pad.base : terrSample(lm.x, lm.z);
     const clampC = (v) => Math.max(-cap, Math.min(cap, v));
@@ -179,5 +229,5 @@ export function createLandmarkHelpers({ THREE, glowRefs, buildingAt, TAU, terrSa
     getLandmarkGroups().push({ lm, group });
   }
 
-  return { basicGlow, lambert, box, cyl, groundNear, mergeStaticGroup, addLandmarkBase };
+  return { basicGlow, lambert, box, cyl, groundNear, mergeStaticGroup, mergeColorLambert, addLandmarkBase };
 }

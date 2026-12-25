@@ -1,7 +1,9 @@
 // V4.0 A1 模块拆分 · world/terrain-build：地形/建成区铺装/道路/桥梁/隧道/水面/绿地生成
 // 原 game.js 的 LAYER / LAYERED / TN_SEGS / CONFORM_ON / layerize / buildGround / buildUrbanGround / buildRoads /
 // buildBridges / inTunnel / buildTunnels / buildWaterRibbon / buildNature 逐字迁出；scene / QUALITY 以 getter 注入。
-export function createTerrainBuild({ THREE, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeGroundTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
+import { chunkStaticMesh } from '../render/static-chunks.js';
+
+export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeGroundTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
   let waterMat = null;
   // V3.8.2 S1：地表分层深度策略（polygonOffset + renderOrder），消除多层贴地贴图的 z-fighting。
   // 层级自下而上：地形 0 < 建成区铺装 1 < 绿地/林地/公园 2 < 人行道 3 < 道路 4 < 铁轨 5 < 水域 6
@@ -58,6 +60,7 @@ export function createTerrainBuild({ THREE, TERR, DATA, getScene, terrSample, dr
       geo.rotateX(-Math.PI / 2);
       const mat = new THREE.MeshLambertMaterial({ map: tex });
       const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = 'ground';   // V4.0 B2a：拆块目标名
       mesh.position.y = 0;
       mesh.frustumCulled = false;
       mesh.receiveShadow = true;
@@ -95,6 +98,7 @@ export function createTerrainBuild({ THREE, TERR, DATA, getScene, terrSample, dr
     geo.computeVertexNormals();
     const mat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true });
     const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'ground';   // V4.0 B2a：拆块目标名
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
     getScene().add(mesh);
@@ -224,6 +228,7 @@ export function createTerrainBuild({ THREE, TERR, DATA, getScene, terrSample, dr
     geo.setIndex(idx);
     geo.computeVertexNormals();
     const mesh = layerize(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: makeUrbanTexture(), vertexColors: true })), LAYER.pave);
+    mesh.name = 'urban-ground';   // V4.0 B2a：拆块目标名
     mesh.frustumCulled = false; mesh.receiveShadow = true;
     getScene().add(mesh);
     window.__zgUrban = { tiles: okTiles, km2: +(okTiles * subArea / 1e6).toFixed(2), cs: +(TERR.dx / SUB).toFixed(2), sub: SUB, conformal: true, redZoneTiles: redTiles, redZoneKm2: +(redTiles * subArea / 1e6).toFixed(2), redZoneAreaKm2: +rzAreaKm2.toFixed(2), zoneShare: +(redTiles * subArea / 1e6 / rzAreaKm2 * 100).toFixed(1) };
@@ -252,18 +257,20 @@ export function createTerrainBuild({ THREE, TERR, DATA, getScene, terrSample, dr
       if (!groups[c].length) continue;
       const g = buildRibbonGeometry(groups[c], 0.09, true, true);
       const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: makeRoadTexture(c) })), LAYER.road);
+      m.name = 'road-' + c;   // V4.0 B2a：拆块目标名
       m.frustumCulled = false; m.receiveShadow = true; getScene().add(m);
     }
     if (walks.length) {
       const g = buildRibbonGeometry(walks, 0.052, false, true);
       const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })), LAYER.walk);
+      m.name = 'walk';   // V4.0 B2a：拆块目标名
       m.frustumCulled = false; m.receiveShadow = true; getScene().add(m);
     }
     // rails
     if (DATA.rails.length) {
       const rails = DATA.rails.map((r) => ({ p: r.p, w: 3.2, col: [46, 50, 56], y: 0.1 }));
       const g = buildRibbonGeometry(rails, 0.1, false, true);
-      const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })), LAYER.rail); m.frustumCulled = false; getScene().add(m);
+      const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })), LAYER.rail); m.name = 'rail'; m.frustumCulled = false; getScene().add(m);
     }
   }
 
@@ -491,6 +498,7 @@ export function createTerrainBuild({ THREE, TERR, DATA, getScene, terrSample, dr
       g.setAttribute('uv', new THREE.Float32BufferAttribute(rib.uv, 2));
       g.setIndex(rib.idx);
       const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: makeRoadTexture(c) }));
+      m.name = 'bridge-deck-' + c;   // V4.0 B2a：审计名（本轮未拆，<15k tris）
       m.frustumCulled = false; m.receiveShadow = true; getScene().add(m);
     }
     if (con.pos.length) {
@@ -500,6 +508,7 @@ export function createTerrainBuild({ THREE, TERR, DATA, getScene, terrSample, dr
       g.setAttribute('color', new THREE.Float32BufferAttribute(con.col, 3));
       g.setIndex(con.idx);
       const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      m.name = 'bridge-concrete';   // V4.0 B2a：拆块目标名（castShadow 块，不注册相机可见性剔除）
       m.frustumCulled = false; m.receiveShadow = true; m.castShadow = true; getScene().add(m);
     }
     BR.setCount(nBridge);
@@ -625,6 +634,7 @@ export function createTerrainBuild({ THREE, TERR, DATA, getScene, terrSample, dr
       g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       g.setIndex(idx);
       const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      m.name = 'tunnel-shell';   // V4.0 B2a：审计名（castShadow 块，本轮不拆）
       m.frustumCulled = false; m.receiveShadow = true; m.castShadow = true; getScene().add(m);
     }
     if (ovP.length) {
@@ -632,6 +642,7 @@ export function createTerrainBuild({ THREE, TERR, DATA, getScene, terrSample, dr
       g.setAttribute('position', new THREE.Float32BufferAttribute(ovP, 3));
       g.setIndex(ovI);
       const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x06080c, transparent: true, opacity: 0.46, depthWrite: false, side: THREE.DoubleSide }));
+      m.name = 'tunnel-overlay';
       m.frustumCulled = false; m.renderOrder = 2; getScene().add(m);
     }
     if (lp.length) {
@@ -641,6 +652,7 @@ export function createTerrainBuild({ THREE, TERR, DATA, getScene, terrSample, dr
       for (let i = 0; i < lp.length / 3; i += 4) li.push(i, i + 1, i + 2, i, i + 2, i + 3);
       g.setIndex(li);
       const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffe2a4, side: THREE.DoubleSide }));
+      m.name = 'tunnel-lamps';
       m.frustumCulled = false; getScene().add(m);
     }
     window.__zgTunnels = { ways: nTun, len: Math.round(totalLen), lamps: lampN };
@@ -673,26 +685,67 @@ export function createTerrainBuild({ THREE, TERR, DATA, getScene, terrSample, dr
       }
       if (flatW.length) {
         const water = layerize(buildPolygons(flatW, waterYFor, () => [46, 122, 164], 0.93, waterMat), LAYER.water);
+        water.name = 'water-poly-flat';   // V4.0 B2a：审计名
         water.userData.zgWater = 'poly';   // V3.8.2 S2：水域多边形（湖/塘），供 check-ground 区分统计
         getScene().add(water);
       }
       if (drapeW.length) {
         const dw = buildConformalPolygons(drapeW, 0.06, () => [46, 122, 164], waterMat);
-        if (dw) { const water = layerize(dw, LAYER.water); water.userData.zgWater = 'poly'; getScene().add(water); }
+        if (dw) { const water = layerize(dw, LAYER.water); water.name = 'water-poly-drape'; water.userData.zgWater = 'poly'; getScene().add(water); }
       }
     }
     if (DATA.waters.length) {
       const g = buildWaterRibbon(DATA.waters, 0.15, DATA.water);   // 水面单层：多边形范围内的河道 ribbon 不重复生成
       const m = layerize(new THREE.Mesh(g, waterMat), LAYER.water);
+      m.name = 'water-river';   // V4.0 B2a：审计名
       m.userData.zgWater = 'river';   // V3.8.2 S2：河道 ribbon（固定水位，非贴地要素）
       m.frustumCulled = false; getScene().add(m);
     }
     // V3.8.2 S2：绿地/林地/公园改为「按地形格裁剪的严格共形贴地」（原递归细分实测穿插面积 56%~59%）
-    const addGreen = (list, y, colorFn) => { const m = buildConformalPolygons(list, y, colorFn); if (m) { m.receiveShadow = true; getScene().add(layerize(m, LAYER.green)); } };
-    if (DATA.parks.length) addGreen(DATA.parks, 0.06, () => [100, 180, 108]);
-    if (DATA.greens.length) addGreen(DATA.greens, 0.05, (p) => (p.n ? [114, 180, 102] : [106, 176, 106]));
-    if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [84, 152, 96]);
+    const addGreen = (list, y, colorFn, name) => { const m = buildConformalPolygons(list, y, colorFn); if (m) { m.name = name; m.receiveShadow = true; getScene().add(layerize(m, LAYER.green)); } };
+    if (DATA.parks.length) addGreen(DATA.parks, 0.06, () => [100, 180, 108], 'green-parks');
+    if (DATA.greens.length) addGreen(DATA.greens, 0.05, (p) => (p.n ? [114, 180, 102] : [106, 176, 106]), 'green-greens');
+    if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [84, 152, 96], 'green-forests');
+    chunkStaticScene();
   }
 
-  return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, getWaterMat: () => waterMat, layerOffset };
+  // V4.0 B2a：把永不全量剔除的静态大合并网格拆成空间块（新 Mesh 预算 ≤200、总 Mesh ≤1,400）。
+  // 只拆「三角形收益 / calls 比」最高的 7 个：五大面层（urban-ground/ground/bridge-concrete/road-2/walk）4×4 + 绿地/公园 3×3；
+  // 低收益小块（tunnel-shell/water-river/森林/支路 road-0/1/3）保留整块（拆了 calls 涨、tris 省得少，实测不划算）。
+  // 拆块不改变三角形/材质/属性/投影标记；chunk.frustumCulled=true，非 caster 块另用紧致 AABB 自建相机剔除。
+  // 阴影 caster（bridge-concrete）不注册相机剔除，仍由 Three 按光源视锥逐块球剔除（R17 双可见性分离）。
+  const CHUNK_PLAN = { 'urban-ground': [4, 4], ground: [4, 4], 'bridge-concrete': [4, 4], 'road-2': [4, 4], walk: [4, 3], 'green-greens': [3, 3], 'green-parks': [3, 3] };
+  function chunkingEnabled() {
+    if (typeof window !== 'undefined' && window.__ZG_CHUNK_OFF__ === 1) return false;
+    try { if (typeof location !== 'undefined' && /[?&]chunk=0(?:&|$)/.test(String(location.search || ''))) return false; } catch (e) { /* 非浏览器环境 */ }
+    return true;
+  }
+  function chunkStaticScene() {
+    const scene = getScene();
+    const stat = { enabled: chunkingEnabled(), targets: [], beforeTris: 0, afterTris: 0, chunks: 0, replaced: 0, newMeshes: 0, cullers: chunkCuller && chunkCuller.count ? chunkCuller.count() : 0 };
+    window.__zgChunkStat = stat;
+    if (!stat.enabled) return stat;
+    const targets = scene.children.filter((o) => o && o.isMesh && !o.isInstancedMesh && o.frustumCulled === false && o.geometry && CHUNK_PLAN[o.name]);
+    for (const mesh of targets) {
+      const g = mesh.geometry;
+      const tris = Math.floor((g.index ? g.index.count : g.attributes.position.count) / 3);
+      const [nx, nz] = CHUNK_PLAN[mesh.name];
+      const chunks = chunkStaticMesh(THREE, mesh, { nx, nz, minTris: 1 });
+      if (!chunks || chunks.length < 2) continue;
+      scene.remove(mesh);
+      let added = 0, cTris = 0;
+      for (const cm of chunks) {
+        scene.add(cm);
+        if (!cm.castShadow && chunkCuller && chunkCuller.register) chunkCuller.register(cm);   // 仅非 caster 注册自建相机剔除
+        added++; cTris += (cm.userData.zgChunk && cm.userData.zgChunk.tris) || 0;
+      }
+      stat.targets.push({ name: mesh.name, tris, grid: [nx, nz], chunks: added, chunkTris: cTris });
+      stat.beforeTris += tris; stat.afterTris += cTris; stat.chunks += added; stat.replaced++; stat.newMeshes += added - 1;
+      if (g.dispose) g.dispose();
+    }
+    stat.cullers = chunkCuller && chunkCuller.count ? chunkCuller.count() : 0;
+    return stat;
+  }
+
+  return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, chunkStaticScene, getWaterMat: () => waterMat, layerOffset };
 }

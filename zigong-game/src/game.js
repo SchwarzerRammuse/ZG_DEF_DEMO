@@ -16,6 +16,7 @@ import { createLandmarkHelpers } from './city/landmark-helpers.js';
 import { createLandmarkUtils } from './city/landmark-utils.js';
 import { createLandmarks } from './city/landmarks.js';
 import { createTerrainBuild } from './world/terrain-build.js';
+import { createChunkCuller } from './render/static-chunks.js';
 import { createScenery } from './world/scenery.js';
 import { createActorModels } from './actors/models.js';
 import { createVehicles } from './actors/vehicles.js';
@@ -405,7 +406,9 @@ function makeSign(text, sub, w, h, bg, fg) {
 // pushQuad 已迁至 core/geom.js（import 引入）
 
 // 世界地形/道路/桥梁/隧道/水面/绿地生成已迁至 world/terrain-build.js：createTerrainBuild({...})
+const chunkCuller = createChunkCuller(THREE);   // V4.0 B2a：非 caster 拆块的紧致 AABB 相机剔除（每帧 update）
 const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, getWaterMat, layerOffset } = createTerrainBuild({
+  chunkCuller,
   THREE, TERR, DATA, getScene: () => scene, terrSample, drapeCut, BR, getQuality: () => QUALITY, hash01, clamp, waterYFor, WATER_Y,
   makeRoadTexture, makeGroundTexture, makeUrbanTexture, makeWaterMaterial,
   _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon,
@@ -1014,6 +1017,7 @@ function loop(now) {
     camera.lookAt(player.pos.x, tp, player.pos.z - 80);
   }
   if (!FROZEN) updateAmbient(dt);
+  chunkCuller.update(camera);   // V4.0 B2a：先于渲染更新非 caster 拆块可见性（caster 块不在此列表）
   syncCarBatches();   // V4.0 B1：车辆 InstancedMesh 批次增量同步（仅变化实例局部上传）
   if (player) player.model.visible = !player.inCar && !player.onDino && !(state.view === 'fps' && !player.inCar && !player.onDino) && state.mode !== 'start';
   if (state.mode === 'play' || state.mode === 'pause' || state.mode === 'map') updateHUD(dt);
@@ -1168,7 +1172,40 @@ async function boot() {
     carBatches: () => carBatchStats(),   // V4.0 B1：车辆批次分配/局部上传区间（instanced-batch updateRange）
     buildingBatches: () => clusterStats(),   // V4.0 B1：建筑基础 tile / 隐藏建筑 / 72 m cell overlay
     spatialIndex: () => spatialIndex.snapshot(),
-    frustumAudit: () => spatialIndex.auditScene(scene),
+    frustumAudit: (detailLimit = 0) => spatialIndex.auditScene(scene, detailLimit),   // B2a：传 40 可看未剔除大网格的包围盒/材质
+    chunkReport: (all = false) => {   // V4.0 B2a：当前相机下各拆块来源的可见块数/三角形（all=true 时按类别统计全部可见 Mesh 的 calls 归属）
+      camera.updateMatrixWorld(true);
+      const fr = new THREE.Frustum(), pm = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      fr.setFromProjectionMatrix(pm);
+      const per = {};
+      let total = 0, visible = 0;
+      const add = (key, tris, grid) => {
+        let e = per[key]; if (!e) { e = per[key] = grid ? { visible: 0, total: 0, visTris: 0, allTris: 0, grid } : { visible: 0, total: 0, visTris: 0, allTris: 0 }; }
+        e.total++; e.visible++; e.visTris += tris; e.allTris += tris;
+      };
+      scene.traverse((o) => {
+        if (!(o.isMesh || o.isPoints || o.isSprite)) return;
+        const idx = o.geometry && o.geometry.index, p = o.geometry && o.geometry.attributes && o.geometry.attributes.position;
+        const tris = idx ? idx.count / 3 : (p ? p.count / 3 : 0);
+        const c = o.userData && o.userData.zgChunk;
+        if (c) {
+          let e = per[c.src]; if (!e) { e = per[c.src] = { visible: 0, total: 0, visTris: 0, allTris: 0, grid: c.grid }; }
+          e.total++; total++; e.allTris += tris;
+          if (o.visible && (o.frustumCulled === false || fr.intersectsObject(o))) { e.visible++; visible++; e.visTris += tris; }
+          return;
+        }
+        if (!all) return;
+        let pv = true; for (let q = o; q; q = q.parent) if (q.visible === false) { pv = false; break; }
+        if (!pv) return;
+        if (o.frustumCulled !== false && !fr.intersectsObject(o)) return;
+        let key;
+        if (o.isInstancedMesh) key = 'inst:' + (o.name || (o.parent && o.parent.name) || 'unnamed');
+        else { const par = o.parent; let gid = par && (par.name || par.type) || ''; if (par && par.userData && par.userData.zgLandmark) gid = 'LM:' + par.userData.zgLandmark.id; else if (par && par.userData && (par.userData.legs || par.userData.dynamic)) gid = 'actor'; key = (o.name || 'mesh') + '@' + gid + '/' + (o.material && o.material.type || '?'); }
+        add(key, tris);
+      });
+      for (const k of Object.keys(per)) { per[k].visTris = Math.round(per[k].visTris); per[k].allTris = Math.round(per[k].allTris); }
+      return { visible, total, per };
+    },
     perf: () => {
       let mc = 0, inst = 0, caster = 0, cm = 0, grpM = 0, directM = 0;
       scene.traverse((o) => { if (o.isMesh || o.isSprite) mc++; if (o.isInstancedMesh) inst++; if (o.isMesh && o.castShadow) caster++; });
