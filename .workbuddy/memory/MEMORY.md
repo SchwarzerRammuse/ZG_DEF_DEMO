@@ -131,3 +131,9 @@
 - `src/city/sample-house.js` 用 A5a 接口生成 3 层 38 件样板楼，独立 Group 7 Mesh / 456 tris，默认延迟创建不入 scene；`?a5b=1` 或 `__zgCtl.sampleHouse.*` 开启，demolish/rebuild 靠 index 备份恢复 + FNV checksum（dc20183f/3f7b699f）。
 - 落点 `(-3650,850)`：最近道路 57.30 m（中华路）、最近建筑边界 46.00 m；文档原写「57 m 内无道路无建筑」精度略泛（P3-R26-1）。
 - R25 P3×4 已销账；`hang-list.json` 仅剩 H-003（C5 移交）；待办清单实点 21 条（R26 校正自 R23 沿用的「20 条」少计 1 条偏差）。
+
+### R27（2026-12-26 01:55）：A7 暂不通过（P1 ×1 阻塞——spawn 闪烁回归）
+- 三批 A7-2 提交 `9ad4ee0`/`025fb6e`/`73d27cc`：本地 `hsrc/conf` 9,735 栋 → Overture 小窗 +3,763 栋 → CMAB/CBMF 高度 4,339 栋，现 12,865 栋（覆盖 12.97% / 均高 11.3 m / ≥30 m 4）；`DATA_LICENSE.md` 与 schema 条件署名门禁成立。
+- **P1-R27-1**：`flicker:v3` 默认门禁 4 机位 FAIL（spawn_night 4.4962% vs 0.2476%，稳定复现 median 3.6451%），根因外源高楼贴近出生点触发 `src/render/facade-material.js` 硬边窗格 aliasing；A7 交付说明漏跑 flicker。须出生点保护带 + `fwidth` 抗锯齿，10/10 PASS 后再复核，禁止重出基线掩盖。
+- **取证必跑**：A7 后每次评审必跑 `flicker:v3`（不能只跑 build/check/smoke/perf/verify）；`shadow-ab --gate` 跨内容 FAIL 属预期（原 r128→r180 容差口径），须注明或重出 r180 自比基线。
+- P2：`MIN.avgHeight` 13.0→11.0 与 A7-1 目标（20% / 15–18 m / 5–8 栋）脱节；`merge-overture-buildings.mjs` 按 `hsrc==='overture' && r段` 识别旧产物，高度合并改 hsrc 后重跑报 3,477 栋冲突（须按 merge-overture→extract-height→merge-height 顺序）；新增 Overture 落彩灯公园 35 栋（A7 前 0）。

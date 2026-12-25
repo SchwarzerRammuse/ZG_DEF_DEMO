@@ -16,7 +16,8 @@ Thumbs.db
 # .workbuddy/memory/ 入库（跨设备接续用：换电脑后读日志即可接上进度）
 # .workbuddy/tmp/ 不入库（取证临时产物，约 52 MB：解码的地形 JSON、截图、复算脚本副本）
 .workbuddy/*
-!.workbuddy/memory/# V4.5 A7-2：CMAB/CBMF 原始压缩包（体积大，不入库；由用户/脚本放入 data/）
+!.workbuddy/memory/
+# V4.5 A7-2：CMAB/CBMF 原始压缩包（体积大，不入库；由用户/脚本放入 data/）
 zigong-game/data/*.zip
 zigong-game/data/*.rar
 zigong-game/data/*.gdb/
