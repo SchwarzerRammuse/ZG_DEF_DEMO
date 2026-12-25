@@ -1,6 +1,7 @@
-// V4.0 C1：模范街区边界冻结 + 街区级门禁探针（离线数据统计为默认；--runtime 追加运行期 perf 采集）
+// V4.0 C1：模范街区（MODEL_DISTRICT，勿与 ZILIUJING_ZONE 红圈片区混称）+ 街区级门禁探针
 // 用法：node tools/district-gate.mjs [--gate] [--runtime] [--out tools/district-gate.json]
 // 口径：圆心 (-3650, 830) / R=520 m（tools/landmarks.mjs MODEL_DISTRICT 冻结）；建筑按「质心在圆内」统计覆盖率（与 check-stats 的质心口径一致）。
+// R19 P2-1：--gate 无显式 --out 时不写盘（只打印），避免门禁把入库 JSON 的 date/runtime 冲掉；只有默认离线运行或显式 --out 才落盘。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,7 +13,10 @@ const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
 const GATE = argv.includes('--gate');
 const RUNTIME = argv.includes('--runtime');
+const HAS_OUT = argv.includes('--out');
 const OUT = path.resolve(root, arg('--out', 'tools/district-gate.json'));
+// R19 P2-2 街区基线下限（C2 上调目标时同步抬阈值，不暗改）
+const MIN = { buildings: 233, coveragePct: 5.30, avgHeight: 13.0, tall30: 2, roadsWays: 95, roadsKm: 15.0, terrainNodes: 270, coreInside: 5, hsrcOrConf: 0 };
 const D = JSON.parse(fs.readFileSync(path.join(root, 'data/game-data.json'), 'utf8'));
 const { cx, cz, r } = MODEL_DISTRICT;
 const inCircle = (x, z, margin = 0) => Math.hypot(x - cx, z - cz) <= r + margin;
@@ -112,6 +116,8 @@ if (RUNTIME) {
     args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--window-size=1280,720', '--allow-file-access-from-files'],
   });
   const page = await browser.newPage();
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(String(e)));
   await page.setViewport({ width: 1280, height: 720 });
   const camQ = `cam=${cx},300,${cz + 620},${cx},0,${cz}`;
   await page.goto(pathToFileURL(path.join(root, 'dist/index.html')).href + `?autostart=1&clean=1&time=1&nolock=1&freeze=1&${camQ}`, { waitUntil: 'load', timeout: 60000 });
@@ -124,11 +130,12 @@ if (RUNTIME) {
     return { perf: p && { fps: p.fps, calls: p.calls, callsAvg: p.callsAvg, tris: p.tris, trisAvg: p.trisAvg, meshes: p.meshes, geo: p.geo, quality: p.quality }, urban: u && { redZoneTiles: u.redZoneTiles, redZoneKm2: u.redZoneKm2, redZoneAreaKm2: u.redZoneAreaKm2 } };
   });
   await browser.close();
-  runtime = { camera: camQ, ...info };
+  runtime = { camera: camQ, machine: process.env.COMPUTERNAME || '', perf: info.perf, urban: info.urban, errs };
 }
 
-const out = { date: new Date().toISOString(), schema: 'district-gate-v1', note: '建筑覆盖率按质心在圆内口径；与 check-stats 的 box 口径不同', offline, runtime };
-fs.writeFileSync(OUT, JSON.stringify(out, null, 2));
+const out = { date: new Date().toISOString(), schema: 'district-gate-v1', note: '建筑覆盖率按质心在圆内口径；与 check-stats 的 box 口径不同；离线统计与 runtime 混存仅作证据，runtime 非门禁基线', offline, runtime };
+const WRITE = !GATE || HAS_OUT;
+if (WRITE) fs.writeFileSync(OUT, JSON.stringify(out, null, 2) + '\n');
 
 const b = offline.buildings;
 console.log(`模范街区 (${cx}, ${cz}) R=${r} m = ${offline.areaKm2} km²`);
@@ -136,15 +143,30 @@ console.log(`建筑 ${b.insideByCentroid} 栋 / 基底 ${b.footprintKm2} km² / 
 console.log(`地标圈内 ${offline.landmarks.inside.length} / 核心 ${offline.landmarks.coreInside}/${coreIds.length}${missingCore.length ? ' 缺 ' + missingCore.join(',') : ''}`);
 console.log(`道路 ${offline.roads.ways} 条 / ${offline.roads.kmInside} km；水面 ${water.n} 片 ${water.km2} km²；公园 ${parks.n} 片 ${parks.km2} km²；绿地 ${greens.n} 片 ${greens.km2} km²`);
 console.log(`地形节点 ${offline.terrain.nodes}：${offline.terrain.min}..${offline.terrain.max} m（均 ${offline.terrain.mean}）；h<1.0 ${offline.terrain.flatUnder1Pct}%；坡度≥20% ${offline.terrain.steepGE20Pct}%`);
-if (runtime) console.log(`运行期：${JSON.stringify(runtime.perf)}`);
-console.log(`写入 ${path.relative(root, OUT)}`);
+if (runtime) console.log(`运行期：${JSON.stringify(runtime.perf)} errs=${runtime.errs.length}`);
+console.log(WRITE ? `写入 ${path.relative(root, OUT)}` : '未写盘（--gate 无 --out；入库 JSON 保持不变）');
 
 if (GATE) {
   const fail = [];
   if (MODEL_DISTRICT.cx !== -3650 || MODEL_DISTRICT.cz !== 830 || MODEL_DISTRICT.r !== 520) fail.push('MODEL_DISTRICT 冻结参数漂移');
-  if (missingCore.length) fail.push(`核心地标不在圆内: ${missingCore.join(',')}`);
-  if (bIn === 0) fail.push('街区内无建筑');
+  if (missingCore.length) fail.push(`核心地标不在圈内: ${missingCore.join(',')}`);
+  if (offline.landmarks.coreInside < MIN.coreInside) fail.push(`核心地标圈内 ${offline.landmarks.coreInside}/${MIN.coreInside}`);
+  if (bIn < MIN.buildings) fail.push(`街区建筑 ${bIn} < 基线 ${MIN.buildings}`);
   if (!(offline.areaKm2 > 0.8 && offline.areaKm2 < 0.9)) fail.push(`面积异常 ${offline.areaKm2}`);
+  if (!(b.coveragePct >= MIN.coveragePct)) fail.push(`覆盖率 ${b.coveragePct}% < 基线 ${MIN.coveragePct}%`);
+  if (!(b.avgHeight >= MIN.avgHeight)) fail.push(`均高 ${b.avgHeight} m < 基线 ${MIN.avgHeight} m`);
+  if (b.tall30 < MIN.tall30) fail.push(`≥30 m ${b.tall30} 栋 < 基线 ${MIN.tall30}`);
+  if (b.hsrcOrConf < MIN.hsrcOrConf) fail.push(`hsrc/conf ${b.hsrcOrConf} < 基线 ${MIN.hsrcOrConf}`);
+  if (offline.roads.ways < MIN.roadsWays) fail.push(`道路 ${offline.roads.ways} 条 < 基线 ${MIN.roadsWays}`);
+  if (!(offline.roads.kmInside >= MIN.roadsKm)) fail.push(`道路长度 ${offline.roads.kmInside} km < 基线 ${MIN.roadsKm} km`);
+  if (offline.terrain.nodes < MIN.terrainNodes) fail.push(`地形节点 ${offline.terrain.nodes} < 基线 ${MIN.terrainNodes}`);
+  if (RUNTIME) {
+    if (!runtime || !runtime.perf) fail.push('--runtime 未采到 perf');
+    else {
+      if (runtime.errs.length) fail.push(`runtime pageerror ${runtime.errs.length}`);
+      if (!(runtime.perf.fps > 0)) fail.push(`runtime fps 异常 ${runtime.perf.fps}`);
+    }
+  }
   if (fail.length) { console.log('DISTRICT GATE FAIL: ' + fail.join('；')); process.exit(1); }
-  console.log('DISTRICT GATE OK');
+  console.log(`DISTRICT GATE OK（基线：建筑≥${MIN.buildings} / 覆盖≥${MIN.coveragePct}% / 均高≥${MIN.avgHeight} m / ≥30 m≥${MIN.tall30} / 道路≥${MIN.roadsWays} 条 ≥${MIN.roadsKm} km / 地形节点≥${MIN.terrainNodes} / 核心 5/5）`);
 }

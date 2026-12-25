@@ -1,13 +1,14 @@
 // V4.0 A5a：构件数据模型静态/单测校验（不进 bundle，不改渲染）
 // 用法：node tools/check-components.mjs [--json]
 import { createComponentModel, createHouse, PIECE_TYPES, COMPONENT_GRID_SIZE } from '../src/city/components.js';
+import { MODEL_DISTRICT } from './landmarks.mjs';
 
 const JSON_OUT = process.argv.includes('--json');
 let fails = 0;
 const ok = (cond, msg) => { if (!cond) { fails++; console.log('FAIL ' + msg); } else if (!JSON_OUT) console.log('ok   ' + msg); };
 
 function buildSample() {
-  const m = createComponentModel({ district: { id: 'model-district', cx: -3650, cz: 830, r: 520 } });
+  const m = createComponentModel({ district: MODEL_DISTRICT });
   m.addHouse(createHouse({ id: 'sample-old-house', name: 'A5a 样板数据（非渲染）', x: -3560, z: 800, floors: 3 }));
   for (let l = 0; l < 3; l++) {
     m.addPiece('sample-old-house', { id: `f${l}-floor`, type: 'floor', floor: l, x: -3560, z: 800, w: 10, d: 8, h: 0.2, thickness: 0.2, materialId: 'wood-floor', loadWeight: 1 });
@@ -26,6 +27,7 @@ const v = m.validate();
 ok(v.ok, `样例模型校验通过（houses=${v.stats.houses} pieces=${v.stats.pieces} cells=${v.stats.cells} grid=${v.stats.gridSize}m）`);
 ok(v.stats.houses === 1 && v.stats.pieces === 13 && v.stats.cells > 0, '样例统计字段正确');
 ok(COMPONENT_GRID_SIZE === 4, '4 m 网格常量 = 4');
+ok(m.district === MODEL_DISTRICT && MODEL_DISTRICT.cx === -3650 && MODEL_DISTRICT.cz === 830 && MODEL_DISTRICT.r === 520, '街区边界取自 landmarks MODEL_DISTRICT 单源');
 
 const s0 = m.supportCounts('sample-old-house');
 ok(s0.counts.join(',') === '3,3,4' && s0.left.join(',') === '3,3,4', '每层支撑 counts/left 初始 = 3,3,4（顶层含 1 过梁）');
@@ -33,6 +35,35 @@ const s1 = m.supportCounts('sample-old-house', ['f1-wall-e']);
 ok(s1.counts[1] === 3 && s1.left[1] === 2, '移除 1 个墙件后 left[1] = 2，counts 保持 3');
 const q = m.queryGrid(-3564, 800);
 ok(q.length >= 3 && q.every((p) => p.houseId === 'sample-old-house'), '4 m 网格按中心 cell 可查');
+
+// R19 P3-2①：缺省厚度取三边最小值，不再把 10×8 楼板默认成 8 m
+const tm = createComponentModel();
+tm.addHouse(createHouse({ id: 't', floors: 1 }));
+const tp = tm.addPiece('t', { id: 'slab', type: 'floor', floor: 0, x: 0, z: 0, w: 10, d: 8, h: 0.2, materialId: 'concrete' });
+ok(tp.thickness === 0.2, `缺省厚度 = min(w,d,h) = ${tp.thickness} m（10×8×0.2 楼板）`);
+
+// R19 P3-2②：form 引用其它 house 的 piece（即使被引用 house 先加入）必须检出
+const cm = createComponentModel();
+cm.addHouse(createHouse({ id: 'A', floors: 1 }));
+cm.addHouse(createHouse({ id: 'B', floors: 1 }));
+cm.addPiece('A', { id: 'a1', type: 'wall', floor: 0, x: 0, z: 0, w: 1, d: 1, h: 1, thickness: 0.2, materialId: 'x' });
+cm.addPiece('B', { id: 'b1', type: 'wall', floor: 0, x: 4, z: 0, w: 1, d: 1, h: 1, thickness: 0.2, materialId: 'x' });
+cm.addForm('B', { id: 'b-form', type: 'box', floor: 0, pieceIds: ['a1'] });
+const cv = cm.validate();
+ok(!cv.ok && cv.errors.some((e) => e.includes('不属于本 house')), '跨 house 的 form.pieceIds 引用被检出（被引用 house 先加入也不漏检）');
+const om = createComponentModel();
+om.addHouse(createHouse({ id: 'O', floors: 1 }));
+om.addPiece('O', { id: 'o1', type: 'wall', floor: 0, x: 0, z: 0, w: 1, d: 1, h: 1, thickness: 0.2, materialId: 'x' });
+om.addForm('O', { id: 'o-form', type: 'box', floor: 0, pieceIds: ['missing'] });
+ok(!om.validate().ok, 'form 引用不存在的 piece 被检出');
+
+// R19 P3-2③：snapshot 为深拷贝，外部改动不回写内部
+const snap = m.snapshot();
+snap.houses[0].x = 999;
+snap.houses[0].pieces[0].w = 777;
+const after = m.validate();
+const snap2 = m.snapshot();
+ok(after.ok && snap2.houses[0].x === -3560 && snap2.houses[0].pieces[0].w === 10, 'snapshot 深拷贝：改快照不回写模型');
 
 // 负向：缺 materialId / floor 越界 / 零厚度 / 未知类型 / 重复 id
 const bad = createComponentModel();

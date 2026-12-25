@@ -997,8 +997,15 @@ function loop(now) {
 
   if (!FROZEN) { if (state.mode === 'play') updateGame(dt); else { updateFx(dt); } }
   updateCamera(dt);
-  if (state.debugJitter) {   // V3.8.2 S1 调试：相机微抖动（亚像素级），用于复现真实使用中的深度冲突闪烁
+  if (state.debugJitter) {   // V3.8.2 S1 调试：相机微抖动（世界坐标米；旧口径，保留兼容）
     camera.position.x += state.debugJitter[0]; camera.position.y += state.debugJitter[1]; camera.position.z += state.debugJitter[2];
+    camera.updateMatrixWorld(true);
+  }
+  if (state.debugJitterPx) {   // V4.0 A6-1 探针 v3 屏幕空间口径（R19 P2-3）：纯旋转，使整屏等效位移固定像素（无视差）
+    const k = 2 * Math.tan((camera.fov * Math.PI / 180) / 2) / Math.max(1, renderer.domElement.height || window.innerHeight);
+    const px = state.debugJitterPx, q = new THREE.Quaternion();
+    if (px[0]) { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -px[0] * k); camera.quaternion.multiply(q); }
+    if (px[1]) { q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), px[1] * k); camera.quaternion.multiply(q); }
     camera.updateMatrixWorld(true);
   }
   if (state.debugTop && player) {
@@ -1184,6 +1191,7 @@ async function boot() {
         directMeshes: directM, childGroups: scene.children.filter((o) => o.isGroup).length, inst, caster, carMeshes: cm, grpMeshes: grpM, meshes: mc, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, pr: renderer.getPixelRatio(), post: postEnabled, quality: QUALITY, mergeRemoved: window.__zgMergeStat || 0 };
     },
     jitter: (x, y, z) => { state.debugJitter = (x === undefined || x === null) ? null : [x, y, z]; return state.debugJitter; },
+    jitterPx: (px, py) => { state.debugJitterPx = (px === undefined || px === null) ? null : [Number(px), Number(py) || 0]; return state.debugJitterPx; },   // R19 P2-3：屏幕空间像素抖动（纯旋转）
     layers: (on) => {
       for (const L of LAYERED) {
         const mats = Array.isArray(L.mesh.material) ? L.mesh.material : [L.mesh.material];

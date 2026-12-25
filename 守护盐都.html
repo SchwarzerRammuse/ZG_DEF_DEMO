@@ -12339,6 +12339,19 @@ void main(){
         camera.position.z += state.debugJitter[2];
         camera.updateMatrixWorld(true);
       }
+      if (state.debugJitterPx) {
+        const k = 2 * Math.tan(camera.fov * Math.PI / 180 / 2) / Math.max(1, renderer.domElement.height || window.innerHeight);
+        const px = state.debugJitterPx, q = new THREE.Quaternion();
+        if (px[0]) {
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -px[0] * k);
+          camera.quaternion.multiply(q);
+        }
+        if (px[1]) {
+          q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), px[1] * k);
+          camera.quaternion.multiply(q);
+        }
+        camera.updateMatrixWorld(true);
+      }
       if (state.debugTop && player) {
         const tp = groundH(player.pos.x, player.pos.z);
         camera.position.set(player.pos.x + 150, tp + 330, player.pos.z + 300);
@@ -12589,6 +12602,11 @@ void main(){
           state.debugJitter = x === void 0 || x === null ? null : [x, y, z];
           return state.debugJitter;
         },
+        jitterPx: (px, py) => {
+          state.debugJitterPx = px === void 0 || px === null ? null : [Number(px), Number(py) || 0];
+          return state.debugJitterPx;
+        },
+        // R19 P2-3：屏幕空间像素抖动（纯旋转）
         layers: (on) => {
           for (const L of LAYERED) {
             const mats = Array.isArray(L.mesh.material) ? L.mesh.material : [L.mesh.material];

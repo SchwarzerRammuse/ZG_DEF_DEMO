@@ -2,10 +2,11 @@
 // 用法：node tools/flicker-probe-v3.mjs [--only name1,name2] [--out tools/flicker-v3-baseline.json]
 //        [--runs 3] [--th 16] [--sth 20] [--hf 30] [--compare 旧json]
 // 口径（R17 拍板）：
-//   - 10 个冻结机位：perf 4（spawn/street/cldmuseum_orbit/top）+ shadow-ab 4（oldstreet_day/spawn_day/spawn_dusk/spawn_night）+ caideng/far
-//   - freeze=1 + nolock=1 + 固定 Math.random 种子 + 同会话同几何同相机 A/B（基帧 vs 亚像素微抖动帧）
+//   - 10 个冻结机位（含 2 对别名，唯一视角 8 个）：perf 4 + shadow-ab 4 + caideng/far
+//   - freeze=1 + nolock=1 + 固定 Math.random 种子 + 同会话 A/B（基帧 vs 屏幕空间固定像素纯旋转抖动帧；R19 P2-3）
+//   - 抖动为纯相机旋转，等效整屏位移固定 `--px`（默认 0.25 px），各机位可直接横向比较；无平移无视差
 //   - 排除画面边缘 2 px 与高频纹理区（3×3 亮度极差 > sth 或中心梯度 > hf）
-//   - 每机位 3 次取中位并记录 min/max/离散度；输出 JSON 基线；默认不改现有门禁
+//   - 每机位 3 次取中位并记录 min/max/离散度，同时报 maxPct（最坏方向，门禁口径）；输出 JSON 基线；默认不改现有门禁
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -24,6 +25,7 @@ const OUT = path.resolve(root, arg('--out', 'tools/flicker-v3-baseline.json'));
 const COMPARE = arg('--compare', '');
 const ONLY = arg('--only', '').split(',').filter(Boolean);
 const QUAL = arg('--q', '');
+const PX = +arg('--px', 0.25); // 屏幕空间抖动当量（px，纯旋转）
 const EDGE = 2;
 
 const CAMERAS = [
@@ -31,16 +33,16 @@ const CAMERAS = [
   { name: 'street', group: 'perf', qs: 'time=1&cam=-3560,30,1080,-3500,3,1235' },
   { name: 'cldmuseum_orbit', group: 'perf', qs: 'time=1&orbit=cldmuseum,70,32,90,8' },
   { name: 'top', group: 'perf', qs: 'time=1&top=1' },
-  { name: 'oldstreet_day', group: 'shadow-ab', qs: 'time=1&cam=-3560,30,1080,-3500,3,1235' },
-  { name: 'spawn_day', group: 'shadow-ab', qs: 'time=1' },
+  { name: 'oldstreet_day', group: 'shadow-ab', aliasOf: 'street', qs: 'time=1&cam=-3560,30,1080,-3500,3,1235' },
+  { name: 'spawn_day', group: 'shadow-ab', aliasOf: 'spawn', qs: 'time=1' },
   { name: 'spawn_dusk', group: 'shadow-ab', qs: 'time=0' },
   { name: 'spawn_night', group: 'shadow-ab', qs: 'time=2' },
   { name: 'caideng', group: 'district', qs: 'time=1&orbit=caideng,90,40,120,8' },
   { name: 'far', group: 'district', qs: 'time=1&cam=-3000,220,1500,-1500,0,3000' },
 ].filter((c) => !ONLY.length || ONLY.includes(c.name));
 
-// 3 组亚像素微抖动（m）：覆盖 X/Z/Y 三个方向，组内固定，跨 run 不同
-const JIT = [[0.015, 0.008, 0.010], [-0.015, 0.008, -0.010], [0.010, -0.008, 0.015]];
+// 3 组固定像素微抖动（px，右/上为正）：纯相机旋转，组内固定、跨 run 方向不同
+const JIT_PX = [[PX, PX * 0.55], [-PX, PX * 0.55], [PX * 0.55, -PX]];
 const BASE_PARAMS = 'autostart=1&clean=1&nolock=1&freeze=1';
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const indexFile = path.join(root, 'dist/index.html');
@@ -116,20 +118,20 @@ for (const cam of CAMERAS) {
   await sleep(900);
   const runs = [];
   for (let k = 0; k < RUNS; k++) {
-    await page.evaluate(() => window.__zgCtl.jitter(null));
+    await page.evaluate(() => window.__zgCtl.jitterPx(null));
     await sleep(180);
     const a = await page.screenshot({ encoding: 'base64' });
-    const j = JIT[k % JIT.length];
-    await page.evaluate((jx, jy, jz) => window.__zgCtl.jitter(jx, jy, jz), j[0], j[1], j[2]);
+    const j = JIT_PX[k % JIT_PX.length];
+    await page.evaluate((jx, jy) => window.__zgCtl.jitterPx(jx, jy), j[0], j[1]);
     await sleep(180);
     const b = await page.screenshot({ encoding: 'base64' });
     const d = await diffInPage(a, b);
-    runs.push({ run: k + 1, jitter: j, ...d });
+    runs.push({ run: k + 1, jitterPx: j.map((v) => +v.toFixed(3)), ...d });
   }
-  await page.evaluate(() => window.__zgCtl.jitter(null));
+  await page.evaluate(() => window.__zgCtl.jitterPx(null));
   if (cam.name === CAMERAS[0].name) {
     gpu = await page.evaluate(() => window.__zgGPU || '');
-    perfInfo = await page.evaluate(() => { const p = window.__zgCtl.perf(); return p ? { calls: p.calls, tris: p.tris, meshes: p.meshes, quality: p.quality } : null; });
+    perfInfo = await page.evaluate(() => { const p = window.__zgCtl.perf(); return p ? { calls: p.calls, callsAvg: p.callsAvg, callsMax: p.callsMax, tris: p.tris, trisAvg: p.trisAvg, meshes: p.meshes, quality: p.quality, mode: 'freeze=1 单帧/窗口口径，勿与 perf-result 混引' } : null; });
   }
   await page.close();
   const pcts = runs.map((r) => r.changedPct);
@@ -137,24 +139,25 @@ for (const cam of CAMERAS) {
   const mean = pcts.reduce((s, v) => s + v, 0) / pcts.length;
   const stdev = Math.sqrt(pcts.reduce((s, v) => s + (v - mean) ** 2, 0) / pcts.length);
   const row = {
-    name: cam.name, group: cam.group, qs, runs: RUNS, errs: errs.length,
+    name: cam.name, group: cam.group, ...(cam.aliasOf ? { aliasOf: cam.aliasOf } : {}), qs, runs: RUNS, errs: errs.length,
     medianPct: round4(med), minPct: round4(Math.min(...pcts)), maxPct: round4(Math.max(...pcts)), meanPct: round4(mean), stdevPct: round4(stdev),
     rawPctMedian: round4(median(runs.map((r) => r.rawPct))), validPct: round4(median(runs.map((r) => r.validPct))), hfSkipPct: round4(median(runs.map((r) => r.hfSkipPct))),
     runsDetail: runs, ms: Date.now() - t0,
   };
   results.push(row);
-  console.log(`${cam.name.padEnd(18)} median=${row.medianPct}% [${row.minPct}..${row.maxPct}] raw=${row.rawPctMedian}% valid=${row.validPct}% errs=${row.errs} (${row.ms} ms)`);
+  console.log(`${cam.name.padEnd(18)} median=${row.medianPct}% max=${row.maxPct}% [${row.minPct}..${row.maxPct}] raw=${row.rawPctMedian}% valid=${row.validPct}% errs=${row.errs} (${row.ms} ms)`);
 }
 
 await browser.close();
 const out = {
-  date: new Date().toISOString(), schema: 'flicker-probe-v3', version: 'v3',
-  method: 'freeze=1 + 固定随机种子 + 同会话同相机基帧 vs 亚像素微抖动帧；排除边缘 2 px 与高频纹理区（3×3 亮度极差<=sth 且梯度<=hf）；每机位 3 次取中位',
-  params: { runs: RUNS, th: TH, sth: STH, hf: HF, edgePx: EDGE, quality: QUAL || 'auto' },
-  cameras: CAMERAS.map((c) => ({ name: c.name, group: c.group, qs: c.qs })),
+  date: new Date().toISOString(), schema: 'flicker-probe-v3', version: 'v3.1-px',
+  method: 'freeze=1 + 固定随机种子 + 同会话同相机基帧 vs 屏幕空间固定像素纯旋转抖动帧（R19 P2-3）；排除边缘 2 px 与高频纹理区（3×3 亮度极差<=sth 且梯度<=hf）；每机位 3 次取中位并报 maxPct（最坏方向）',
+  params: { runs: RUNS, th: TH, sth: STH, hf: HF, edgePx: EDGE, quality: QUAL || 'auto', jitterMode: 'screen-px-pure-rotation', px: PX, width: 1280, height: 720 },
+  cameras: CAMERAS.map((c) => ({ name: c.name, group: c.group, ...(c.aliasOf ? { aliasOf: c.aliasOf } : {}), qs: c.qs })),
+  uniqueViewpoints: Array.from(new Set(CAMERAS.map((c) => c.aliasOf || c.name))),
   gpu, perf: perfInfo, results,
 };
-fs.writeFileSync(OUT, JSON.stringify(out, null, 2));
+fs.writeFileSync(OUT, JSON.stringify(out, null, 2) + '\n');
 console.log(`GPU: ${gpu}`);
 console.log(`写入 ${path.relative(root, OUT)}`);
 if (COMPARE) {
@@ -162,13 +165,13 @@ if (COMPARE) {
   if (!fs.existsSync(basePath)) { console.error('找不到对比基线: ' + basePath); process.exitCode = 1; }
   else {
     const base = JSON.parse(fs.readFileSync(basePath, 'utf8'));
-    const bm = Object.fromEntries((base.results || []).map((r) => [r.name, r.medianPct]));
-    console.log('对比基线 ' + path.relative(root, basePath) + '：');
+    const bm = Object.fromEntries((base.results || []).map((r) => [r.name, r]));
+    console.log('对比基线 ' + path.relative(root, basePath) + '（新口径用 maxPct 与中位并列）：');
     for (const r of results) {
       const b = bm[r.name];
-      if (typeof b !== 'number') { console.log(`  ${r.name}: 基线无此机位`); continue; }
-      const delta = r.medianPct - b;
-      console.log(`  ${r.name.padEnd(18)} ${b}% -> ${r.medianPct}% (${delta >= 0 ? '+' : ''}${delta.toFixed(4)} pp)`);
+      if (!b || typeof b.maxPct !== 'number') { console.log(`  ${r.name}: 基线无此机位或无 maxPct（旧米口径基线已作废，需重出）`); continue; }
+      const dm = r.maxPct - b.maxPct, dmed = r.medianPct - b.medianPct;
+      console.log(`  ${r.name.padEnd(18)} max ${b.maxPct}% -> ${r.maxPct}% (${dm >= 0 ? '+' : ''}${dm.toFixed(4)} pp) | median ${b.medianPct}% -> ${r.medianPct}% (${dmed >= 0 ? '+' : ''}${dmed.toFixed(4)} pp)`);
     }
   }
 }

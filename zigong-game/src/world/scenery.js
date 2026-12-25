@@ -201,8 +201,8 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
       } else {
         playerLight = { model: g, shared: true, coneLocal, poolLocal, shown: false };
       }
-      // R18 P3-2：共享条目不暴露 coneSlot/poolSlot/shown，B2 可见性处理不得假设 lights.coneSlot 对所有车都存在
-    g.userData.lights = { model: g, always: false, shared: true, coneLocal, poolLocal };
+      // R18 P3-2：共享条目（playerLight 与 userData.lights）无 coneSlot/poolSlot/shown 字段；B2b 可见性/车灯接入不得按 lights.coneSlot 统一取
+      g.userData.lights = { model: g, always: false, shared: true, coneLocal, poolLocal };
       return;
     }
     const entry = {

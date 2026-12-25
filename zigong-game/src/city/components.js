@@ -19,7 +19,8 @@ function normPiece(p, house, index) {
   const floor = Number(p.floor);
   const x = Number(p.x), z = Number(p.z);
   const w = Number(p.w ?? 1), d = Number(p.d ?? p.thickness ?? 0.2), h = Number(p.h ?? 1);
-  const thickness = Number(p.thickness ?? Math.min(w, d));
+  // R19 P3-2①：缺省厚度取三边最小值（10×8 楼板不再得 8 m；墙 10×0.2×3 得 0.2；楼板 10×8×0.2 得 0.2）
+  const thickness = Number(p.thickness ?? Math.min(w, d, h));
   return {
     id: String(p.id || `${house.id}:p${index}`),
     houseId: house.id,
@@ -140,9 +141,11 @@ export function createComponentModel({ gridSize = COMPONENT_GRID_SIZE, district 
         if (!p.materialId) errors.push(`${p.id}: 缺少 materialId`);
         if (!(p.loadWeight >= 0)) errors.push(`${p.id}: loadWeight 必须 >= 0`);
       }
+      // R19 P3-2②：form 只允许引用本 house 的 piece（按 house 自己的 id 集合校验，跨 house 引用一律报错）
+      const houseIds = new Set(house.pieces.map((p) => p.id));
       for (const f of house.forms) {
         if (!FORM_TYPES.includes(f.type)) errors.push(`${f.id}: 未知 form.type ${f.type}`);
-        for (const pid of f.pieceIds) if (!seenIds.has(pid)) errors.push(`${f.id}: 引用不存在的 piece ${pid}`);
+        for (const pid of f.pieceIds) if (!houseIds.has(pid)) errors.push(`${f.id}: 引用不存在的 piece 或不属于本 house: ${pid}`);
       }
     }
     // 网格一致性：每个 piece 都应能按中心 cell 查到
@@ -158,12 +161,13 @@ export function createComponentModel({ gridSize = COMPONENT_GRID_SIZE, district 
     return { ok: errors.length === 0, errors, stats: { houses: houses.size, pieces: pieceCount, cells: cellCount, gridSize, supportTotal } };
   }
 
+  // R19 P3-2③：返回深拷贝快照，调用方修改不会回写模型内部
   function snapshot() {
     ensureGrid();
     return {
       gridSize,
-      district,
-      houses: Array.from(houses.values()),
+      district: district ? JSON.parse(JSON.stringify(district)) : district,
+      houses: Array.from(houses.values(), (h) => JSON.parse(JSON.stringify(h))),
       grid: Array.from(grid.entries()).map(([key, set]) => ({ key, pieces: Array.from(set) })).sort((a, b) => a.key.localeCompare(b.key)),
     };
   }

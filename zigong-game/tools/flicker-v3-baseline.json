@@ -1,15 +1,19 @@
 {
-  "date": "2026-12-25T04:44:32.451Z",
+  "date": "2026-12-25T05:11:45.194Z",
   "schema": "flicker-probe-v3",
-  "version": "v3",
-  "method": "freeze=1 + 固定随机种子 + 同会话同相机基帧 vs 亚像素微抖动帧；排除边缘 2 px 与高频纹理区（3×3 亮度极差<=sth 且梯度<=hf）；每机位 3 次取中位",
+  "version": "v3.1-px",
+  "method": "freeze=1 + 固定随机种子 + 同会话同相机基帧 vs 屏幕空间固定像素纯旋转抖动帧（R19 P2-3）；排除边缘 2 px 与高频纹理区（3×3 亮度极差<=sth 且梯度<=hf）；每机位 3 次取中位并报 maxPct（最坏方向）",
   "params": {
     "runs": 3,
     "th": 16,
     "sth": 20,
     "hf": 30,
     "edgePx": 2,
-    "quality": "auto"
+    "quality": "auto",
+    "jitterMode": "screen-px-pure-rotation",
+    "px": 0.25,
+    "width": 1280,
+    "height": 720
   },
   "cameras": [
     {
@@ -35,11 +39,13 @@
     {
       "name": "oldstreet_day",
       "group": "shadow-ab",
+      "aliasOf": "street",
       "qs": "time=1&cam=-3560,30,1080,-3500,3,1235"
     },
     {
       "name": "spawn_day",
       "group": "shadow-ab",
+      "aliasOf": "spawn",
       "qs": "time=1"
     },
     {
@@ -63,12 +69,26 @@
       "qs": "time=1&cam=-3000,220,1500,-1500,0,3000"
     }
   ],
+  "uniqueViewpoints": [
+    "spawn",
+    "street",
+    "cldmuseum_orbit",
+    "top",
+    "spawn_dusk",
+    "spawn_night",
+    "caideng",
+    "far"
+  ],
   "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A6) Direct3D11 vs_5_0 ps_5_0, D3D11)",
   "perf": {
     "calls": 419,
+    "callsAvg": 425,
+    "callsMax": 476,
     "tris": 2667567,
+    "trisAvg": 2712667,
     "meshes": 1183,
-    "quality": "mid"
+    "quality": "mid",
+    "mode": "freeze=1 单帧/窗口口径，勿与 perf-result 混引"
   },
   "results": [
     {
@@ -77,65 +97,62 @@
       "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1",
       "runs": 3,
       "errs": 0,
-      "medianPct": 0.0685,
-      "minPct": 0.0569,
-      "maxPct": 0.2604,
-      "meanPct": 0.1286,
-      "stdevPct": 0.0933,
-      "rawPctMedian": 0.3461,
+      "medianPct": 0.1328,
+      "minPct": 0.1311,
+      "maxPct": 0.1629,
+      "meanPct": 0.1423,
+      "stdevPct": 0.0146,
+      "rawPctMedian": 1.1681,
       "validPct": 91.7,
       "hfSkipPct": 7.4,
       "runsDetail": [
         {
           "run": 1,
-          "jitter": [
-            0.015,
-            0.008,
-            0.01
+          "jitterPx": [
+            0.25,
+            0.138
           ],
-          "changed": 2201,
+          "changed": 1123,
           "valid": 845336,
-          "rawChanged": 13781,
+          "rawChanged": 10765,
           "total": 921600,
-          "changedPct": 0.2604,
-          "rawPct": 1.4953,
+          "changedPct": 0.1328,
+          "rawPct": 1.1681,
           "validPct": 91.7,
           "hfSkipPct": 7.4
         },
         {
           "run": 2,
-          "jitter": [
-            -0.015,
-            0.008,
-            -0.01
+          "jitterPx": [
+            -0.25,
+            0.138
           ],
-          "changed": 579,
+          "changed": 1108,
           "valid": 845336,
-          "rawChanged": 3190,
+          "rawChanged": 10652,
           "total": 921600,
-          "changedPct": 0.0685,
-          "rawPct": 0.3461,
+          "changedPct": 0.1311,
+          "rawPct": 1.1558,
           "validPct": 91.7,
           "hfSkipPct": 7.4
         },
         {
           "run": 3,
-          "jitter": [
-            0.01,
-            -0.008,
-            0.015
+          "jitterPx": [
+            0.138,
+            -0.25
           ],
-          "changed": 481,
+          "changed": 1377,
           "valid": 845336,
-          "rawChanged": 3139,
+          "rawChanged": 11693,
           "total": 921600,
-          "changedPct": 0.0569,
-          "rawPct": 0.3406,
+          "changedPct": 0.1629,
+          "rawPct": 1.2688,
           "validPct": 91.7,
           "hfSkipPct": 7.4
         }
       ],
-      "ms": 13248
+      "ms": 13454
     },
     {
       "name": "street",
@@ -143,65 +160,62 @@
       "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1&cam=-3560,30,1080,-3500,3,1235",
       "runs": 3,
       "errs": 0,
-      "medianPct": 0.0997,
-      "minPct": 0.0993,
-      "maxPct": 0.1145,
-      "meanPct": 0.1045,
-      "stdevPct": 0.0071,
-      "rawPctMedian": 0.4207,
+      "medianPct": 0.2582,
+      "minPct": 0.2401,
+      "maxPct": 0.3556,
+      "meanPct": 0.2846,
+      "stdevPct": 0.0507,
+      "rawPctMedian": 2.0964,
       "validPct": 88.6,
       "hfSkipPct": 10.5,
       "runsDetail": [
         {
           "run": 1,
-          "jitter": [
-            0.015,
-            0.008,
-            0.01
+          "jitterPx": [
+            0.25,
+            0.138
           ],
-          "changed": 811,
+          "changed": 2109,
           "valid": 816819,
-          "rawChanged": 4214,
+          "rawChanged": 19320,
           "total": 921600,
-          "changedPct": 0.0993,
-          "rawPct": 0.4572,
+          "changedPct": 0.2582,
+          "rawPct": 2.0964,
           "validPct": 88.6,
           "hfSkipPct": 10.5
         },
         {
           "run": 2,
-          "jitter": [
-            -0.015,
-            0.008,
-            -0.01
+          "jitterPx": [
+            -0.25,
+            0.138
           ],
-          "changed": 814,
+          "changed": 1961,
           "valid": 816819,
-          "rawChanged": 3859,
+          "rawChanged": 18506,
           "total": 921600,
-          "changedPct": 0.0997,
-          "rawPct": 0.4187,
+          "changedPct": 0.2401,
+          "rawPct": 2.008,
           "validPct": 88.6,
           "hfSkipPct": 10.5
         },
         {
           "run": 3,
-          "jitter": [
-            0.01,
-            -0.008,
-            0.015
+          "jitterPx": [
+            0.138,
+            -0.25
           ],
-          "changed": 935,
+          "changed": 2905,
           "valid": 816819,
-          "rawChanged": 3877,
+          "rawChanged": 24576,
           "total": 921600,
-          "changedPct": 0.1145,
-          "rawPct": 0.4207,
+          "changedPct": 0.3556,
+          "rawPct": 2.6667,
           "validPct": 88.6,
           "hfSkipPct": 10.5
         }
       ],
-      "ms": 12161
+      "ms": 13060
     },
     {
       "name": "cldmuseum_orbit",
@@ -209,65 +223,62 @@
       "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1&orbit=cldmuseum,70,32,90,8",
       "runs": 3,
       "errs": 0,
-      "medianPct": 0.0844,
-      "minPct": 0.0378,
-      "maxPct": 0.0903,
-      "meanPct": 0.0708,
-      "stdevPct": 0.0235,
-      "rawPctMedian": 0.5263,
+      "medianPct": 0.2681,
+      "minPct": 0.2542,
+      "maxPct": 0.3236,
+      "meanPct": 0.282,
+      "stdevPct": 0.03,
+      "rawPctMedian": 2.5163,
       "validPct": 84.8,
       "hfSkipPct": 14.4,
       "runsDetail": [
         {
           "run": 1,
-          "jitter": [
-            0.015,
-            0.008,
-            0.01
+          "jitterPx": [
+            0.25,
+            0.138
           ],
-          "changed": 295,
+          "changed": 2094,
           "valid": 781155,
-          "rawChanged": 2984,
+          "rawChanged": 23190,
           "total": 921600,
-          "changedPct": 0.0378,
-          "rawPct": 0.3238,
+          "changedPct": 0.2681,
+          "rawPct": 2.5163,
           "validPct": 84.8,
           "hfSkipPct": 14.4
         },
         {
           "run": 2,
-          "jitter": [
-            -0.015,
-            0.008,
-            -0.01
+          "jitterPx": [
+            -0.25,
+            0.138
           ],
-          "changed": 659,
+          "changed": 1986,
           "valid": 781155,
-          "rawChanged": 4908,
+          "rawChanged": 22682,
           "total": 921600,
-          "changedPct": 0.0844,
-          "rawPct": 0.5326,
+          "changedPct": 0.2542,
+          "rawPct": 2.4612,
           "validPct": 84.8,
           "hfSkipPct": 14.4
         },
         {
           "run": 3,
-          "jitter": [
-            0.01,
-            -0.008,
-            0.015
+          "jitterPx": [
+            0.138,
+            -0.25
           ],
-          "changed": 705,
+          "changed": 2528,
           "valid": 781155,
-          "rawChanged": 4850,
+          "rawChanged": 25655,
           "total": 921600,
-          "changedPct": 0.0903,
-          "rawPct": 0.5263,
+          "changedPct": 0.3236,
+          "rawPct": 2.7837,
           "validPct": 84.8,
           "hfSkipPct": 14.4
         }
       ],
-      "ms": 10886
+      "ms": 11349
     },
     {
       "name": "top",
@@ -286,10 +297,9 @@
       "runsDetail": [
         {
           "run": 1,
-          "jitter": [
-            0.015,
-            0.008,
-            0.01
+          "jitterPx": [
+            0.25,
+            0.138
           ],
           "changed": 0,
           "valid": 706106,
@@ -302,10 +312,9 @@
         },
         {
           "run": 2,
-          "jitter": [
-            -0.015,
-            0.008,
-            -0.01
+          "jitterPx": [
+            -0.25,
+            0.138
           ],
           "changed": 0,
           "valid": 706106,
@@ -318,10 +327,9 @@
         },
         {
           "run": 3,
-          "jitter": [
-            0.01,
-            -0.008,
-            0.015
+          "jitterPx": [
+            0.138,
+            -0.25
           ],
           "changed": 0,
           "valid": 706106,
@@ -333,139 +341,135 @@
           "hfSkipPct": 22.5
         }
       ],
-      "ms": 12587
+      "ms": 12969
     },
     {
       "name": "oldstreet_day",
       "group": "shadow-ab",
+      "aliasOf": "street",
       "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1&cam=-3560,30,1080,-3500,3,1235",
       "runs": 3,
       "errs": 0,
-      "medianPct": 0.0997,
-      "minPct": 0.0993,
-      "maxPct": 0.1145,
-      "meanPct": 0.1045,
-      "stdevPct": 0.0071,
-      "rawPctMedian": 0.4207,
+      "medianPct": 0.2582,
+      "minPct": 0.2401,
+      "maxPct": 0.3556,
+      "meanPct": 0.2846,
+      "stdevPct": 0.0507,
+      "rawPctMedian": 2.0964,
       "validPct": 88.6,
       "hfSkipPct": 10.5,
       "runsDetail": [
         {
           "run": 1,
-          "jitter": [
-            0.015,
-            0.008,
-            0.01
+          "jitterPx": [
+            0.25,
+            0.138
           ],
-          "changed": 811,
+          "changed": 2109,
           "valid": 816819,
-          "rawChanged": 4214,
+          "rawChanged": 19320,
           "total": 921600,
-          "changedPct": 0.0993,
-          "rawPct": 0.4572,
+          "changedPct": 0.2582,
+          "rawPct": 2.0964,
           "validPct": 88.6,
           "hfSkipPct": 10.5
         },
         {
           "run": 2,
-          "jitter": [
-            -0.015,
-            0.008,
-            -0.01
+          "jitterPx": [
+            -0.25,
+            0.138
           ],
-          "changed": 814,
+          "changed": 1961,
           "valid": 816819,
-          "rawChanged": 3859,
+          "rawChanged": 18506,
           "total": 921600,
-          "changedPct": 0.0997,
-          "rawPct": 0.4187,
+          "changedPct": 0.2401,
+          "rawPct": 2.008,
           "validPct": 88.6,
           "hfSkipPct": 10.5
         },
         {
           "run": 3,
-          "jitter": [
-            0.01,
-            -0.008,
-            0.015
+          "jitterPx": [
+            0.138,
+            -0.25
           ],
-          "changed": 935,
+          "changed": 2905,
           "valid": 816819,
-          "rawChanged": 3877,
+          "rawChanged": 24576,
           "total": 921600,
-          "changedPct": 0.1145,
-          "rawPct": 0.4207,
+          "changedPct": 0.3556,
+          "rawPct": 2.6667,
           "validPct": 88.6,
           "hfSkipPct": 10.5
         }
       ],
-      "ms": 11408
+      "ms": 11911
     },
     {
       "name": "spawn_day",
       "group": "shadow-ab",
+      "aliasOf": "spawn",
       "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1",
       "runs": 3,
       "errs": 0,
-      "medianPct": 0.0685,
-      "minPct": 0.0569,
-      "maxPct": 0.2604,
-      "meanPct": 0.1286,
-      "stdevPct": 0.0933,
-      "rawPctMedian": 0.3461,
+      "medianPct": 0.1328,
+      "minPct": 0.1311,
+      "maxPct": 0.1629,
+      "meanPct": 0.1423,
+      "stdevPct": 0.0146,
+      "rawPctMedian": 1.1681,
       "validPct": 91.7,
       "hfSkipPct": 7.4,
       "runsDetail": [
         {
           "run": 1,
-          "jitter": [
-            0.015,
-            0.008,
-            0.01
+          "jitterPx": [
+            0.25,
+            0.138
           ],
-          "changed": 2201,
+          "changed": 1123,
           "valid": 845336,
-          "rawChanged": 13781,
+          "rawChanged": 10765,
           "total": 921600,
-          "changedPct": 0.2604,
-          "rawPct": 1.4953,
+          "changedPct": 0.1328,
+          "rawPct": 1.1681,
           "validPct": 91.7,
           "hfSkipPct": 7.4
         },
         {
           "run": 2,
-          "jitter": [
-            -0.015,
-            0.008,
-            -0.01
+          "jitterPx": [
+            -0.25,
+            0.138
           ],
-          "changed": 579,
+          "changed": 1108,
           "valid": 845336,
-          "rawChanged": 3190,
+          "rawChanged": 10652,
           "total": 921600,
-          "changedPct": 0.0685,
-          "rawPct": 0.3461,
+          "changedPct": 0.1311,
+          "rawPct": 1.1558,
           "validPct": 91.7,
           "hfSkipPct": 7.4
         },
         {
           "run": 3,
-          "jitter": [
-            0.01,
-            -0.008,
-            0.015
+          "jitterPx": [
+            0.138,
+            -0.25
           ],
-          "changed": 481,
+          "changed": 1377,
           "valid": 845336,
-          "rawChanged": 3139,
+          "rawChanged": 11693,
           "total": 921600,
-          "changedPct": 0.0569,
-          "rawPct": 0.3406,
+          "changedPct": 0.1629,
+          "rawPct": 1.2688,
           "validPct": 91.7,
           "hfSkipPct": 7.4
         }
       ],
-      "ms": 11849
+      "ms": 12817
     },
     {
       "name": "spawn_dusk",
@@ -473,65 +477,62 @@
       "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=0",
       "runs": 3,
       "errs": 0,
-      "medianPct": 0.084,
-      "minPct": 0.0817,
-      "maxPct": 0.2901,
-      "meanPct": 0.1519,
-      "stdevPct": 0.0977,
-      "rawPctMedian": 0.3302,
+      "medianPct": 0.1592,
+      "minPct": 0.1427,
+      "maxPct": 0.2131,
+      "meanPct": 0.1717,
+      "stdevPct": 0.0301,
+      "rawPctMedian": 1.1456,
       "validPct": 91.9,
       "hfSkipPct": 7.2,
       "runsDetail": [
         {
           "run": 1,
-          "jitter": [
-            0.015,
-            0.008,
-            0.01
+          "jitterPx": [
+            0.25,
+            0.138
           ],
-          "changed": 2458,
+          "changed": 1209,
           "valid": 847373,
-          "rawChanged": 13263,
+          "rawChanged": 10558,
           "total": 921600,
-          "changedPct": 0.2901,
-          "rawPct": 1.4391,
+          "changedPct": 0.1427,
+          "rawPct": 1.1456,
           "validPct": 91.9,
           "hfSkipPct": 7.2
         },
         {
           "run": 2,
-          "jitter": [
-            -0.015,
-            0.008,
-            -0.01
+          "jitterPx": [
+            -0.25,
+            0.138
           ],
-          "changed": 692,
+          "changed": 1349,
           "valid": 847373,
-          "rawChanged": 3043,
+          "rawChanged": 10273,
           "total": 921600,
-          "changedPct": 0.0817,
-          "rawPct": 0.3302,
+          "changedPct": 0.1592,
+          "rawPct": 1.1147,
           "validPct": 91.9,
           "hfSkipPct": 7.2
         },
         {
           "run": 3,
-          "jitter": [
-            0.01,
-            -0.008,
-            0.015
+          "jitterPx": [
+            0.138,
+            -0.25
           ],
-          "changed": 712,
+          "changed": 1806,
           "valid": 847373,
-          "rawChanged": 3025,
+          "rawChanged": 11152,
           "total": 921600,
-          "changedPct": 0.084,
-          "rawPct": 0.3282,
+          "changedPct": 0.2131,
+          "rawPct": 1.2101,
           "validPct": 91.9,
           "hfSkipPct": 7.2
         }
       ],
-      "ms": 11579
+      "ms": 12200
     },
     {
       "name": "spawn_night",
@@ -539,65 +540,62 @@
       "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=2",
       "runs": 3,
       "errs": 0,
-      "medianPct": 0.0867,
-      "minPct": 0.0813,
-      "maxPct": 0.2636,
-      "meanPct": 0.1439,
-      "stdevPct": 0.0847,
-      "rawPctMedian": 0.3204,
+      "medianPct": 0.121,
+      "minPct": 0.1177,
+      "maxPct": 0.1447,
+      "meanPct": 0.1278,
+      "stdevPct": 0.012,
+      "rawPctMedian": 1.1174,
       "validPct": 91.9,
       "hfSkipPct": 7.3,
       "runsDetail": [
         {
           "run": 1,
-          "jitter": [
-            0.015,
-            0.008,
-            0.01
+          "jitterPx": [
+            0.25,
+            0.138
           ],
-          "changed": 2231,
+          "changed": 996,
           "valid": 846492,
-          "rawChanged": 12747,
+          "rawChanged": 10298,
           "total": 921600,
-          "changedPct": 0.2636,
-          "rawPct": 1.3831,
+          "changedPct": 0.1177,
+          "rawPct": 1.1174,
           "validPct": 91.9,
           "hfSkipPct": 7.3
         },
         {
           "run": 2,
-          "jitter": [
-            -0.015,
-            0.008,
-            -0.01
+          "jitterPx": [
+            -0.25,
+            0.138
           ],
-          "changed": 688,
+          "changed": 1024,
           "valid": 846492,
-          "rawChanged": 2938,
+          "rawChanged": 10134,
           "total": 921600,
-          "changedPct": 0.0813,
-          "rawPct": 0.3188,
+          "changedPct": 0.121,
+          "rawPct": 1.0996,
           "validPct": 91.9,
           "hfSkipPct": 7.3
         },
         {
           "run": 3,
-          "jitter": [
-            0.01,
-            -0.008,
-            0.015
+          "jitterPx": [
+            0.138,
+            -0.25
           ],
-          "changed": 734,
+          "changed": 1225,
           "valid": 846492,
-          "rawChanged": 2953,
+          "rawChanged": 11249,
           "total": 921600,
-          "changedPct": 0.0867,
-          "rawPct": 0.3204,
+          "changedPct": 0.1447,
+          "rawPct": 1.2206,
           "validPct": 91.9,
           "hfSkipPct": 7.3
         }
       ],
-      "ms": 11497
+      "ms": 12153
     },
     {
       "name": "caideng",
@@ -605,65 +603,62 @@
       "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1&orbit=caideng,90,40,120,8",
       "runs": 3,
       "errs": 0,
-      "medianPct": 0.0497,
-      "minPct": 0.0483,
-      "maxPct": 0.0549,
-      "meanPct": 0.051,
-      "stdevPct": 0.0028,
-      "rawPctMedian": 0.3526,
+      "medianPct": 0.3595,
+      "minPct": 0.3441,
+      "maxPct": 0.479,
+      "meanPct": 0.3942,
+      "stdevPct": 0.0603,
+      "rawPctMedian": 2.5703,
       "validPct": 85.3,
       "hfSkipPct": 13.8,
       "runsDetail": [
         {
           "run": 1,
-          "jitter": [
-            0.015,
-            0.008,
-            0.01
+          "jitterPx": [
+            0.25,
+            0.138
           ],
-          "changed": 380,
+          "changed": 2827,
           "valid": 786399,
-          "rawChanged": 2726,
+          "rawChanged": 23523,
           "total": 921600,
-          "changedPct": 0.0483,
-          "rawPct": 0.2958,
+          "changedPct": 0.3595,
+          "rawPct": 2.5524,
           "validPct": 85.3,
           "hfSkipPct": 13.8
         },
         {
           "run": 2,
-          "jitter": [
-            -0.015,
-            0.008,
-            -0.01
+          "jitterPx": [
+            -0.25,
+            0.138
           ],
-          "changed": 432,
+          "changed": 2706,
           "valid": 786399,
-          "rawChanged": 3512,
+          "rawChanged": 23688,
           "total": 921600,
-          "changedPct": 0.0549,
-          "rawPct": 0.3811,
+          "changedPct": 0.3441,
+          "rawPct": 2.5703,
           "validPct": 85.3,
           "hfSkipPct": 13.8
         },
         {
           "run": 3,
-          "jitter": [
-            0.01,
-            -0.008,
-            0.015
+          "jitterPx": [
+            0.138,
+            -0.25
           ],
-          "changed": 391,
+          "changed": 3767,
           "valid": 786399,
-          "rawChanged": 3250,
+          "rawChanged": 26419,
           "total": 921600,
-          "changedPct": 0.0497,
-          "rawPct": 0.3526,
+          "changedPct": 0.479,
+          "rawPct": 2.8666,
           "validPct": 85.3,
           "hfSkipPct": 13.8
         }
       ],
-      "ms": 11836
+      "ms": 11228
     },
     {
       "name": "far",
@@ -671,65 +666,62 @@
       "qs": "autostart=1&clean=1&nolock=1&freeze=1&time=1&cam=-3000,220,1500,-1500,0,3000",
       "runs": 3,
       "errs": 0,
-      "medianPct": 0.0224,
-      "minPct": 0.0175,
-      "maxPct": 0.049,
-      "meanPct": 0.0296,
-      "stdevPct": 0.0138,
-      "rawPctMedian": 0.2766,
+      "medianPct": 0.4986,
+      "minPct": 0.468,
+      "maxPct": 0.773,
+      "meanPct": 0.5799,
+      "stdevPct": 0.1371,
+      "rawPctMedian": 5.2782,
       "validPct": 77.9,
       "hfSkipPct": 21.2,
       "runsDetail": [
         {
           "run": 1,
-          "jitter": [
-            0.015,
-            0.008,
-            0.01
+          "jitterPx": [
+            0.25,
+            0.138
           ],
-          "changed": 352,
+          "changed": 3580,
           "valid": 718006,
-          "rawChanged": 4310,
+          "rawChanged": 48296,
           "total": 921600,
-          "changedPct": 0.049,
-          "rawPct": 0.4677,
+          "changedPct": 0.4986,
+          "rawPct": 5.2405,
           "validPct": 77.9,
           "hfSkipPct": 21.2
         },
         {
           "run": 2,
-          "jitter": [
-            -0.015,
-            0.008,
-            -0.01
+          "jitterPx": [
+            -0.25,
+            0.138
           ],
-          "changed": 126,
+          "changed": 3360,
           "valid": 718006,
-          "rawChanged": 2281,
+          "rawChanged": 48644,
           "total": 921600,
-          "changedPct": 0.0175,
-          "rawPct": 0.2475,
+          "changedPct": 0.468,
+          "rawPct": 5.2782,
           "validPct": 77.9,
           "hfSkipPct": 21.2
         },
         {
           "run": 3,
-          "jitter": [
-            0.01,
-            -0.008,
-            0.015
+          "jitterPx": [
+            0.138,
+            -0.25
           ],
-          "changed": 161,
+          "changed": 5550,
           "valid": 718006,
-          "rawChanged": 2549,
+          "rawChanged": 53238,
           "total": 921600,
-          "changedPct": 0.0224,
-          "rawPct": 0.2766,
+          "changedPct": 0.773,
+          "rawPct": 5.7767,
           "validPct": 77.9,
           "hfSkipPct": 21.2
         }
       ],
-      "ms": 12391
+      "ms": 12507
     }
   ]
 }

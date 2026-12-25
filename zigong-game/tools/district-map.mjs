@@ -60,7 +60,7 @@ c.strokeStyle='rgba(255,255,255,.07)';c.lineWidth=1;
 for(let g=Math.ceil(X0/200)*200;g<X1;g+=200){c.beginPath();c.moveTo(px(g),0);c.lineTo(px(g),S);c.stroke();}
 for(let g=Math.ceil(Z0/200)*200;g<Z1;g+=200){c.beginPath();c.moveTo(0,pz(g));c.lineTo(S,pz(g));c.stroke();}
 c.fillStyle='#e6edf3';c.font='bold 17px "Microsoft YaHei",sans-serif';
-c.fillText('模范街区拟定边界（红圈）  圆心 ('+CX+', '+CZ+')  R='+R+' m  面积 '+(Math.PI*R*R/1e6).toFixed(2)+' km²',14,26);
+c.fillText('模范街区拟定边界（MODEL_DISTRICT）  圆心 ('+CX+', '+CZ+')  R='+R+' m  面积 '+(Math.PI*R*R/1e6).toFixed(2)+' km²',14,26);
 c.font='13px "Microsoft YaHei",sans-serif';
 c.fillText('建筑 '+D.buildings.length+' 栋（全部落在窗口内）· 道路 '+D.roads.length+' 条 · 网格 200 m · 上方为北（z 增大向南）',14,48);
 c.fillStyle='#ff3b30';c.fillRect(14,S-30,26,4);c.fillStyle='#e6edf3';c.fillText('拟定边界',46,S-24);
