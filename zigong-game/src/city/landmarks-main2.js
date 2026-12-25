@@ -196,6 +196,7 @@ export function createMain2(ctx, parts) {
       return false;
     };
     const by = terrSample(lm.x, lm.z);
+    const houses = [];   // V4.0 B2b：远端 LOD 用的房屋安放记录（root 局部坐标）
     let placed = 0;
     for (const r of DATA.roads) {
       if (!r.n || !/^(解放路|中华路)/.test(r.n) || r.b || r.tn || r.w < 6) continue;
@@ -215,6 +216,7 @@ export function createMain2(ctx, parts) {
             const ry = Math.atan2(-nz * side, nx * side);     // 正面（局部 -x）朝向街道
             const y0 = Math.max(0, terrSample(cx, cz) - by);
             gongjingHouse(g, cx - lm.x, cz - lm.z, 1, wallM, timberM, tileM, winM, lanternM, ry, y0);
+            houses.push({ x: cx - lm.x, z: cz - lm.z, y: y0, ry });
             bl.push([cx, cz]);
             placed++;
           }
@@ -222,6 +224,7 @@ export function createMain2(ctx, parts) {
       }
     }
     window.__zgOldStreet = placed;
+    g.userData.zgOldStreetHouses = houses;
     const sign = makeSign('自流井老街', '解放路 · 川南穿斗铺面', 30, 7.5, 'rgba(24,16,10,.94)', '#ffcf6a');
     sign.position.set(0, 26, 0); g.add(sign);
     addLandmarkBase(lm, g);

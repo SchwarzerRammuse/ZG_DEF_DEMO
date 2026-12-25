@@ -1,7 +1,7 @@
 // V4.0 A1 模块拆分 · world/terrain-build：地形/建成区铺装/道路/桥梁/隧道/水面/绿地生成
 // 原 game.js 的 LAYER / LAYERED / TN_SEGS / CONFORM_ON / layerize / buildGround / buildUrbanGround / buildRoads /
 // buildBridges / inTunnel / buildTunnels / buildWaterRibbon / buildNature 逐字迁出；scene / QUALITY 以 getter 注入。
-import { chunkStaticMesh } from '../render/static-chunks.js';
+import { chunkStaticMesh, chunkingEnabled } from '../render/static-chunks.js';
 
 export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeGroundTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
   let waterMat = null;
@@ -60,7 +60,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       geo.rotateX(-Math.PI / 2);
       const mat = new THREE.MeshLambertMaterial({ map: tex });
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.name = 'ground';   // V4.0 B2a：拆块目标名
+      mesh.name = 'ground-fallback';   // V4.0 B2b P2-2：与地形分支重名分离（原 'ground'）
       mesh.position.y = 0;
       mesh.frustumCulled = false;
       mesh.receiveShadow = true;
@@ -98,7 +98,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     geo.computeVertexNormals();
     const mat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.name = 'ground';   // V4.0 B2a：拆块目标名
+    mesh.name = 'ground-terrain';   // V4.0 B2b P2-2：与无地形分支重名分离（原 'ground'）
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
     getScene().add(mesh);
@@ -714,12 +714,14 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
   // 低收益小块（tunnel-shell/water-river/森林/支路 road-0/1/3）保留整块（拆了 calls 涨、tris 省得少，实测不划算）。
   // 拆块不改变三角形/材质/属性/投影标记；chunk.frustumCulled=true，非 caster 块另用紧致 AABB 自建相机剔除。
   // 阴影 caster（bridge-concrete）不注册相机剔除，仍由 Three 按光源视锥逐块球剔除（R17 双可见性分离）。
-  const CHUNK_PLAN = { 'urban-ground': [4, 4], ground: [4, 4], 'bridge-concrete': [4, 4], 'road-2': [4, 4], walk: [4, 3], 'green-greens': [3, 3], 'green-parks': [3, 3] };
-  function chunkingEnabled() {
-    if (typeof window !== 'undefined' && window.__ZG_CHUNK_OFF__ === 1) return false;
-    try { if (typeof location !== 'undefined' && /[?&]chunk=0(?:&|$)/.test(String(location.search || ''))) return false; } catch (e) { /* 非浏览器环境 */ }
-    return true;
-  }
+  // V4.0 B2 收口：B2a 7 个目标加密（bridge 5×4 / walk 5×4 / parks 4×4 / greens 4×4）+ road-1 3×3；
+  // forests 2×2 四机位全可见无收益、road-0/3 3×3 的 4–5 块→整块可省 6–7 次 cld/street calls，均回退整块（B2b 预算让给建筑 LOD）。
+  const CHUNK_PLAN = {
+    'urban-ground': [4, 4], 'ground-terrain': [4, 4], 'ground-fallback': [4, 4],
+    'bridge-concrete': [5, 4], 'road-2': [4, 4], walk: [5, 4],
+    'green-greens': [4, 4], 'green-parks': [4, 4],
+    'road-1': [3, 3],
+  };
   function chunkStaticScene() {
     const scene = getScene();
     const stat = { enabled: chunkingEnabled(), targets: [], beforeTris: 0, afterTris: 0, chunks: 0, replaced: 0, newMeshes: 0, cullers: chunkCuller && chunkCuller.count ? chunkCuller.count() : 0 };

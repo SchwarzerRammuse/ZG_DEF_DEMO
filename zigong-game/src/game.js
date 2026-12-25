@@ -16,7 +16,7 @@ import { createLandmarkHelpers } from './city/landmark-helpers.js';
 import { createLandmarkUtils } from './city/landmark-utils.js';
 import { createLandmarks } from './city/landmarks.js';
 import { createTerrainBuild } from './world/terrain-build.js';
-import { createChunkCuller } from './render/static-chunks.js';
+import { createChunkCuller, chunkStaticGroup, chunkingEnabled, buildHouseLodMesh } from './render/static-chunks.js';
 import { createScenery } from './world/scenery.js';
 import { createActorModels } from './actors/models.js';
 import { createVehicles } from './actors/vehicles.js';
@@ -380,7 +380,7 @@ const tmpV = null; // created after THREE loads (THREE is loaded as global)
 //  BUILDING RECORDS（已迁至 city/buildings.js：createBuildings({ DATA, clamp, pointInPoly })）
 // =====================================================================
 const effH = (b) => (b.alive ? b.h * (1 - 0.24 * b.stage) : 0);
-const { buildClusterGeometry, buildAllBuildings, buildClusterMesh, resetBuildingBatches, markClusterDirty, flushDirtyClusters, clusterStats } = createClusterGeometry({
+const { buildClusterGeometry, buildAllBuildings, buildClusterMesh, resetBuildingBatches, markClusterDirty, flushDirtyClusters, clusterStats, updateBuildingLOD, withShadowCasters, buildingLodStats, lodEnabled } = createClusterGeometry({
   THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality: () => QUALITY, getFacadeMat: () => facadeMat, getRoofMat: () => roofMat, getScene: () => scene, clusters, dirtyClusters, spatialIndex,
 });
 
@@ -407,6 +407,7 @@ function makeSign(text, sub, w, h, bg, fg) {
 
 // 世界地形/道路/桥梁/隧道/水面/绿地生成已迁至 world/terrain-build.js：createTerrainBuild({...})
 const chunkCuller = createChunkCuller(THREE);   // V4.0 B2a：非 caster 拆块的紧致 AABB 相机剔除（每帧 update）
+let landmarkLod = null;   // V4.0 B2b：自流井老街远端整体 LOD（与全量 chunk 二选一）
 const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, getWaterMat, layerOffset } = createTerrainBuild({
   chunkCuller,
   THREE, TERR, DATA, getScene: () => scene, terrSample, drapeCut, BR, getQuality: () => QUALITY, hash01, clamp, waterYFor, WATER_Y,
@@ -1017,7 +1018,27 @@ function loop(now) {
     camera.lookAt(player.pos.x, tp, player.pos.z - 80);
   }
   if (!FROZEN) updateAmbient(dt);
+  updateBuildingLOD(camera);   // V4.0 B2b：建筑 tile 距离 LOD（主 pass 切换；阴影 pass 由 withShadowCasters 恢复全量 caster）
   chunkCuller.update(camera);   // V4.0 B2a：先于渲染更新非 caster 拆块可见性（caster 块不在此列表）
+  if (landmarkLod) {
+    if (!lodEnabled()) landmarkLod.lodMesh.visible = false;
+    else {
+      const cp = camera.position, lim2 = landmarkLod.dist * landmarkLod.dist;
+      let near = false;
+      for (let i = 0; i < landmarkLod.boxes.length; i++) {
+        const b = landmarkLod.boxes[i];
+        const dx = cp.x < b.min.x ? b.min.x - cp.x : cp.x > b.max.x ? cp.x - b.max.x : 0;
+        const dy = cp.y < b.min.y ? b.min.y - cp.y : cp.y > b.max.y ? cp.y - b.max.y : 0;
+        const dz = cp.z < b.min.z ? b.min.z - cp.z : cp.z > b.max.z ? cp.z - b.max.z : 0;
+        if (dx * dx + dy * dy + dz * dz <= lim2) { near = true; break; }
+      }
+      if (near) landmarkLod.lodMesh.visible = false;
+      else {
+        landmarkLod.lodMesh.visible = true;
+        for (let i = 0; i < landmarkLod.chunks.length; i++) landmarkLod.chunks[i].visible = false;
+      }
+    }
+  }
   syncCarBatches();   // V4.0 B1：车辆 InstancedMesh 批次增量同步（仅变化实例局部上传）
   if (player) player.model.visible = !player.inCar && !player.onDino && !(state.view === 'fps' && !player.inCar && !player.onDino) && state.mode !== 'start';
   if (state.mode === 'play' || state.mode === 'pause' || state.mode === 'map') updateHUD(dt);
@@ -1077,6 +1098,13 @@ async function boot() {
   scene.add(sunLight.target);
   shadowCache = createShadowCache({ getRenderer: () => renderer, getPlayer: () => player, getState: () => state });
   shadowCache.init();   // 关闭每帧阴影重绘（autoUpdate=false），由 loop 内 tick 脏标记触发 needsUpdate
+  // V4.0 B2b：r128 阴影 pass 与主 pass 共用 visible；LOD tile 在全量 caster 恢复后渲染阴影，保证阴影区 A/B 不变
+  if (renderer.shadowMap && typeof renderer.shadowMap.render === 'function') {
+    const origShadowRender = renderer.shadowMap.render.bind(renderer.shadowMap);
+    renderer.shadowMap.render = function (lights, sc, cam) {
+      return withShadowCasters(() => origShadowRender(lights, sc, cam));
+    };
+  }
 
   window.addEventListener('resize', () => {
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -1135,6 +1163,28 @@ async function boot() {
   buildLandmarkWangyemiao(LM[12]);
   buildLandmarkCldMuseum(LM[13]);
   buildLandmarkZiliujingOldStreet(LM[14]);
+  // V4.0 B2 收口：自流井老街合并网格按空间拆块（同格多材质合并为 1 个多材质 Mesh，紧致 AABB 相机剔除）
+  if (chunkingEnabled()) {
+    const zg = landmarkGroups.find((e) => e && e.lm && e.lm.id === 'zilaostreet');
+    if (zg && zg.group) {
+      const zs = chunkStaticGroup(THREE, zg.group, { nx: 4, nz: 3, src: 'LM:zilaostreet', culler: chunkCuller });
+      if (zs) {
+        window.__zgLandmarkChunkStat = zs;
+        if (window.__zgChunkStat) window.__zgChunkStat.cullers = chunkCuller && chunkCuller.count ? chunkCuller.count() : 0;
+      }
+      // V4.0 B2b：远端 LOD（相机距任一全量 chunk > 160 m 时整体切单 Mesh 代理，近处恢复全量分块）
+      const houses = zg.group.userData && zg.group.userData.zgOldStreetHouses;
+      const lodMesh = buildHouseLodMesh(THREE, houses, { name: 'LM:zilaostreet~lod' });
+      if (lodMesh) {
+        zg.group.add(lodMesh);
+        zg.group.updateMatrixWorld(true);
+        const chunks = zg.group.children.filter((o) => o && o.userData && o.userData.zgChunk);
+        const boxes = chunks.map((m) => m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld));
+        landmarkLod = { chunks, lodMesh, boxes, dist: 160 };
+        window.__zgLandmarkLodStat = { houses: (houses || []).length, lodTris: lodMesh.userData.zgLod.tris, chunks: chunks.length, dist: 160 };
+      }
+    }
+  }
   // rideable dinos
   spawnRideableDino(LM[0].x, LM[0].z, '盐都霸王龙');
   spawnRideableDino(LM[3].x, LM[3].z, '恐龙博物馆霸王龙');
@@ -1171,6 +1221,10 @@ async function boot() {
     gpu: () => window.__zgGPU || '',
     carBatches: () => carBatchStats(),   // V4.0 B1：车辆批次分配/局部上传区间（instanced-batch updateRange）
     buildingBatches: () => clusterStats(),   // V4.0 B1：建筑基础 tile / 隐藏建筑 / 72 m cell overlay
+    buildingLod: () => buildingLodStats(),
+    landmarkChunk: () => window.__zgLandmarkChunkStat || null,
+    landmarkLod: () => window.__zgLandmarkLodStat || null,
+    cameraPos: () => camera.position.toArray(),
     spatialIndex: () => spatialIndex.snapshot(),
     frustumAudit: (detailLimit = 0) => spatialIndex.auditScene(scene, detailLimit),   // B2a：传 40 可看未剔除大网格的包围盒/材质
     chunkReport: (all = false) => {   // V4.0 B2a：当前相机下各拆块来源的可见块数/三角形（all=true 时按类别统计全部可见 Mesh 的 calls 归属）
