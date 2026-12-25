@@ -27,6 +27,7 @@
 ```
 workbuddy/
   README.md                 本文件：角色、目标、流程、交接说明
+  现行计划_V4.5.md          现行顺序、门槛与评审节奏（≤100 行；历史进度仍在 ../下一步开发计划.md）
   SKILLS.md                 本项目引入的技能清单与使用约定
   环境问题排查_鼠标接管_2026-12-23.md  鼠标被限制在矩形区域的排查（根因：游戏 autostart 的 requestPointerLock 在无头 Chrome 触发 ClipCursor；含历史误判留档）
   skills/                   技能副本（随工程入库，便于其他 session 接替）
@@ -68,8 +69,8 @@ workbuddy/
 > 
 ## 4. 新 session 接替指引（Handover）
 
-1. 先读本文件 → `SKILLS.md` → `进度主文件.md` 最新一条 → `reviews/` 里最近一份评审意见。
-2. 核对仓库最新提交与 `下一步开发计划.md` 顶部「最新现状总览」，确认当前版本号与开发进度（豆包 work 可能已推进若干版本）。
+1. 先读根目录 `AGENTS.md`（地图）→ `.workbuddy/memory/MEMORY.md` → 本文件 → `现行计划_V4.5.md` → `进度主文件.md` 最新一条 → `reviews/` 里最近一份评审意见。
+2. 核对仓库最新提交与 `现行计划_V4.5.md`，确认当前版本与开发进度（豆包 work 可能已推进若干版本）；不为查现状通读 `下一步开发计划.md` 长历史。
 3. 需要 SSH 推送时：`ssh -T git@github.com` 自检（应返回 `Hi SchwarzerRammuse!`），远端必须是 `git@github.com:SchwarzerRammuse/ZG_DEF_DEMO.git`，**不要改用 HTTPS**。
 4. 在线资料库（2026-12-25 09:33 拍板）：**唯一主文件节点 `R19F732FxRdJVdojhEwuWg`**（`守护盐都_工作进度主文件_2026-12-23`，deck 账号个人空间 `yLX7B8BQY18UfTrvwLD6AX`），链接 <https://www.workbuddy.cn/space/d/R19F732FxRdJVdojhEwuWg>，已含 R1–R13。Nacht 已提交添加到 deck 在线资料库的权限请求，2026-12-25 09:44 用户确认**已在界面把 `R19F…` 这份主文件授权给 Nacht**（09:40 曾提出空间级授权，实际落地为文档级，空间级未确认）；两个 session **今后都同步到 `R19F…`**；Nacht 节点 `JWRpxzTTWGeULRnUqiA5sL` 自 2026-12-25 09:33 起停用、不再写入（其内容停在 R10，仅作历史）。同步按第 2 节第 6 条执行。
 5. 遵循「写入即提交、不再二次确认」的约定（2026-12-24 14:22 修订）；不要直接改 `src/game.js` 等开发代码（Reviewer 只提意见；用户明确要求修改时除外）。

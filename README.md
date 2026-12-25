@@ -82,9 +82,10 @@ npm run smoke        # 无头 Chrome 冒烟测试（单文件版启动 / dist �
 
 ```
 GTAZG_DEMO/
+├─ AGENTS.md                 常驻地图（≤100 行：分层、硬规则、代码地图、门禁速查）
 ├─ README.md                 本文件（GitHub 首页）
 ├─ 守护盐都-README.md         按版本倒序的详细改动史（含实景参照来源）
-├─ 下一步开发计划.md           最新现状总览 + 下一阶段计划（V3.7→V4.2）+ 每轮「进度更新」
+├─ 下一步开发计划.md           现状总览 + 每轮「进度更新」历史（现行顺序见 workbuddy/现行计划_V4.5.md）
 ├─ 守护盐都.html              单文件离线成品（由构建生成，入库）
 ├─ zigong-game/
 │  ├─ src/                    game.js（单 IIFE，Three.js 场景/物理/玩法/地标）、index.html、style.css
@@ -93,7 +94,7 @@ GTAZG_DEMO/
 │  ├─ dist/                   静态站点构建产物（不入库，由 CI 生成）
 │  ├─ preview_*.png           各版本预览截图
 │  └─ skills/                 开发侧技能库（自有 4 个 + external/ 8 个开源 gamedev 技能，见 skills/SKILLS.md）
-├─ workbuddy/                 Review 助手（WorkBuddy）工作区：reviews/ 评审意见与指导、进度主文件、skills/
+├─ workbuddy/                 Review 助手（WorkBuddy）工作区：现行计划_V4.5.md、reviews/ 评审意见、进度主文件、待办清单、skills/
 ├─ ref/shrjy/                 《守护软件园》参考仓库（不计入版本管理）
 └─ .github/workflows/         CI：构建 + 冒烟 + GitHub Pages 自动部署
 ```
@@ -107,8 +108,8 @@ GTAZG_DEMO/
 ## 协作约定
 
 - **Review**：`workbuddy/` 由独立 Review 助手维护，每轮产出 `reviews/评审意见_*.md` 与 `reviews/指导_豆包work_*.md`；开发计划需采纳其意见（见 `下一步开发计划.md` 顶部修订后的 V3.7→V4.2 表）。
-- **交接**：新 session / 新电脑接手，先读 `zigong-game/skills/SKILLS.md`（构建验证、数据管线、地标建模、Git 交接四个自有技能），再读 `下一步开发计划.md` 最新一条进度更新与 `workbuddy/reviews/` 最新评审。
-- **纪律**：每轮任务结束必须同步更新 md 文档（`守护盐都-README.md`、`下一步开发计划.md`、必要时本文件）并提交推送；每次交付给出「实测数字 + 截图 + `npm run smoke` 通过」。
+- **交接**：新 session / 新电脑接手，先读根目录 `AGENTS.md`（≤100 行地图，指向 `.workbuddy/memory/MEMORY.md`、`workbuddy/现行计划_V4.5.md`、`workbuddy/进度主文件.md` 与命令手册），再按需要读 `workbuddy/reviews/` 最新评审。
+- **纪律**：遵守 `AGENTS.md` 的五条硬规则（A1 单一事实源、写入即提交、V4.5 评审节奏、门禁只读保护、最小改动约束）；非必要不新增文档、不复制实测数字；每次交付给出「实测数字（只写进度主文件）+ 截图 + `npm run check` / `smoke` 通过」。
 
 ## License
 

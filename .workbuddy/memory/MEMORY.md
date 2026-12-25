@@ -17,6 +17,10 @@
 3. 用户说"写入" → 写入 + 提交 + 推送 + 同步在线资料库（一次做完，不分步等确认）
 4. **评审批次随 V4.5 调速（2026-12-25 15:55 用户告知）**：不按每个工作粒度逐片停等评审，改为「只对 P0/P1、争议取舍和阶段节点开评审」；B2 剩余（B2a 余量 + B2b + B2c）合并为一个「B2 收口批次」一次交付一次评审，内部按实测收益排序（超大地标 `LM:zilaostreet` → 建筑 tile LOD → 剩余拆块/小件），每个子项自跑同一组门禁，最终合成一次 WB 评审。**只调粒度与节奏，不降 R17 验收门槛**（B2 均值降 ≥45% / spawn 单机位 cap / calls ≤+10% / meshes ≤1,400 / 双可见性 / 阴影区 A/B 0 差 / check·smoke 全绿）。新顺序：R20 → B2 收口批次 → 序 2.5 引擎升级（r128→r170+，2.5a 预研 + 2.5b 全量）→ A6-2 基线重定 → A7-2 / B4–B7。`ref/shrjy`（MIT）允许移植+适配，须留版权/来源 hash 并过同一组门禁。评审正文仍按 A2：P2 一句话 + 落点留正文，P3 进 `workbuddy/待办清单.md`；实测数字按 A1 只核主文件最近一轮。
 
+### 最小改动约束（2026-12-25 16:00 新增）
+- 非必要不新增文档、不改无关文件；文档改动只写落点、不复制实测数字；不为压行数删决策、边界或挂账原因。
+- 常驻入口是根目录 `AGENTS.md`（≤100 行「地图」）；现行顺序与门槛是 `workbuddy/现行计划_V4.5.md`；历史过程留在 `下一步开发计划.md`（进度更新 1–91）与 `重构整改计划_V4.0_2026-12-24.md`，**不要为查现状通读长历史文档**。
+
 ### 同步在线资料库
 - **单一在线主文件（2026-12-25 09:33 用户拍板，已定案）**：**deck 账号节点 `R19F732FxRdJVdojhEwuWg`**（空间 `yLX7B8BQY18UfTrvwLD6AX`，文档名 `守护盐都_工作进度主文件_2026-12-23`，链接 https://www.workbuddy.cn/space/d/R19F732FxRdJVdojhEwuWg ）。Nacht 已在工程里提交添加到 deck 在线资料库的权限请求；**两个 session 今后都同步到 `R19F…`**。
 - **授权落地（2026-12-25 09:44 用户确认）**：用户已在 WorkBuddy 界面把 `R19F…` **这份主文件**授权给 Nacht（文档级）。09:40 曾提出「整个资料库/空间 `yLX7B8BQY18UfTrvwLD6AX` 级授权」，实际落地为文档级，空间级未确认；后续若需共用其他文档，按文档逐一授权即可。Reviewer 侧工具没有空间/文档权限管理接口，不代授权。
@@ -28,7 +32,7 @@
 
 ### 双 session 交替工作（2026-12-24 21:22 用户告知）
 - 有另一个 workbuddy 同为评审角色，两个 session 会交替；共享 `.workbuddy/memory/` 与 git 是唯一交接面。
-- **每次接入先做四件事**：`git status -sb` + `git log --oneline -10`（确认 main、干净、与 origin 同点）→ 读当日日志最后一条与 `进度主文件.md` 末尾 → 读 `下一步开发计划.md` 最新「进度更新」→ `git log` 看是否有未评审的新提交。
+- **每次接入先做四件事**：读根目录 `AGENTS.md`（地图）+ 本文件 + `workbuddy/进度主文件.md` 最近一条 + `workbuddy/现行计划_V4.5.md` → `git status -sb` + `git log --oneline -10`（确认 main、干净、与 origin 同点，看是否有未评审的新提交）→ 读当日日志最后一条与 `workbuddy/reviews/` 最新评审。不再通读 `下一步开发计划.md` 长历史。
 - **动手前先确认没有另一 session 正在写同一份产物**（评审轮次号连续递增：R13 已由本 session 写完，下一个是 R14；写 `reviews/评审意见_..._R14.md` 前先 `git pull --rebase` 看是否已被占用）。
 - 每次收尾必须写日志（含产物、提交 hash、待办），另一 session 只能靠这些文件接续。
 
@@ -93,9 +97,9 @@
 - 文档小缺口：进度 78 已改门禁模式并写明基线来源（销账）
 - `bridge-whitelist.json` 3 条 hump 桥挂账、caideng manual 25.39 m、tag 指错 等 R6–R9 挂账：A3 已销账（hump 0 / manual 仅 gongjing 1.49 + aiye 2.01 / 白名单 v5 空 / caideng 2.13）
 - `nat-eng-gate --gate` 仍为已知 FAIL（建筑 15 栋 max 5.53 m、路廊 8,778 采样 / 778 段 / 1,165 / 2,989，最大 167.5%）= A3 已归因移交 C5，**不是回归**
-- `进度主文件.md` 只记评审 session 条目（开发进度写在 `下一步开发计划.md` 与 `重构整改计划`），A1 进度 51–77 没进主文件属正常，不是缺口
+- **`进度主文件.md` 自 2026-12-25 15:35 起是实测数字唯一人工汇总权威**（机器产物为原始证据），不再只是「评审 session 条目」；计划/README/SKILL 只留目标门槛与指针；A1 进度 51–77 没进主文件属历史，不是缺口
 
 ### 复核 A1 的可复用手法（2026-12-24 R10）
 - **esbuild 不报未声明变量、产物 vm.Script 也合法**：抽模块后必须做 AST 作用域检查（esbuild transform→esprima→作用域链，原型 `.workbuddy/tmp/scope_check.mjs`），别只信 build+smoke
 - 无头探针可直接验证交互路径：`__zgCtl.layers(true)`、`?autostart=1` 持 `e` 1.6 s、`?touch=1` 对 `#tJump` 派发 `touchstart`、`#btnMute.click()`（脚本 `.workbuddy/tmp/{a1_probe,mute_probe}.mjs`）
-- `pad-diff-probe --mode data` 会改写 tracked `tools/pad-diff-data.json` 的 `date`；`nat-eng-gate --gate` 会改写 `tools/nat-eng-gate.json` 的 `date` → 复算后 `git checkout --`
+- `pad-diff-probe --mode data` 会改写 tracked `tools/pad-diff-data.json` 的 `date` → 复算后 `git checkout --`；**`nat-eng-gate --gate` / `check-ground --gate` 自 2026-12-25 15:43 B2 只读保护起不再写盘**（无 `--out` 只读），重出入库证据须显式带 `--out`（见方案 10.5 / SKILL.md）
