@@ -1,7 +1,7 @@
 # 守护盐都 · Agent 入口地图
 
 > 本文件只做「地图」：什么存在、去哪找、少数几条硬规则。详细内容按需加载，不在此复制。
-> 项目：OSM 自贡市底图的单文件离线 3D 沙盒（Three.js r128 现行，序 2.5 目标 r170+）；`main` 单分支。
+> 项目：OSM 自贡市底图的单文件离线 3D 沙盒（Three.js **r180** 现行，序 2.5b 已完成）；`main` 单分支。
 
 ## 分层与按需加载
 
@@ -37,11 +37,11 @@
 | `actors/` | 车辆批次与 AI、行人、模型 |
 | `gameplay/` `input/` `ui/` `fx/` `audio/` `world/` | 玩法动作与逐帧更新、键鼠触屏、HUD / 地图、特效、音效、场景装点 |
 
-产物：`守护盐都.html`（根目录单文件，构建生成并入库）、`zigong-game/dist/`（不入库）。数据：`zigong-game/data/game-data.json`（OSM 处理后单一数据源）。
+产物：`守护盐都.html`（根目录单文件，构建生成并入库）、`zigong-game/dist/`（不入库；`build-dist.mjs` 写入 `zg-dist-stamp`，`perf`/`smoke` 启动前断言新鲜度，改 `src/` 后必须先 `npm run build:all`）。数据：`zigong-game/data/game-data.json`（OSM 处理后单一数据源）。
 
 ## 门禁速查（在 `zigong-game/` 下）
 
-`npm run check`（A2 guard / scope / late-bind / components / gate hygiene）· `npm run build:all` · `npm run smoke` · `npm run verify:district` · `npm run verify:ground` · `npm run verify:nateng`（已知 FAIL）· `node tools/shadow-ab.mjs` · `npm run flicker:v3`。
+`npm run check`（A2 guard / scope / late-bind / components / gate hygiene）· `npm run build:all` · `npm run smoke` · `npm run verify:district` · `npm run verify:ground` · `npm run verify:nateng`（已知 FAIL）· `node tools/shadow-ab.mjs` · `npm run flicker:v3`。`perf`/`smoke` 会占用/比对 `dist`，`perf` 默认覆盖 `tools/perf-result.json`，临时验证后记得 `git checkout -- tools/perf-result.json`。
 
 ## 接手最少步骤
 

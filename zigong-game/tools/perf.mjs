@@ -2,16 +2,49 @@
 // 用法：node tools/perf.mjs [--no-gate] [--url <file>] [--q low|mid|high]
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer-core';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
 const arg = (k, d) => { const i = args.indexOf(k); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
 const NO_GATE = args.includes('--no-gate');
 const CHROME = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const HAS_URL_ARG = args.includes('--url');
 const DIST = arg('--url', path.resolve(__dirname, '..', 'dist', 'index.html'));
 const Q = arg('--q', '');
+
+// R22 P2-2：dist 新鲜度断言（与 tools/build-dist.mjs 的 distStamp 同源同序；--url 指向自定义文件时跳过）
+export function computeDistStamp() {
+  const h = crypto.createHash('sha256');
+  const addFile = (p, rel) => { h.update(rel + '\0'); h.update(fs.readFileSync(p)); h.update('\0'); };
+  const addTree = (dir, relBase) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      const p = path.join(dir, ent.name);
+      const rel = relBase + '/' + ent.name;
+      if (ent.isDirectory()) addTree(p, rel);
+      else if (ent.isFile()) addFile(p, rel);
+    }
+  };
+  for (const rel of ['tools/build-dist.mjs', 'tools/bundle-game.mjs', 'tools/build-guard.mjs']) addFile(path.join(root, rel), rel);
+  addTree(path.join(root, 'src'), 'src');
+  addTree(path.join(root, 'vendor'), 'vendor');
+  addFile(path.join(root, 'data/game-data.json'), 'data/game-data.json');
+  return h.digest('hex').slice(0, 16);
+}
+if (!HAS_URL_ARG) {
+  try {
+    const html = fs.readFileSync(DIST, 'utf8');
+    const m = html.match(/<meta name="zg-dist-stamp" content="([^"]+)"/);
+    const want = computeDistStamp();
+    if (!m || m[1] !== want) throw new Error(`dist/index.html 过期或缺少构建 stamp（现有 ${m ? m[1] : '无'}，期望 ${want}）；请先运行 npm run build:all`);
+  } catch (e) {
+    console.error('perf: ' + e.message);
+    process.exit(1);
+  }
+}
 // 4 机位定义；minFps 阈值统一读 perf-baseline.json 的 shotsMinFps（V4.0 布线：不再硬编码）
 const SHOTS = [
   { name: 'spawn', q: 'autostart=1&clean=1&time=1&nolock=1' },

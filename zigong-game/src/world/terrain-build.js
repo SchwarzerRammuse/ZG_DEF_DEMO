@@ -641,7 +641,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(ovP, 3));
       g.setIndex(ovI);
-      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x06080c, transparent: true, opacity: 0.46, depthWrite: false, side: THREE.DoubleSide }));
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x06080c, transparent: true, opacity: 0.46, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));   // r180 透明双面默认分两 pass；锁定 r128 单 pass 口径
       m.name = 'tunnel-overlay';
       m.frustumCulled = false; m.renderOrder = 2; getScene().add(m);
     }

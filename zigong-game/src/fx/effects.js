@@ -131,7 +131,7 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
       flashes.push({ mesh: m, life: 0, maxLife: 0.26, r: 10, kind: 'flash' });
     }
     for (let i = 0; i < 8; i++) {
-      const m = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 52), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 52), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, forceSinglePass: true }));
       m.rotation.x = -Math.PI / 2; m.visible = false; getScene().add(m);
       flashes.push({ mesh: m, life: 0, maxLife: 0.55, r: 20, kind: 'ring' });
     }
@@ -240,7 +240,8 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
       fl.life -= dt;
       const k = clamp(fl.life / fl.maxLife, 0, 1);
       const bright = 0.65 + 0.7 * getFacadeNight();
-      fl.light.intensity = fl.peak * k * k * bright;
+      // V4.5 2.5b：r180 Lambert BRDF 含 1/π，×π 抵消；衰减公式由 game.js 的 ShaderChunk 兼容层补回 r128 legacy
+      fl.light.intensity = fl.peak * k * k * bright * Math.PI;
       if (fl.life <= 0) fl.light.intensity = 0;
     }
   }
@@ -519,7 +520,7 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
       g.add(cyl(0.3, 0.3, 0.16, 8, new THREE.MeshLambertMaterial({ color: 0xffc94d }), 0, 4.55, 0));
       g.add(cyl(0.3, 0.3, 0.16, 8, new THREE.MeshLambertMaterial({ color: 0xffc94d }), 0, 3.3, 0));
       // beam
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.7, 10, 8, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.7, 10, 8, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
       beam.position.y = 8.5; g.add(beam);
       g.position.set(gpos[0], groundH(gpos[0], gpos[1]), gpos[1]);
       getScene().add(g);

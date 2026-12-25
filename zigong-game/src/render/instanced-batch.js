@@ -1,6 +1,6 @@
-// V4.0 B1 批次化：动态 InstancedMesh 批次（r128 只有单段 BufferAttribute.updateRange）
+// V4.0 B1 批次化：动态 InstancedMesh 批次（r180：BufferAttribute.addUpdateRange()/clearUpdateRanges()）
 // 用途：同模板/同材质的单位图元合并为 1 次 draw call，仅刷新本帧变化的实例区间（局部上传）。
-// r128→r180 返工：updateRange 在 r159 改为 addUpdateRange()/clearUpdateRanges()，升级时替换 flush() 中的赋值。
+// V4.5 2.5b：r159 起 updateRange 改为 addUpdateRange()/clearUpdateRanges()；每次追加前先清空，渲染上传后 r180 自动清空 ranges。
 export function createInstancedBatch({ THREE, geometry, material, capacity, colored = false, castShadow = false, receiveShadow = true, name = '', diagnostic = null }) {
   const mesh = new THREE.InstancedMesh(geometry, material, capacity);
   mesh.name = name;
@@ -58,8 +58,8 @@ export function createInstancedBatch({ THREE, geometry, material, capacity, colo
     let uploaded = false;
     if (dirtyHi >= dirtyLo) {
       const off = dirtyLo * 16, cnt = (dirtyHi - dirtyLo + 1) * 16;
-      matAttr.updateRange.offset = off;
-      matAttr.updateRange.count = cnt;
+      matAttr.clearUpdateRanges();
+      matAttr.addUpdateRange(off, cnt);
       matAttr.needsUpdate = true;
       uploads++;
       lastRange = { lo: dirtyLo, hi: dirtyHi, count: dirtyHi - dirtyLo + 1 };
@@ -68,8 +68,8 @@ export function createInstancedBatch({ THREE, geometry, material, capacity, colo
     }
     if (colAttr && colorHi >= colorLo) {
       const off = colorLo * 3, cnt = (colorHi - colorLo + 1) * 3;
-      colAttr.updateRange.offset = off;
-      colAttr.updateRange.count = cnt;
+      colAttr.clearUpdateRanges();
+      colAttr.addUpdateRange(off, cnt);
       colAttr.needsUpdate = true;
       colorLo = Infinity; colorHi = -1;
     }

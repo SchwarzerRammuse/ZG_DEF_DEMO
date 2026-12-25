@@ -1,7 +1,7 @@
 // V4.0 A1 模块拆分 · render/materials：自定义 Shader 材质工厂（依赖注入 THREE）
 export function createMaterials({ THREE }) {
   function makeWaterMaterial() {
-    const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.93, side: THREE.DoubleSide });
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.93, side: THREE.DoubleSide, forceSinglePass: true });   // r180 透明双面默认分两 pass；锁定 r128 单 pass 口径
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = { value: 0 };
       shader.vertexShader = 'varying vec3 vWPos;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWPos = (modelMatrix * vec4(position, 1.0)).xyz;');

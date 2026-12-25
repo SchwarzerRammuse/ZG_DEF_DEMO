@@ -12,15 +12,22 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 export const LIMIT_20MIB = 20 * 1048576;
 export const WARN_12MIB = 12 * 1048576;
-export const THREE_REVISION = '128';
+export const THREE_REVISION = '180';
 
-// R9 P2：不依赖压缩产物字面串，直接读 THREE.REVISION；沙箱执行失败时退回源码特征匹配
+// R9 P2：不依赖压缩产物字面串，直接读 THREE.REVISION；兼容 classic 全局与 esbuild IIFE（window.THREE）
+// 沙箱执行失败时退回源码特征匹配（R23 P3-3：IIFE 写 window.THREE，必须检查 ctx.window / ctx.self）
 export function detectThreeRevision(three) {
   try {
-    const ctx = { console, self: {}, window: {} };
+    const ctx = {
+      console, self: {}, window: {},
+      AbortController, URL, URLSearchParams, TextDecoder, TextEncoder, Blob, performance,
+      setTimeout, clearTimeout, setInterval, clearInterval, atob, btoa,
+    };
     vm.createContext(ctx);
     vm.runInContext(three, ctx, { timeout: 3000 });
-    const r = ctx.THREE && ctx.THREE.REVISION;
+    const r = (ctx.THREE && ctx.THREE.REVISION)
+      || (ctx.window && ctx.window.THREE && ctx.window.THREE.REVISION)
+      || (ctx.self && ctx.self.THREE && ctx.self.THREE.REVISION);
     if (r !== undefined) return String(r);
   } catch (e) { /* fall through */ }
   const m = three.match(/REVISION[=:]\s*["']?(\d+)/) || three.match(/\be\s*=\s*["'](\d{3})["']/);
@@ -67,7 +74,7 @@ export function assertSources({ game, three, html, data }) {
   if (typeof game === 'string') checkSourceText('game.js', game);
   if (typeof three === 'string') {
     const rev = detectThreeRevision(three);
-    if (rev !== THREE_REVISION) throw new Error(`A2 guard: three.js 主版本号 r${rev ?? '未知'} 不是 r${THREE_REVISION}（阶段 D 前锁定）`);
+    if (rev !== THREE_REVISION) throw new Error(`A2 guard: three.js 主版本号 r${rev ?? '未知'} 不是 r${THREE_REVISION}（V4.5 序 2.5b 锁定）`);
   }
   if (typeof html === 'string') {
     for (const re of [/<script[^>]+\bsrc\s*=/i, /<link[^>]+\bhref\s*=\s*["']https?:/i, /@import\s+/i, /url\(\s*["']?https?:/i]) {

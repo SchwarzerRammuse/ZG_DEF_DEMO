@@ -141,7 +141,7 @@ export function buildPolygons(list, y, colorFn, opacity, material, drape, { THRE
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.setIndex(idx);
-  const mat = material || new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: opacity !== undefined, opacity: opacity !== undefined ? opacity : 1, depthWrite: opacity === undefined });
+  const mat = material || new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: opacity !== undefined, opacity: opacity !== undefined ? opacity : 1, depthWrite: opacity === undefined, forceSinglePass: true });   // r180 透明双面默认分两 pass；锁定 r128 单 pass 口径
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   return mesh;

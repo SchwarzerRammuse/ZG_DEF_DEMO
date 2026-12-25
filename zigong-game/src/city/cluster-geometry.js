@@ -136,8 +136,8 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
       const wv = 0.9 + hash01(b.rid * 0.713 + 11 * 3.17) * 0.2;
       tr *= wv; tg *= wv; tb *= wv;
       const nl = Math.hypot(ez, rh) || 1;
-      lodQuad(L, Pw(-ex, topY - 0.05, ez), Pw(ex, topY - 0.05, ez), Pw(ex, topY + rh, 0), Pw(-ex, topY + rh, 0), vx * ez / nl, rh / nl, vz * ez / nl, tr, tg, tb);
-      lodQuad(L, Pw(ex, topY - 0.05, -ez), Pw(-ex, topY - 0.05, -ez), Pw(-ex, topY + rh, 0), Pw(ex, topY + rh, 0), -vx * ez / nl, rh / nl, -vz * ez / nl, tr * 0.93, tg * 0.93, tb * 0.93);
+      lodQuad(L, Pw(-ex, topY - 0.05, ez), Pw(ex, topY - 0.05, ez), Pw(ex, topY + rh, 0), Pw(-ex, topY + rh, 0), vx * rh / nl, ez / nl, vz * rh / nl, tr, tg, tb);
+      lodQuad(L, Pw(ex, topY - 0.05, -ez), Pw(-ex, topY - 0.05, -ez), Pw(-ex, topY + rh, 0), Pw(ex, topY + rh, 0), -vx * rh / nl, ez / nl, -vz * rh / nl, tr * 0.93, tg * 0.93, tb * 0.93);
       lodTri(L, Pw(hx, topY, hz), Pw(hx, topY, -hz), Pw(hx, topY + rh * 0.98, 0), ux, 0, uz, cr * 0.9, cg * 0.9, cb * 0.9);
       lodTri(L, Pw(-hx, topY, -hz), Pw(-hx, topY, hz), Pw(-hx, topY + rh * 0.98, 0), -ux, 0, -uz, cr * 0.9, cg * 0.9, cb * 0.9);
     } else {
@@ -581,8 +581,8 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
         const mesh = kind === 'f' ? tile.facadeMesh : kind === 'r' ? tile.roofMesh : tile.lodMesh;
         if (mesh) {
           const attr = mesh.geometry.index;
-          attr.updateRange.offset = lo;
-          attr.updateRange.count = hi - lo + 1;
+          attr.clearUpdateRanges();
+          attr.addUpdateRange(lo, hi - lo + 1);
           attr.needsUpdate = true;
         }
         if (kind === 'f') { tile.fDirtyLo = Infinity; tile.fDirtyHi = -1; }

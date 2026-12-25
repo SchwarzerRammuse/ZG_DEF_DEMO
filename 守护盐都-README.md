@@ -515,8 +515,8 @@ GTAZG_DEMO/                     （仓库：https://github.com/SchwarzerRammuse/
     tools/build-dist.mjs        # 生成 dist/ 静态站点包（esbuild 压缩 CSS/JS）
     tools/smoke.mjs             # 无头 Chrome 冒烟测试（单文件版启动 + dist 版启动并爆炸）
     src/index.html / style.css / game.js
-    vendor/three.min.js         # Three.js r128 (MIT)
-    vendor/postfx/              # Three.js r128 官方示例后处理（EffectComposer / UnrealBloomPass / FXAA 等，MIT）
+    vendor/three.min.js         # Three.js r180 IIFE (MIT，V4.5 序 2.5b 自 r128 升级)
+    vendor/postfx/              # Three.js r128 官方示例后处理（EffectComposer / UnrealBloomPass / FXAA 等，MIT；在 r180 legacy 兼容模式下运行）
     data/game-data.json         # 清洗后的游戏数据（已入库，离线可直接重建）
     data/raw_*.json, tile_*.json# OSM 原始下载与瓦片（体积大，不入库，可用上面脚本重拉）
     dist/                       # 构建产物（不入库，由 CI 发布到 Pages）
@@ -543,7 +543,7 @@ node tools/build-data.mjs      # 仅在改了原始数据时需要
 
 - 本作代码以 MIT License 开源（见 `LICENSE`）。
 - 地图数据 © OpenStreetMap contributors（ODbL 1.0）。
-- 渲染引擎 Three.js r128（MIT License）。
+- 渲染引擎 Three.js r180（MIT License；V4.5 序 2.5b 自 r128 升级，保留 r128 官方示例后处理脚本在 legacy 模式下运行）。
 - 玩法致敬《守护软件园》/ Wreck Chengdu（作者 PP，<https://shrjy.pangruitao.com/> ，开源地址 <https://github.com/Raytto/shrjy> ，MIT）；V2.0 的天空、立面、粒子、车辆动力学等实现思路参考了该仓库并针对本作架构重写，未直接拷贝其代码；本作代码、模型与文案均为独立实现。
 ## 参考工程对比（2026-12-24）
 
@@ -571,3 +571,10 @@ node tools/build-data.mjs      # 仅在改了原始数据时需要
 - **B3 静态阴影缓存**（R14 收口通过）：新增 `src/render/shadow-cache.js`，`shadowMap.autoUpdate=false`，按时间/画质/移动脏标记 + 速度自适应间隔刷新；`__zgCtl.perf().shadowCache` 可查 `updates/frames/updateRatio/...`。
 - **B1 批次化（车辆 + 建筑 + 车灯一次切片，进度更新 83–84）**：新增 `src/render/instanced-batch.js`；76 辆车 → **23 个 InstancedMesh 批次**（车身按车型×材质桶 + 全车轮 1 批），静止车按姿态签名跳过，变化实例用 r128 `updateRange` 局部上传；9,735 栋建筑按 **72 m cell** 分桶、**1,440 m tile** 合并为 166 个基础 Mesh，单栋 index 区间支持隐藏/恢复 + 72 m cell 损伤 overlay，另加 A4 `city/spatial-index.js`（72 m cell 统计 + frustumCulled 审计）与 `car:headCone/headPool` 两支车灯批次（R16 P1 返工后玩家车共享 1 槽，换乘不同停放车不再耗尽）；`__zgCtl.carBatches()/buildingBatches()/spatialIndex()/frustumAudit()` 可查。**实测数字与门禁计数快照以 `workbuddy/进度主文件.md` 最近一轮为准。**R16 裁决 B1 主体成立、P1 经 `d8388b5` 返工后由 **R18 复核 P1 清零、B1 收口通过**；WB R17 计划评审已按条修订；**序 1「B2 前置小切片」已按 R19 小修（进度 87–88，待 WB 快检收口）**：A6-1 屏幕空间 0.25 px 纯旋转探针 v3（10 机位，基线 `tools/flicker-v3-baseline.json` 按 `maxPct` 重出）、A5a 构件接口（`src/city/components.js`，A/B 0 差）、C1 模范街区冻结（`MODEL_DISTRICT` -3650/830/R520 + `tools/district-gate.mjs`，`--gate` 只读不写盘 + 基线断言）、A7-1 报告（`A7-1_建筑数据评估报告_2026-12-25.md`）；下一步 B2 以 unculled 大合并 Mesh 拆块 + 自建视锥剔除为首切片，B2a 主 pass tris 降 ≥30%、B2 收口 ≥45%、B4–B7 后累计 ≥50%，calls 同会话 A/B ≤+10%、meshes ≤1,400（详见 `下一步开发计划.md` 进度更新 84–88）。
 - **B2a 首切片（进度更新 89，待 WB 评审）**：新增 `src/render/static-chunks.js`；只拆 7 个静态大合并 Mesh（urban-ground/ground/bridge-concrete/road-2 4×4、walk 4×3、green-parks/greens 3×3），非 caster 注册紧致 AABB 相机剔除、`bridge-concrete`（castShadow）保持光源视锥剔除（双可见性分离）；`mergeColorLambert` 把纯色地标件合为顶点色 Mesh 抵消 calls。均值达 B2a ≥30% 首切片门槛、calls 全过，但单机位 tris 尚超线，剩余大头为 `LM:zilaostreet`（B2c）与建筑 tile（B2b）；`shadow-ab` 阴影区 A/B 0 差、`check` 全绿、`smoke` 8/8。**实测数字以 `workbuddy/进度主文件.md` 最近一轮为准。**
+
+## V4.5 序 2.5 引擎升级（2026-12-25，2.5b 已交付待 R24 验收）
+
+- `three@0.180.0` 以 minified IIFE 替换 `vendor/three.min.js`（701,245 B / gzip 180,862 B，MIT 头保留）；构建门禁 `THREE_REVISION='180'`，`detectThreeRevision` 兼容 `window.THREE/self.THREE`。
+- 保留 r128 观感的 legacy 兼容层：`ColorManagement.enabled=false` + `LinearSRGBColorSpace` + hemi/sun/point 光照 ×π + `lights_pars_begin` 恢复 r128 距离衰减；旧 9 个 postfx 继续按实际四 pass 链运行；透明双面水/隧道/特效材质以 `forceSinglePass:true` 锁回单 pass。
+- `InstancedMesh` 局部上传改用 `clearUpdateRanges()+addUpdateRange()`；随升级修复 R22 P2-1 坡屋顶法线；`build-dist` 写入 `zg-dist-stamp`，`perf`/`smoke` 启动前断言 dist 新鲜度（R22 P2-2）。
+- 自检：build/check 全绿、smoke 8/8、四机位 perf 与 r128 基线同量级（均值 1,239,272）、shadow-ab errs=0、flicker:v3 maxPct ≤0.79%、verify:district OK、pageerror=0；R23 P2-1 点光衰减校准逐位一致、P2-2/P2-3 已补报告见 `引擎升级预研报告_2.5a_2026-12-25.md` §六与 `workbuddy/进度主文件.md` 21:20 条目。下一步：R24 验收 → A6-2 家机 GTX 1050 Ti/high 重定 `perf-result.json`（H-005）→ A5b / A7-2 / B4–B7。

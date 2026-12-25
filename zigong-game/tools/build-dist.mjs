@@ -3,6 +3,7 @@
 // 与原单文件离线版（../守护盐都.html）共用同一份源码，互不影响。
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { build, transform } from 'esbuild';
 import { assertSources } from './build-guard.mjs';
@@ -11,6 +12,26 @@ import { bundleGame } from './bundle-game.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const dist = path.join(root, 'dist');
+
+// R22 P2-2：dist 新鲜度 stamp（src / vendor / 数据 / 构建脚本内容 hash；perf / smoke 启动时校验）
+function computeDistStamp() {
+  const h = crypto.createHash('sha256');
+  const addFile = (p, rel) => { h.update(rel + '\0'); h.update(fs.readFileSync(p)); h.update('\0'); };
+  const addTree = (dir, relBase) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      const p = path.join(dir, ent.name);
+      const rel = relBase + '/' + ent.name;
+      if (ent.isDirectory()) addTree(p, rel);
+      else if (ent.isFile()) addFile(p, rel);
+    }
+  };
+  for (const rel of ['tools/build-dist.mjs', 'tools/bundle-game.mjs', 'tools/build-guard.mjs']) addFile(path.join(root, rel), rel);
+  addTree(path.join(root, 'src'), 'src');
+  addTree(path.join(root, 'vendor'), 'vendor');
+  addFile(path.join(root, 'data/game-data.json'), 'data/game-data.json');
+  return h.digest('hex').slice(0, 16);
+}
+export const distStamp = computeDistStamp();
 
 export const POSTFX_FILES = [
   'vendor/postfx/CopyShader.js',
@@ -46,6 +67,8 @@ for (const marker of ['/*__CSS__*/', '/*__DATA__*/', '/*__THREE__*/', '/*__POSTF
   if (outHtml.includes(marker)) throw new Error('index.html 中仍有未替换的占位符: ' + marker);
 }
 if (!outHtml.includes('src="app.js"')) throw new Error('index.html 脚本占位符结构与预期不符，请检查 build-dist.mjs');
+outHtml = outHtml.replace('</head>', `<meta name="zg-dist-stamp" content="${distStamp}">\n</head>`);
+if (!outHtml.includes('name="zg-dist-stamp"') || !outHtml.includes(`content="${distStamp}"`)) throw new Error('dist stamp 写入失败（index.html 缺少 </head>）');
 fs.writeFileSync(path.join(dist, 'index.html'), outHtml);
 
 // 2) 数据：包装成 data.js，避免 file:// 下的 fetch/CORS 问题
@@ -63,4 +86,4 @@ const min = await transform(appSrc, { minify: true, target: 'es2020', legalComme
 fs.writeFileSync(path.join(dist, 'app.js'), min.code);
 
 const sizes = fs.readdirSync(dist).map((f) => `${f}=${(fs.statSync(path.join(dist, f)).size / 1024).toFixed(0)}KB`);
-console.log('dist built:', sizes.join(', '));
+console.log('dist built:', sizes.join(', '), `stamp=${distStamp}`);

@@ -36,6 +36,25 @@ import { createInput } from './input/controls.js';
 (() => {
 'use strict';
 
+// V4.5 序 2.5b：three r180 兼容 r128 线性观感（见 引擎升级预研报告_2.5a_2026-12-25.md）
+// 1) 关闭 r180 默认 ColorManagement；2) 输出保持线性 sRGB 空间（等价 r128 LinearEncoding）；
+// 3) 主光强度 ×π 抵消 r180 Lambert BRDF 的 1/π；4) PointLight 衰减补回 r128 legacy 公式。
+THREE.ColorManagement.enabled = false;
+const LEGACY_LIGHT_SCALE = Math.PI;
+if (THREE.ShaderChunk && typeof THREE.ShaderChunk.lights_pars_begin === 'string') {
+  const _lpSrc = THREE.ShaderChunk.lights_pars_begin;
+  const _lpNext = _lpSrc.replace(
+    /float getDistanceAttenuation\([^)]*\)\s*\{[\s\S]*?\n\}/,
+    `float getDistanceAttenuation( const in float lightDistance, const in float cutoffDistance, const in float decayExponent ) {
+\tif ( cutoffDistance > 0.0 && decayExponent > 0.0 ) {
+\t\treturn pow( saturate( 1.0 - lightDistance / cutoffDistance ), decayExponent );
+\t}
+\treturn 1.0;
+}`
+  );
+  if (_lpNext !== _lpSrc) THREE.ShaderChunk.lights_pars_begin = _lpNext;
+}
+
 const { makeCanvas, makeFacadeTextures, makeGroundTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture } = createTextures({ THREE, document });
 const { makeWaterMaterial } = createMaterials({ THREE });
 const { makeFacadeMaterial } = createFacadeMaterial({ THREE, getNight: () => facadeNight });
@@ -855,8 +874,8 @@ function applyTime() {
     gradePass.uniforms.contrast.value = P.con;
     gradePass.uniforms.vignette.value = P.vig;
   }
-  sunLight.color.setHex(T.sun); sunLight.intensity = T.sunI;
-  hemi.color.setHex(T.skyH); hemi.groundColor.setHex(T.groundH); hemi.intensity = T.hemiI;
+  sunLight.color.setHex(T.sun); sunLight.intensity = T.sunI * LEGACY_LIGHT_SCALE;
+  hemi.color.setHex(T.skyH); hemi.groundColor.setHex(T.groundH); hemi.intensity = T.hemiI * LEGACY_LIGHT_SCALE;
   skySunDir = T.sunDir;
   // 建筑立面 shader 的夜灯
   facadeNight = T.winNight;
@@ -1064,6 +1083,7 @@ async function boot() {
   await tick();
 
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // V4.5 2.5b：保持 r128 线性输出观感
   try { const gl = renderer.getContext(); const dbg = gl.getExtension('WEBGL_debug_renderer_info'); window.__zgGPU = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''; } catch (e) { window.__zgGPU = ''; }
   let qInit = params.get('q');
   if (!qInit || !/^(low|mid|high)$/.test(qInit)) { try { qInit = localStorage.getItem('zg_quality'); } catch (e) { qInit = null; } }
@@ -1084,9 +1104,9 @@ async function boot() {
   clock = { elapsed: 0 };
   initPostFX(params);
 
-  hemi = new THREE.HemisphereLight(0x9aa6de, 0x5c5046, 0.7);
+  hemi = new THREE.HemisphereLight(0x9aa6de, 0x5c5046, 0.7 * LEGACY_LIGHT_SCALE);
   scene.add(hemi);
-  sunLight = new THREE.DirectionalLight(0xffb25c, 0.95);
+  sunLight = new THREE.DirectionalLight(0xffb25c, 0.95 * LEGACY_LIGHT_SCALE);
   sunLight.position.set(-200, 600, 300);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(qp0.shadow, qp0.shadow);
