@@ -104,3 +104,9 @@
 - **esbuild 不报未声明变量、产物 vm.Script 也合法**：抽模块后必须做 AST 作用域检查（esbuild transform→esprima→作用域链，原型 `.workbuddy/tmp/scope_check.mjs`），别只信 build+smoke
 - 无头探针可直接验证交互路径：`__zgCtl.layers(true)`、`?autostart=1` 持 `e` 1.6 s、`?touch=1` 对 `#tJump` 派发 `touchstart`、`#btnMute.click()`（脚本 `.workbuddy/tmp/{a1_probe,mute_probe}.mjs`）
 - `pad-diff-probe --mode data` 会改写 tracked `tools/pad-diff-data.json` 的 `date` → 复算后 `git checkout --`；**`nat-eng-gate --gate` / `check-ground --gate` 自 2026-12-25 15:43 B2 只读保护起不再写盘**（无 `--out` 只读），重出入库证据须显式带 `--out`（见方案 10.5 / SKILL.md）
+
+### R22（2026-12-25 20:40）：B2 代码独立审核（维持收口通过，P0/P1=0）
+- **P2-1 真缺陷（未修）**：`src/city/cluster-geometry.js:139-140` 建筑 LOD 双坡屋顶法线写反，`(vx*ez/nl, rh/nl, vz*ez/nl)` 应 `(vx*rh/nl, ez/nl, vz*rh/nl)`；实测 117,754 LOD tris 中 20,456 个坡顶 tris ny≈0.24（应≈0.95）。
+- **P2-2 工具链坑（必记）**：`tools/perf.mjs` / `tools/smoke.mjs` 读 gitignored `dist/` 且不校验新鲜度；12-25 00:46 旧 dist 上 perf 输出旧口径（spawn 3,022,300、trisAvgCached undefined）却 `perf PASSED`。**跑 perf/smoke 前必须 `npm run build:all`**；perf 总是覆盖 `tools/perf-result.json`（先备份 `cp` 后还原）。
+- **更正 R21**：`buildHouseLodMesh` 的 `N(rh/nl,0,ex/nl)` 法线公式正确（N 第三参是 y）；`landmarkLod` 8 chunks 全 `castShadow=false`，withShadowCasters 缺口当前不触发。新增 P3-R22-1/2/3，清单未关闭 17 条。
+- **R22 数据**：GTX 1050 Ti `--q mid`：1,448,861 / 1,370,180 / 1,145,531 / 993,052，均值 1,239,406（−50.09%），callsMax 463/215/282/298，smoke 8/8。
