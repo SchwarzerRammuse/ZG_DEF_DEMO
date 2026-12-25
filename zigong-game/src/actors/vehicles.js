@@ -4,6 +4,7 @@
 // V4.0 B1 批次化：车身各材质桶 + 车轮改为共享 InstancedMesh 批次（76 辆车 ~680 Mesh → ~20 批次），
 // 车辆对象退化为只承载位姿/车轮旋转/尾灯颜色的轻量代理 Group，原有 updateCar/traffic 接口不变。
 import { createInstancedBatch } from '../render/instanced-batch.js';
+import { PARKED_CAR_COUNT, TRAFFIC_COUNT } from '../core/constants.js';
 export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPlayer, getScene, state, getCamShake, setCamShake, groundH, buildingAt, clamp, rand, TAU, lerp, attachHeadlights, mergeStaticGroup, spawnPuff, hitPeds, knockLamp, spawnDebrisBurst, addScore, toast, sfx, LAMPS }) {
   //  VEHICLES
   // =====================================================================
@@ -123,9 +124,8 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
     if (hex === 0xffc43a) return 'stripe';
     return null;
   }
-  // 容量按车数推导并留余量：每车型-材质桶容量 = 停放 58 + 车流 18 + 8 预留（后续加车不溢出）；
-  // 车轮批次 = 4 轮 × (58+18) + 64 预留（16 辆余量）。
-  const PARKED_CAR_COUNT = 58, TRAFFIC_COUNT = 18;
+  // 容量按车数推导并留余量（PARKED_CAR_COUNT / TRAFFIC_COUNT 与 core/constants.js 单一口径）：
+  // 每车型-材质桶容量 = 停放 58 + 车流 18 + 8 预留；车轮批次 = 4 轮 × (58+18) + 64 预留（16 辆余量）。
   const CAR_BATCH_CAP = PARKED_CAR_COUNT + TRAFFIC_COUNT + 8;
   const WHEEL_BATCH_CAP = (PARKED_CAR_COUNT + TRAFFIC_COUNT) * 4 + 64;
   function getCarTemplate(type) {

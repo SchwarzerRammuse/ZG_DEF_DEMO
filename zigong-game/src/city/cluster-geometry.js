@@ -1,6 +1,7 @@
 // V4.0 A1 模块拆分 · city/cluster-geometry：建筑集群几何生成、屋顶细节与脏集群增量重建
 // 原 game.js 的 roofQuad / roofTri / roofBox、buildClusterGeometry、buildClusterMesh、markClusterDirty、flushDirtyClusters 逐字迁出。
-export function createClusterGeometry({ THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, CLUSTER, clusters, dirtyClusters, spatialIndex, BUILD_CELL = 72, TILE_CELLS = 30 }) {
+import { BUILD_CELL, TILE_CELLS } from '../core/constants.js';
+export function createClusterGeometry({ THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, clusters, dirtyClusters, spatialIndex }) {
   // ---------- 屋顶几何辅助（roofMat 顶点色，全部并入 cluster 的第二组材质）----------
   function roofQuad(A, p0, p1, p2, p3, nx, ny, nz, r, g, b) {
     const base = A.pos.length / 3;

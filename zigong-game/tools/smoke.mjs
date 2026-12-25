@@ -126,6 +126,34 @@ const cases = [
     },
   },
   {
+    // R16 P1 回归：夜间连续换乘 58 辆不同停放车（玩家车共享 1 个车灯槽，不再耗尽容量）
+    name: '静态站点版 · 车灯换乘 58 辆',
+    url: pathToFileURL(path.join(root, 'dist/index.html')).href + '?autostart=1&time=2&test=hop&nolock=1',
+    waitFor: () => window.__zgBooted === true && window.__zgCtl && window.__zgCtl.state.mode === 'play' && window.__zgTestOk === 'hop',
+    run: async (page) => {
+      const hop = await page.evaluate(() => window.__zgHop);
+      if (!hop || hop.total < 50 || hop.entered !== hop.total) throw new Error(`换乘回归失败: ${JSON.stringify(hop)}`);
+      await new Promise((r) => setTimeout(r, 350));
+      const read = () => page.evaluate(() => {
+        const cone = window.__zgSceneRef.getObjectByName('car:headCone');
+        const arr = cone.instanceMatrix.array;
+        let on = 0;
+        for (let i = 0; i < cone.count; i++) {
+          const o = i * 16;
+          if (Math.abs(arr[o]) + Math.abs(arr[o + 5]) + Math.abs(arr[o + 10]) > 0) on++;
+        }
+        return { count: cone.count, capacity: cone.instanceMatrix.count, on, inCar: !!window.__zgCtl.player.inCar };
+      });
+      const inside = await read();
+      if (!inside.inCar || inside.count !== 19 || inside.on !== 19 || inside.capacity < 23) throw new Error(`车灯共享槽（车内）异常: ${JSON.stringify(inside)}`);
+      await page.keyboard.press('f');
+      await page.waitForFunction(() => !window.__zgCtl.player.inCar, { timeout: 3000 });
+      await new Promise((r) => setTimeout(r, 350));
+      const outside = await read();
+      if (outside.inCar || outside.on !== 18) throw new Error(`车灯共享槽（下车后）异常: ${JSON.stringify(outside)}`);
+    },
+  },
+  {
     // R10 返工：触屏跳跃（?touch=1 点 #tJump）
     name: '静态站点版 · 触屏跳跃',
     url: pathToFileURL(path.join(root, 'dist/index.html')).href + '?autostart=1&nolock=1&touch=1',

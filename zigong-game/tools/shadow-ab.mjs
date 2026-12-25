@@ -47,9 +47,14 @@ async function shot(indexFile, qs, out) {
     let a = 0x9e3779b9;
     Math.random = function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   });
+  await page.bringToFront();
   await page.goto(pathToFileURL(indexFile).href + '?' + qs, { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction('window.__zgBooted === true', { timeout: 60000 });
-  await sleep(2600);
+  await page.waitForFunction('window.__zgCtl && window.__zgCtl.state.mode === "play"', { timeout: 20000 });
+  // R16 P3-1：等首帧阴影缓存至少推进一帧再截图，避免截到 start 首帧造成假差异
+  const frames0 = await page.evaluate(() => { const c = window.__zgCtl.perf().shadowCache; return c ? c.frames : 0; });
+  await page.waitForFunction((n) => { const c = window.__zgCtl.perf().shadowCache; return !c || c.frames > n; }, { timeout: 8000 }, frames0).catch(() => {});
+  await sleep(600);
   await page.screenshot({ path: out });
   await page.close();
   return errs;

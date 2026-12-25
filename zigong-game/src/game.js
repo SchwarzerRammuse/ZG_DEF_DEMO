@@ -11,7 +11,7 @@ import { createFacadeMaterial } from './render/facade-material.js';
 import { createShadowCache } from './render/shadow-cache.js';
 import { createBuildings } from './city/buildings.js';
 import { createClusterGeometry } from './city/cluster-geometry.js';
-import { createSpatialIndex, BUILD_CELL } from './city/spatial-index.js';
+import { createSpatialIndex } from './city/spatial-index.js';
 import { createLandmarkHelpers } from './city/landmark-helpers.js';
 import { createLandmarkUtils } from './city/landmark-utils.js';
 import { createLandmarks } from './city/landmarks.js';
@@ -380,7 +380,7 @@ const tmpV = null; // created after THREE loads (THREE is loaded as global)
 // =====================================================================
 const effH = (b) => (b.alive ? b.h * (1 - 0.24 * b.stage) : 0);
 const { buildClusterGeometry, buildAllBuildings, buildClusterMesh, resetBuildingBatches, markClusterDirty, flushDirtyClusters, clusterStats } = createClusterGeometry({
-  THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality: () => QUALITY, getFacadeMat: () => facadeMat, getRoofMat: () => roofMat, getScene: () => scene, CLUSTER, clusters, dirtyClusters, spatialIndex, BUILD_CELL, TILE_CELLS: 20,
+  THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality: () => QUALITY, getFacadeMat: () => facadeMat, getRoofMat: () => roofMat, getScene: () => scene, clusters, dirtyClusters, spatialIndex,
 });
 
 // =====================================================================
@@ -598,8 +598,8 @@ function nearestCar(maxDist) {
 
 function enterCar(car) {
   if (player.onDino) dismountDino();
+  attachHeadlights(car.model, car.type, true);   // R16 P1：玩家车走共享灯槽，不按换车次数占槽；先挂灯成功再置 occupied
   car.occupied = true; car.speed = 0; car.vx = 0; car.vz = 0; car.steer = 0; car.roll = 0; car.pitch = 0; car.smokeT = 0; car.prevVF = 0;
-  if (!car.model.userData.lights) attachHeadlights(car.model, car.type);   // V3.8.1 上车时再挂车灯
   player.inCar = car;
   player.model.visible = false;
   player.vy = 0; player.grounded = true; player.jumpBuf = 0; keys[' '] = false;  // 空格是手刹：上车时清掉，避免误触发
@@ -1217,7 +1217,7 @@ async function boot() {
   if (postBtn) { postBtn.textContent = '后处理：' + (postEnabled ? '开' : '关'); postBtn.addEventListener('click', () => togglePostFX()); }
   const lookBtn0 = $('btnPauseLook');
   if (lookBtn0) lookBtn0.addEventListener('click', () => { toggleLookMode(); lookBtn0.textContent = '鼠标视角：' + (state.freeLook ? '自由' : '指针锁定'); });
-  $('btnPauseRestart').addEventListener('click', () => { pauseScreen.hidden = true; state.mode = 'play'; state.score = 0; state.destroyed = 0; state.kills = 0; state.lanterns = 0; state.waveActive = false; state.wave = 0; for (const m of monsters) scene.remove(m.model); monsters.length = 0; for (const p of pickups) { p.taken = false; p.group.visible = true; } for (const b of buildings) { b.alive = true; b.hp = b.hpMax; b.stage = 0; } resetBuildingBatches(); teleportTo(LM[0].x, LM[0].z, true); resumeGame(); toast('街区已重置', 'mint'); });
+  $('btnPauseRestart').addEventListener('click', () => { pauseScreen.hidden = true; state.mode = 'play'; state.score = 0; state.destroyed = 0; state.kills = 0; state.lanterns = 0; state.waveActive = false; state.wave = 0; for (const m of monsters) scene.remove(m.model); monsters.length = 0; for (const p of pickups) { p.taken = false; p.group.visible = true; } for (const b of buildings) { b.alive = true; b.hp = b.hpMax; b.stage = 0; } for (const c of cars) c.occupied = false; resetBuildingBatches(); teleportTo(LM[0].x, LM[0].z, true); resumeGame(); toast('街区已重置', 'mint'); });
   // pause when map screen closed with Esc handled in keydown
 
   lastFrame = performance.now();
@@ -1260,6 +1260,20 @@ async function boot() {
       else if (testMode === 'car') {
         const c = cars[0];
         if (c) { player.pos.set(c.x + 2, groundH(c.x + 2, c.z + 2), c.z + 2); enterCar(c); keys['w'] = true; }
+      } else if (testMode === 'hop') {
+        // R16 P1 回归：连续换乘全部停放车（不再受车灯槽容量限制），最后停在最后一辆车上，
+        // 供 smoke 校验夜间共享灯槽 on=18→19 与下车后回到 18。
+        const total = cars.length;
+        let entered = 0;
+        for (let i = 0; i < total; i++) {
+          const c = cars[i];
+          player.pos.set(c.x + 2, groundH(c.x + 2, c.z + 2), c.z + 2);
+          enterCar(c);
+          if (player.inCar === c) entered++;
+          if (i < total - 1) exitCar();
+        }
+        window.__zgHop = { total, entered };
+        window.__zgTestOk = 'hop';
       }
     }, 1400);
   }

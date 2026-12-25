@@ -1,14 +1,18 @@
 // V4.0 A1 模块拆分 · world/scenery：行道树/路灯 InstancedMesh 合批、路灯光斑与车辆头灯
 // 原 game.js 的 LAMPS / lampMeshes / lampPoolMat / lampPoolMesh / headCone* / headPool* / carLights
 // 与 buildScenery / attachHeadlights / updateCarLights 逐字迁出。
-// V4.0 B1：车灯（锥形光束 + 地面光斑）由每车 2 Mesh 改为两支 InstancedMesh 批次（容量 32：18 AI + 玩家当前车 + 余量）。
+// V4.0 B1：车灯（锥形光束 + 地面光斑）由每车 2 Mesh 改为两支 InstancedMesh 批次。
+// R16 返工：AI 车流各占专用槽，玩家车改用 1 个共享槽（按当前 player.inCar 动态写入），避免换乘不同停放车耗尽容量。
 import { createInstancedBatch } from '../render/instanced-batch.js';
+import { TRAFFIC_COUNT } from '../core/constants.js';
 export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, buildingAt, pointInPoly, isInWater, BR, bridgeDeckAt, TN_SEGS, inTunnel, getQuality, getScene, getState, getPlayer, TIME_MODES, makeCanvas, makeGlowTexture, makeBeamTexture, knockLamp, LAMPS }) {
   let lampGlowMat = null, lampMeshes = null, lampPoolMat = null, lampPoolMesh = null;
   let headConeGeo = null, headPoolGeo = null, headConeMat = null, headPoolMat = null;
   const carLights = [];
   let headConeBatch = null, headPoolBatch = null;
-  const HEADLIGHT_CAP = 32;   // 18 AI 车流 + 玩家当前 1 辆 + 13 余量
+  let playerLight = null;                 // 玩家当前车共享灯槽（不随不同停放车累加）
+  let playerConeSlot = -1, playerPoolSlot = -1;
+  const HEADLIGHT_CAP = TRAFFIC_COUNT + 1 + 4;   // 18 AI 专用槽 + 1 玩家共享槽 + 4 余量
   const _hlZero = new THREE.Matrix4().makeScale(0, 0, 0);
   const _hlM = new THREE.Matrix4();
   // =====================================================================
@@ -160,7 +164,14 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
     headConeBatch.mesh.visible = false; headPoolBatch.mesh.visible = false;
     getScene().add(headConeBatch.mesh); getScene().add(headPoolBatch.mesh);
   }
-  function attachHeadlights(g, type) {
+  function ensurePlayerLightSlot() {
+    if (playerConeSlot >= 0) return;
+    playerConeSlot = headConeBatch.alloc();
+    playerPoolSlot = headPoolBatch.alloc();
+    headConeBatch.setMatrixAt(playerConeSlot, _hlZero);
+    headPoolBatch.setMatrixAt(playerPoolSlot, _hlZero);
+  }
+  function attachHeadlights(g, type, shared = false) {
     if (!headConeGeo) {
       headConeGeo = new THREE.ConeGeometry(2.9, 13, 14, 1, true);
       headConeGeo.rotateX(-Math.PI / 2);
@@ -176,6 +187,23 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
       new THREE.Quaternion(),
       new THREE.Vector3(7.2, 1, 11.5),
     );
+    if (shared) {
+      // 玩家车：固定共享 1 个槽，不随进入过的不同停放车增长；enterCar 每次都会调用本函数，
+      // 以把共享槽切换到当前车（复用同一车型时 local 矩阵也可能不同）。
+      ensurePlayerLightSlot();
+      if (playerLight) {
+        if (playerLight.shown) {
+          headConeBatch.setMatrixAt(playerConeSlot, _hlZero);
+          headPoolBatch.setMatrixAt(playerPoolSlot, _hlZero);
+          playerLight.shown = false;
+        }
+        playerLight.model = g; playerLight.coneLocal = coneLocal; playerLight.poolLocal = poolLocal;
+      } else {
+        playerLight = { model: g, shared: true, coneLocal, poolLocal, shown: false };
+      }
+      g.userData.lights = { model: g, always: false, shared: true, coneLocal, poolLocal };
+      return;
+    }
     const entry = {
       model: g, always: false,
       coneSlot: headConeBatch.alloc(), poolSlot: headPoolBatch.alloc(),
@@ -186,9 +214,9 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
     carLights.push(entry);
     g.userData.lights = entry;
   }
-  // 只在夜间 / 黄昏点亮：AI 车流（always）+ 玩家当前驾驶的车；每帧只对 on 的实例写 model.matrixWorld × 局部矩阵
+  // 只在夜间 / 黄昏点亮：AI 车流（always）+ 玩家当前驾驶的车（共享槽）；每帧只对 on 的实例写 model.matrixWorld × 局部矩阵
   function updateCarLights() {
-    if (!carLights.length || !headConeBatch) return;
+    if (!headConeBatch) return;
     const T = TIME_MODES[getState().timeIdx];
     const nk = T.night >= 0.5 ? 1 : (T.night > 0.15 ? 0.5 : 0);
     const pcModel = getPlayer() && getPlayer().inCar ? getPlayer().inCar.model : null;
@@ -206,6 +234,20 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
         headConeBatch.setMatrixAt(cl.coneSlot, _hlZero);
         headPoolBatch.setMatrixAt(cl.poolSlot, _hlZero);
         cl.shown = false;
+      }
+    }
+    if (playerLight) {
+      const on = nk > 0 && playerLight.model === pcModel;
+      if (on) {
+        anyOn = true;
+        playerLight.model.updateMatrixWorld();
+        headConeBatch.setMatrixAt(playerConeSlot, _hlM.multiplyMatrices(playerLight.model.matrixWorld, playerLight.coneLocal));
+        headPoolBatch.setMatrixAt(playerPoolSlot, _hlM.multiplyMatrices(playerLight.model.matrixWorld, playerLight.poolLocal));
+        playerLight.shown = true;
+      } else if (playerLight.shown) {
+        headConeBatch.setMatrixAt(playerConeSlot, _hlZero);
+        headPoolBatch.setMatrixAt(playerPoolSlot, _hlZero);
+        playerLight.shown = false;
       }
     }
     const vis = nk > 0 && anyOn;

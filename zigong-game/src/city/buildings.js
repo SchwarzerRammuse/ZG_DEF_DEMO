@@ -1,6 +1,7 @@
 // V4.0 A1 模块拆分 · city/buildings：建筑记录、90 m 网格索引与 cluster 分桶
 // 原 game.js 的 TYPE_PALETTE / STYLE_METRICS / hash01 / buildings / bGrid / clusters / dirtyClusters / CELL / CLUSTER
 // 与 prepareBuildings / buildingsNear / buildingAt 逐字迁出；依赖注入 DATA / clamp / pointInPoly。
+import { BUILD_CELL } from '../core/constants.js';
 export function createBuildings({ DATA, clamp, pointInPoly }) {
   const TYPE_PALETTE = [
     [[214, 205, 190], [204, 198, 188], [194, 198, 203], [224, 216, 200], [184, 176, 164], [212, 208, 196], [186, 174, 158]], // res
@@ -19,7 +20,7 @@ export function createBuildings({ DATA, clamp, pointInPoly }) {
   const bGrid = new Map();          // 90m grid: cell -> [indices]
   const clusters = new Map();       // V4.0 B1：72 m cell（与 A4 空间索引同口径）-> {key, ids, mesh(仅损伤 overlay)}
   const dirtyClusters = new Set();
-  const CELL = 90, CLUSTER = 72;   // V3.8.1 建造网格 90 m；V4.0 B1 建筑批次/脏重建单元由 640 m 改为 72 m cell
+  const CELL = 90, CLUSTER = BUILD_CELL;   // V3.8.1 建造网格 90 m；V4.0 B1 建筑批次/脏重建单元与 A4 共用 BUILD_CELL（72 m）
   let minX = -8500, maxX = 7800, minZ = -11000, maxZ = 8200;
 
   function prepareBuildings() {

@@ -1,5 +1,6 @@
 // V4.0 A4 空间索引（B1 同轮落地）：72 m cell 建筑统计 + 运行期 frustumCulled 清单（只读审计，不改渲染）。
-export const BUILD_CELL = 72;
+import { BUILD_CELL } from '../core/constants.js';
+export { BUILD_CELL };
 export function createSpatialIndex() {
   const cells = new Map();
   let buildings = 0, tris = 0, facadeTris = 0, roofTris = 0, verts = 0;

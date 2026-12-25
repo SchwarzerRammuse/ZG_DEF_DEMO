@@ -3589,6 +3589,15 @@ vec3 winGlow = vec3(0.0);
     return { init, markDirty, tick, stats };
   }
 
+  // src/core/constants.js
+  var REBUILD_HOLD_SEC = 0.8;
+  var JUMP_BUFFER_SEC = 0.18;
+  var AUDIO_MASTER_GAIN = 0.2;
+  var BUILD_CELL = 72;
+  var TILE_CELLS = 20;
+  var PARKED_CAR_COUNT = 58;
+  var TRAFFIC_COUNT = 18;
+
   // src/city/buildings.js
   function createBuildings({ DATA, clamp, pointInPoly: pointInPoly2 }) {
     const TYPE_PALETTE = [
@@ -3616,7 +3625,7 @@ vec3 winGlow = vec3(0.0);
     const bGrid = /* @__PURE__ */ new Map();
     const clusters = /* @__PURE__ */ new Map();
     const dirtyClusters = /* @__PURE__ */ new Set();
-    const CELL = 90, CLUSTER = 72;
+    const CELL = 90, CLUSTER = BUILD_CELL;
     let minX = -8500, maxX = 7800, minZ = -11e3, maxZ = 8200;
     function prepareBuildings() {
       const seen = /* @__PURE__ */ new Set();
@@ -3754,7 +3763,7 @@ vec3 winGlow = vec3(0.0);
   }
 
   // src/city/cluster-geometry.js
-  function createClusterGeometry({ THREE: THREE2, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, CLUSTER, clusters, dirtyClusters, spatialIndex, BUILD_CELL: BUILD_CELL2 = 72, TILE_CELLS = 30 }) {
+  function createClusterGeometry({ THREE: THREE2, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, clusters, dirtyClusters, spatialIndex }) {
     function roofQuad(A, p0, p1, p2, p3, nx, ny, nz, r, g, b) {
       const base = A.pos.length / 3;
       A.pos.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], p3[0], p3[1], p3[2]);
@@ -4312,7 +4321,7 @@ vec3 winGlow = vec3(0.0);
       dirtyClusters.clear();
     }
     function markClusterDirty(b) {
-      const ck = `${Math.floor(b.cx / BUILD_CELL2)},${Math.floor(b.cz / BUILD_CELL2)}`;
+      const ck = `${Math.floor(b.cx / BUILD_CELL)},${Math.floor(b.cz / BUILD_CELL)}`;
       const cl = clusters.get(ck);
       if (cl) dirtyClusters.add(cl);
     }
@@ -4334,9 +4343,9 @@ vec3 winGlow = vec3(0.0);
         }
       }
       return {
-        cellSize: BUILD_CELL2,
+        cellSize: BUILD_CELL,
         tileCells: TILE_CELLS,
-        tileSize: BUILD_CELL2 * TILE_CELLS,
+        tileSize: BUILD_CELL * TILE_CELLS,
         buildingCells: clusters.size,
         baseTiles: baseTiles.length,
         baseMeshes: baseTiles.reduce((n, t) => n + (t.facadeMesh ? 1 : 0) + (t.roofMesh ? 1 : 0), 0),
@@ -4353,7 +4362,6 @@ vec3 winGlow = vec3(0.0);
   }
 
   // src/city/spatial-index.js
-  var BUILD_CELL = 72;
   function createSpatialIndex() {
     const cells = /* @__PURE__ */ new Map();
     let buildings = 0, tris = 0, facadeTris = 0, roofTris = 0, verts = 0;
@@ -7636,7 +7644,9 @@ vec3 winGlow = vec3(0.0);
     let headConeGeo = null, headPoolGeo = null, headConeMat = null, headPoolMat = null;
     const carLights = [];
     let headConeBatch = null, headPoolBatch = null;
-    const HEADLIGHT_CAP = 32;
+    let playerLight = null;
+    let playerConeSlot = -1, playerPoolSlot = -1;
+    const HEADLIGHT_CAP = TRAFFIC_COUNT + 1 + 4;
     const _hlZero = new THREE2.Matrix4().makeScale(0, 0, 0);
     const _hlM = new THREE2.Matrix4();
     function buildScenery() {
@@ -7823,7 +7833,14 @@ vec3 winGlow = vec3(0.0);
       getScene().add(headConeBatch.mesh);
       getScene().add(headPoolBatch.mesh);
     }
-    function attachHeadlights(g, type) {
+    function ensurePlayerLightSlot() {
+      if (playerConeSlot >= 0) return;
+      playerConeSlot = headConeBatch.alloc();
+      playerPoolSlot = headPoolBatch.alloc();
+      headConeBatch.setMatrixAt(playerConeSlot, _hlZero);
+      headPoolBatch.setMatrixAt(playerPoolSlot, _hlZero);
+    }
+    function attachHeadlights(g, type, shared = false) {
       if (!headConeGeo) {
         headConeGeo = new THREE2.ConeGeometry(2.9, 13, 14, 1, true);
         headConeGeo.rotateX(-Math.PI / 2);
@@ -7840,6 +7857,23 @@ vec3 winGlow = vec3(0.0);
         new THREE2.Quaternion(),
         new THREE2.Vector3(7.2, 1, 11.5)
       );
+      if (shared) {
+        ensurePlayerLightSlot();
+        if (playerLight) {
+          if (playerLight.shown) {
+            headConeBatch.setMatrixAt(playerConeSlot, _hlZero);
+            headPoolBatch.setMatrixAt(playerPoolSlot, _hlZero);
+            playerLight.shown = false;
+          }
+          playerLight.model = g;
+          playerLight.coneLocal = coneLocal;
+          playerLight.poolLocal = poolLocal;
+        } else {
+          playerLight = { model: g, shared: true, coneLocal, poolLocal, shown: false };
+        }
+        g.userData.lights = { model: g, always: false, shared: true, coneLocal, poolLocal };
+        return;
+      }
       const entry = {
         model: g,
         always: false,
@@ -7855,7 +7889,7 @@ vec3 winGlow = vec3(0.0);
       g.userData.lights = entry;
     }
     function updateCarLights() {
-      if (!carLights.length || !headConeBatch) return;
+      if (!headConeBatch) return;
       const T = TIME_MODES[getState().timeIdx];
       const nk = T.night >= 0.5 ? 1 : T.night > 0.15 ? 0.5 : 0;
       const pcModel = getPlayer() && getPlayer().inCar ? getPlayer().inCar.model : null;
@@ -7876,6 +7910,20 @@ vec3 winGlow = vec3(0.0);
           headConeBatch.setMatrixAt(cl.coneSlot, _hlZero);
           headPoolBatch.setMatrixAt(cl.poolSlot, _hlZero);
           cl.shown = false;
+        }
+      }
+      if (playerLight) {
+        const on = nk > 0 && playerLight.model === pcModel;
+        if (on) {
+          anyOn = true;
+          playerLight.model.updateMatrixWorld();
+          headConeBatch.setMatrixAt(playerConeSlot, _hlM.multiplyMatrices(playerLight.model.matrixWorld, playerLight.coneLocal));
+          headPoolBatch.setMatrixAt(playerPoolSlot, _hlM.multiplyMatrices(playerLight.model.matrixWorld, playerLight.poolLocal));
+          playerLight.shown = true;
+        } else if (playerLight.shown) {
+          headConeBatch.setMatrixAt(playerConeSlot, _hlZero);
+          headPoolBatch.setMatrixAt(playerPoolSlot, _hlZero);
+          playerLight.shown = false;
         }
       }
       const vis = nk > 0 && anyOn;
@@ -8164,7 +8212,6 @@ vec3 winGlow = vec3(0.0);
       if (hex === 16761914) return "stripe";
       return null;
     }
-    const PARKED_CAR_COUNT = 58, TRAFFIC_COUNT = 18;
     const CAR_BATCH_CAP = PARKED_CAR_COUNT + TRAFFIC_COUNT + 8;
     const WHEEL_BATCH_CAP = (PARKED_CAR_COUNT + TRAFFIC_COUNT) * 4 + 64;
     function getCarTemplate(type) {
@@ -9533,11 +9580,6 @@ vec3 winGlow = vec3(0.0);
     }
     return { initDebris, spawnDebris, spawnDebrisBurst, spawnBuildingCollapse, initFx, spawnPuff, spawnFlashLight, spawnExplosionFx, spawnFx, updateFx, spawnDust, initProjectiles, fireProjectile, updateProjectiles, explode, spawnMonster, damageMonster, updateMonsters, spawnPickups, monsters };
   }
-
-  // src/core/constants.js
-  var REBUILD_HOLD_SEC = 0.8;
-  var JUMP_BUFFER_SEC = 0.18;
-  var AUDIO_MASTER_GAIN = 0.2;
 
   // src/audio/sfx.js
   function createAudio({ state }) {
@@ -11456,12 +11498,9 @@ vec3 winGlow = vec3(0.0);
       getFacadeMat: () => facadeMat,
       getRoofMat: () => roofMat,
       getScene: () => scene,
-      CLUSTER,
       clusters,
       dirtyClusters,
-      spatialIndex,
-      BUILD_CELL,
-      TILE_CELLS: 20
+      spatialIndex
     });
     function makeSign(text, sub, w, h, bg, fg) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeSignTexture(text, sub, bg, fg), transparent: true, depthWrite: false }));
@@ -11778,6 +11817,7 @@ vec3 winGlow = vec3(0.0);
     }
     function enterCar(car) {
       if (player.onDino) dismountDino();
+      attachHeadlights(car.model, car.type, true);
       car.occupied = true;
       car.speed = 0;
       car.vx = 0;
@@ -11787,7 +11827,6 @@ vec3 winGlow = vec3(0.0);
       car.pitch = 0;
       car.smokeT = 0;
       car.prevVF = 0;
-      if (!car.model.userData.lights) attachHeadlights(car.model, car.type);
       player.inCar = car;
       player.model.visible = false;
       player.vy = 0;
@@ -12639,6 +12678,7 @@ void main(){
           b.hp = b.hpMax;
           b.stage = 0;
         }
+        for (const c of cars) c.occupied = false;
         resetBuildingBatches();
         teleportTo(LM[0].x, LM[0].z, true);
         resumeGame();
@@ -12691,6 +12731,18 @@ void main(){
               enterCar(c);
               keys["w"] = true;
             }
+          } else if (testMode === "hop") {
+            const total = cars.length;
+            let entered = 0;
+            for (let i = 0; i < total; i++) {
+              const c = cars[i];
+              player.pos.set(c.x + 2, groundH(c.x + 2, c.z + 2), c.z + 2);
+              enterCar(c);
+              if (player.inCar === c) entered++;
+              if (i < total - 1) exitCar();
+            }
+            window.__zgHop = { total, entered };
+            window.__zgTestOk = "hop";
           }
         }, 1400);
       }
