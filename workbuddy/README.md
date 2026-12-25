@@ -64,7 +64,7 @@ workbuddy/
 1. 先读本文件 → `SKILLS.md` → `进度主文件.md` 最新一条 → `reviews/` 里最近一份评审意见。
 2. 核对仓库最新提交与 `下一步开发计划.md` 顶部「最新现状总览」，确认当前版本号与开发进度（豆包 work 可能已推进若干版本）。
 3. 需要 SSH 推送时：`ssh -T git@github.com` 自检（应返回 `Hi SchwarzerRammuse!`），远端必须是 `git@github.com:SchwarzerRammuse/ZG_DEF_DEMO.git`，**不要改用 HTTPS**。
-4. 在线资料库（2026-12-25 09:33 拍板）：**唯一主文件节点 `R19F732FxRdJVdojhEwuWg`**（`守护盐都_工作进度主文件_2026-12-23`，deck 账号个人空间 `yLX7B8BQY18UfTrvwLD6AX`），链接 <https://www.workbuddy.cn/space/d/R19F732FxRdJVdojhEwuWg>，已含 R1–R13。Nacht 已提交添加到 deck 在线资料库的权限请求，两个 session **今后都同步到 `R19F…`**；Nacht 节点 `JWRpxzTTWGeULRnUqiA5sL` 自 2026-12-25 09:33 起停用、不再写入（其内容停在 R10，仅作历史）。同步按第 2 节第 6 条执行。
+4. 在线资料库（2026-12-25 09:33 拍板）：**唯一主文件节点 `R19F732FxRdJVdojhEwuWg`**（`守护盐都_工作进度主文件_2026-12-23`，deck 账号个人空间 `yLX7B8BQY18UfTrvwLD6AX`），链接 <https://www.workbuddy.cn/space/d/R19F732FxRdJVdojhEwuWg>，已含 R1–R13。Nacht 已提交添加到 deck 在线资料库的权限请求，2026-12-25 09:40 用户明确**授权范围为整个资料库 / 空间 `yLX7B8BQY18UfTrvwLD6AX`（非单文档）**，需用户在 WorkBuddy 界面授予 Nacht 协作成员（editor+）；两个 session **今后都同步到 `R19F…`**；Nacht 节点 `JWRpxzTTWGeULRnUqiA5sL` 自 2026-12-25 09:33 起停用、不再写入（其内容停在 R10，仅作历史）。同步按第 2 节第 6 条执行。
 5. 遵循「写入即提交、不再二次确认」的约定（2026-12-24 14:22 修订）；不要直接改 `src/game.js` 等开发代码（Reviewer 只提意见；用户明确要求修改时除外）。
 
 ## 5. Git / SSH 约定

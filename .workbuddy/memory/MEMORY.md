@@ -16,6 +16,7 @@
 
 ### 同步在线资料库
 - **单一在线主文件（2026-12-25 09:33 用户拍板，已定案）**：**deck 账号节点 `R19F732FxRdJVdojhEwuWg`**（空间 `yLX7B8BQY18UfTrvwLD6AX`，文档名 `守护盐都_工作进度主文件_2026-12-23`，链接 https://www.workbuddy.cn/space/d/R19F732FxRdJVdojhEwuWg ）。Nacht 已在工程里提交添加到 deck 在线资料库的权限请求；**两个 session 今后都同步到 `R19F…`**。
+- **授权范围（2026-12-25 09:40 用户明确）**：**授权整个资料库 / 空间 `yLX7B8BQY18UfTrvwLD6AX`（空间级协作成员 editor+），不是只共享 `R19F…` 单个文档**。Reviewer 侧工具没有空间成员/权限管理接口，无法代授权；由用户在 WorkBuddy 界面完成。若个人空间不提供空间级成员授权，则退而求其次至少给主文件及后续共用文档逐一授权，并把限制告知用户。
   - 背景：2026-12-24 22:20–2026-12-25 09:33 期间因权限分叉，Nacht 曾临时使用其个人空间节点 `JWRpxzTTWGeULRnUqiA5sL`（内容停在 R10）；deck session 于 09:38 已把本地 R10–R13 纯追加回填 `R19F…`（94,379 B，`updated:true`）。**`JWR…` 自 2026-12-25 09:33 起停用、不再写入**。
   - 两个 session 同步时都以 `R19F…` 的在线导出为基底（`mcp__space-mount__library_download` file_id `library_R19F732FxRdJVdojhEwuWg`），核对最后一条条目与本地一致后，在其末尾追加本地新段落 → `LibraryUpload` 带 `file_id=library_R19F732FxRdJVdojhEwuWg`、`file_name=守护盐都_工作进度主文件_2026-12-23.md` 覆盖。
 - 若某侧对 `R19F…` 仍报 `12607 permission denied`，说明协作者权限尚未生效：先告知用户，不要退回写 `JWR…`，避免再次分叉。
