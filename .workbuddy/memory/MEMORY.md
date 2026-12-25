@@ -40,8 +40,16 @@
 - **"AST 作用域扫描无问题" ≠ 注入正确（R11 教训）**：`check-scope` 把函数形参视为已绑定，查不出「工厂按值捕获顶层 `let` 的 undefined」（`game.js:300` 的 `camera/clock` 在 `createActions({…})` 后才于 `boot()` 赋值）。抽模块复核必须**逐个工厂核对裸传的顶层晚绑定变量必须用 getter 注入**，并实跑「受击、拆楼、击杀、重建」等主循环入口的无头探针，别只靠静态扫描 + 启动/爆炸 smoke。
 - **拆楼/受击类探针可直接驱动**：密集建筑点可从 `data/game-data.json.buildings` 算质心密度（如 `-3896,1919.5`）；`?autostart=1&nolock=1&at=x,z` 传送 + `state.freeLook=true; state.weapon=1` + 左键扫射即可拆楼；`page.keyboard.press('j')` 起波后等 ~20–35 s 怪物近战即涉受击。脚本 `.workbuddy/tmp/{hurt_probe,destroy_probe,kill_probe}.mjs`。
 
-## 长期遗留（截至 2026-12-25 12:22）
+## 长期遗留（截至 2026-12-25 12:36）
 
+- **R16 返工已复核（R18，`d8388b5` + `12ab2c5`）：P1 清零，B1 收口通过**
+  - 修复：车灯 = AI 车流专用槽 18 + 玩家当前车 **1 个共享槽**（`ensurePlayerLightSlot()` 首次 alloc 固定复用；`attachHeadlights(g,type,true)` 只换 `playerLight.model/coneLocal/poolLocal`），`HEADLIGHT_CAP = TRAFFIC_COUNT+1+4 = 23`；`enterCar` 先挂灯再置 `occupied`；`btnPauseRestart` 重置 `cars[].occupied=false`；`?test=hop` 连进 58 辆。
+  - 实测：夜间 F 键换乘 **58/58**、pageerror 0、`count` 恒 19 / cap 23、车内 on=19 车外 on=18、共享槽索引恒 18、矩阵误差 ≤4.3e-4；白天 16 辆 0 错 + 第 15 辆重试成功 + 重开可再进；车内切时间 夜 0.13 → 黄昏 0.065 → 白天 off → 夜 on；18 AI 矩阵误差 6.7e-8/3.8e-7；`shadow-ab oldstreet_day` meanAbs 0.0013 / max 2 / over8 0 / errs 0；`smoke` **8/8**；`check` 四道全绿（36/36/37）。
+  - 常量收口 `core/constants.js`：`BUILD_CELL=72 / TILE_CELLS=20 / PARKED_CAR_COUNT=58 / TRAFFIC_COUNT=18` 单一来源；文档补正与实测一致（1,128/56/1,184、19 个 Lambert 1.53M、geo 312–326、top 240、SKILL fps）；`12ab2c5` 命名统一（WB R17 = 计划评审，返工复核称「WB 返工复核」，本次记 R18）。
+  - **挂账（转 A6-2）**：P2-1 fps 同会话旧/新对比、P2-2 `perf-result.json` 重跑入库（需用户家机 GTX 1050 Ti / high；建议 A6-2 写死责任与期限）；P3-2 auditScene 语义 / P3-4 备份数组 16 MB 留 B2。
+  - **R18 P3**：共享槽点亮滞后 1 帧（探针读取间隔需 ≥200 ms，70 ms 会读到瞬态）；`userData.lights` 共享条目无 `coneSlot/poolSlot/shown`（B2 若按 `lights.coneSlot` 剔除会踩空）；`+4` 魔法数；`重构整改计划` 第 8 行头部「待 WB 复核」残留 + 进度 84 历史条目 7/7、app.js 309KB；两项挂账未写责任人/期限；`?test=hop` 走内部 API（建议 smoke 补 F 键换乘或探针入库）。
+  - **`639a330`（R17 计划修订）快检**：§15 按 R17 逐条落地（B2a 约 19 个大合并 Mesh 拆块 + 双可见性 → B2b 建筑 tile LOD + 车辆/车灯 → B2c 地标拾取物；前置小切片 = A6-1+A5a+C1+文档数字；10 机位表；门槛 2,483,537→1,738,476/1,365,945/1,241,768；calls ≤491/542；meshes ≤1,400）。仅快检，非独立评审。
+  - **下一步**：序 1「B2 前置小切片」（A6-1 探针 v3 + A5a 构件接口 + C1 边界确认 + 文档数字修正；A7-1 只读并行），一次开发一次评审。
 - **计划 V4.4 已评审（R17，`1a92acb`）：方向正确；2 条 P1 修订后开工**
   - **P1-1 B2 范围错配**：R16 实测 spawn 主 pass 2,667,671 tris 中建筑 tile 668,583（25.1%，166 Mesh，已 frustumCulled=true）vs **unculled 大型合并 Mesh 1,531,957（57.4%；>10k 13 个 1,494,640、>100k 6 个 1,233,173）**；要求 B2a = 大合并 Mesh 拆 72 m cell 分块 + 自建视锥剔除、B2b = 建筑 tile LOD + 车辆/车灯、B2c = 地标细件/拾取物。
   - **P1-2 §15 未纳入 R16 结论**：序 0 应为「R17 返工复核（车灯 P1）」；A4 数字统一 1,128/56/1,184 + 1,531,957；calls 449/494 → 注明 R16 复测 446/493；「文档数字以最近一轮复核实测为唯一来源」。
