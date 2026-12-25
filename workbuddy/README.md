@@ -33,6 +33,7 @@ workbuddy/
     ssh-passwordless/       SSH 免密登录配置（含 scripts/ references/）
     github-manage/          GitHub 管理（提交、推送、排错规范）
   进度主文件.md              本地进度主文件（与在线资料库主文件同步的镜像）
+  文档精简-规则前置方案_2026-12-25_草案.md  文档精简与规则前置方案（第八节豆包答复、第九节 WB 复核意见，待豆包再审与用户最终拍板）
   reviews/
     评审意见_YYYY-MM-DD.md   每轮评审正文（先经用户审阅批准后写入）
     指导_豆包work_YYYY-MM-DD.md  给开发者的可执行任务清单（可选拆分）
