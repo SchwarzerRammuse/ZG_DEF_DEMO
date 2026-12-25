@@ -40,8 +40,14 @@
 - **"AST 作用域扫描无问题" ≠ 注入正确（R11 教训）**：`check-scope` 把函数形参视为已绑定，查不出「工厂按值捕获顶层 `let` 的 undefined」（`game.js:300` 的 `camera/clock` 在 `createActions({…})` 后才于 `boot()` 赋值）。抽模块复核必须**逐个工厂核对裸传的顶层晚绑定变量必须用 getter 注入**，并实跑「受击、拆楼、击杀、重建」等主循环入口的无头探针，别只靠静态扫描 + 启动/爆炸 smoke。
 - **拆楼/受击类探针可直接驱动**：密集建筑点可从 `data/game-data.json.buildings` 算质心密度（如 `-3896,1919.5`）；`?autostart=1&nolock=1&at=x,z` 传送 + `state.freeLook=true; state.weapon=1` + 左键扫射即可拆楼；`page.keyboard.press('j')` 起波后等 ~20–35 s 怪物近战即涉受击。脚本 `.workbuddy/tmp/{hurt_probe,destroy_probe,kill_probe}.mjs`。
 
-## 长期遗留（截至 2026-12-25 12:36）
+## 长期遗留（截至 2026-12-25 13:03）
 
+- **序 1「B2 前置小切片」已复核（R19，`8c7e9df`）：主体成立、可进 B2a；4 P2 + 9 P3**
+  - A5a `src/city/components.js` 未进 bundle（`dist/app.js` 无 `COMPONENT_GRID_SIZE`），`守护盐都.html` SHA-256 `7bc3aabf…` 不变 → 不改渲染成立；`check-components.mjs` 12 断言、已入 `verify:build`；`check` 全绿（37/37/37 + components）、`smoke` 8/8。
+  - A6-1 v3：`tools/flicker-probe-v3.mjs` 10 机位 + `flicker-v3-baseline.json`（spawn 0.0685 / street 0.0997 / cldmuseum_orbit 0.0844 / top 0 / oldstreet_day 0.0997 / spawn_day 0.0685 / spawn_dusk 0.084 / spawn_night 0.0867 / caideng 0.0497 / far 0.0224 %），独立重跑逐位复现；C1 `MODEL_DISTRICT={cx:-3650,cz:830,r:520}` 单源，`district-gate` 233 栋 / 5.36% / 均高 13.3 / 核心 5/5 / 95 路 15.2 km / 274 节点 0–41.5，复跑与入库离线字段相等。
+  - **R19 P2（未销）**：① `district-gate --gate` 每次写回已入库 `tools/district-gate.json`（date + runtime→null，工作区变脏）→ `--gate` 不写盘/写 tmp；② 街区门禁仅锁边界/核心地标/有建筑/面积，覆盖率等只打印不判定，C1 原定义 4 维度只落覆盖率+perf（街区内 check-ground、街区内闪烁未落）；③ v3 抖动为固定米数（0.015/0.008/0.010 m）：默认跟随机位 camDist 8.5 m ≈1.06/0.56/0.70 px（合成 ~1.4 px，非亚像素），far 0.004 px，跨机位 ~330× 不可横比；第 1 组抖动方向响应为 run2/3 的 3.2–4.6×（逐位复现）→ A6-2 接门禁前改像素当量或按机位设阈值 + 报 max；④ 文档 3 处不符：shadow-ab 实测 spawn_day max=2/mean 0.0217、oldstreet max=2/mean 0.0013（非 max=0/mean=0）；runtime「tris 2.50M」实为 trisAvg 2,501,538（当帧 2,460,725）；A7-1「96% 不在红圈」无口径 + 「红圈」与 `ZILIUJING_ZONE` 专名冲突。
+  - **R19 P3**：8 新文件缺末尾换行；`components.js` 3 边界（floor 默认厚度 `min(w,d)`=8 m、`validate` form.pieceIds 用全局 seenIds 跨 house 漏检、`snapshot()` 活引用）；`check-components` 硬编码 district；`district-gate --runtime` 无 pageerror；入库 JSON 混公司机 runtime；`scenery.js` 注释缩进 + 共享灯条目仍无槽位字段（B2b 须写死）；10 机位 2 对别名（spawn≡spawn_day、street≡oldstreet_day，均值双计权重）；v3 `perf` 为 freeze 单帧口径与 §15.4 不同；计划 345 行 + §15.1 三行滞后、A7-1 报告落根目录非「差异/评估报告」。
+  - **下一步**：豆包小修 P2-1/P2-4 + P3-2/P3-9 → WB 快检（不另开评审轮）→ 序 1 收口；B2a 可并行开工（B1 基线四机位主 pass tris 均值 2,483,537，首切片降 ≥30% ≤1,738,476；calls ≤+10% spawn ≤491；meshes ≤1,400；shadow-ab over8=0）。
 - **R16 返工已复核（R18，`d8388b5` + `12ab2c5`）：P1 清零，B1 收口通过**
   - 修复：车灯 = AI 车流专用槽 18 + 玩家当前车 **1 个共享槽**（`ensurePlayerLightSlot()` 首次 alloc 固定复用；`attachHeadlights(g,type,true)` 只换 `playerLight.model/coneLocal/poolLocal`），`HEADLIGHT_CAP = TRAFFIC_COUNT+1+4 = 23`；`enterCar` 先挂灯再置 `occupied`；`btnPauseRestart` 重置 `cars[].occupied=false`；`?test=hop` 连进 58 辆。
   - 实测：夜间 F 键换乘 **58/58**、pageerror 0、`count` 恒 19 / cap 23、车内 on=19 车外 on=18、共享槽索引恒 18、矩阵误差 ≤4.3e-4；白天 16 辆 0 错 + 第 15 辆重试成功 + 重开可再进；车内切时间 夜 0.13 → 黄昏 0.065 → 白天 off → 夜 on；18 AI 矩阵误差 6.7e-8/3.8e-7；`shadow-ab oldstreet_day` meanAbs 0.0013 / max 2 / over8 0 / errs 0；`smoke` **8/8**；`check` 四道全绿（36/36/37）。
