@@ -3,6 +3,9 @@
 //   1) 所有核心表面材质在创建时打上稳定数字 ID（userData.zgMatId / zgPartId），供拾取、拆楼部件识别与回归探针复用；
 //   2) createMaterialIdPass 只做调试验证用：把已打标/可见的不透明表面按 ID 直接写入 UnsignedByte RenderTarget，
 //      支持 readAt / readNdc 精确回读与 histogram 统计；不改变正常渲染管线，也不参与逐帧渲染。
+// 适用范围（R29 P3-1 注明）：显式打标覆盖地形/铺装/绿地/人行道/铁轨/桥/水/道路/立面/屋顶/地标/街景；
+//   其余未打标的不透明 Mesh（车辆/行人/角色等动态对象、少量辅助件）在 ID pass 记为 UNCLASSIFIED(254)，
+//   因此 UNCLASSIFIED 不是“丢失”，只表示未细分，不能把 254 当作单一地物。
 // 与 B7 的关系：B7 的 clip-space 深度偏移只需要在地表材质的顶点着色器中按图层写入 gl_Position.z；
 //   它不依赖 material-id（本 pass 只读最终场景材质，不驱动任何顶点偏移/深度策略）；
 //   B4 建立 material-id 后，B7 回归可用 ID pass 验证各地表层归属与覆盖，属验证辅助而非前置依赖。
@@ -187,6 +190,8 @@ export function createMaterialIdPass({ THREE }) {
     return { rendered, w: rw, h: rh, ms: lastMs, swapped: lastSwapped, objects: lastObjects };
   }
 
+  // 坐标口径（R29 P3-2）：与 WebGL readRenderTargetPixels 一致，原点在渲染目标左下角、y 向上。
+  //   若来自页面/截图坐标（左上原点、y 向下），传 (x, rh - 1 - y)，rh 可用 info().h。
   function readAt(x, y) {
     if (!rt || !rendered || !lastRenderer) throw new Error('material-id pass 尚未渲染');
     const px = Math.max(0, Math.min(rw - 1, x | 0));

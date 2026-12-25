@@ -13,7 +13,7 @@ const DIST = arg('--url', path.resolve(root, 'dist', 'index.html'));
 const Q = arg('--q', 'high');
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 
-const EXPECT = { URBAN_PAVE: 2, WALK: 4, FACADE: 21, ROOF: 22, LANDMARK: 23 };
+const EXPECT = { URBAN_PAVE: 2, WALK: 4, FACADE: 21, ROOF: 22, LANDMARK: 23, SCENERY: 24 };
 function fail(msg) { console.error('MATERIAL ID FAIL: ' + msg); process.exit(1); }
 if (!fs.existsSync(DIST)) fail('找不到入口 ' + DIST);
 
@@ -43,7 +43,7 @@ try {
   if (!res.round.every(Boolean)) fail('ID 编解码往返失败：' + JSON.stringify(res.round));
   for (const [k, v] of Object.entries(EXPECT)) if (res.ids[k] !== v) fail(`ID 表漂移：${k}=${res.ids[k]}，期望 ${v}`);
   if (!res.info || !res.info.rendered || !(res.hist.total > 0)) fail('ID pass 未产生像素：' + JSON.stringify(res.info));
-  const need = [EXPECT.FACADE, EXPECT.ROOF, EXPECT.URBAN_PAVE, EXPECT.WALK];
+  const need = [EXPECT.FACADE, EXPECT.ROOF, EXPECT.URBAN_PAVE, EXPECT.WALK, EXPECT.LANDMARK, EXPECT.SCENERY];
   for (const id of need) if (!(res.hist.ids[id] > 0)) fail(`直方图缺少核心 ID ${id}（现有 ${JSON.stringify(res.hist.ids)}）`);
   const hasRoad = Object.keys(res.hist.ids).some((k) => Number(k) >= 11 && Number(k) <= 15);
   if (!hasRoad) fail('直方图缺少道路 ID（11..15）：' + JSON.stringify(res.hist.ids));

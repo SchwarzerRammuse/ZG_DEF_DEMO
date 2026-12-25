@@ -1,6 +1,7 @@
 // V4.0 A6-1：贴地贴图/近景闪烁探针 v3（B2 / B4 / B7 共用口径）
 // 用法：node tools/flicker-probe-v3.mjs [--only name1,name2] [--out 临时json] [--baseline tools/flicker-v3-baseline.json]
 //        [--runs 3] [--th 16] [--sth 20] [--hf 30] [--compare 旧json] [--margin 0.10] [--no-gate]
+//        [--extra "bias=clip"]   （B7 A/B：追加任意 URL 查询参数，默认空不改变原口径）
 // 门禁：默认读取基线 JSON，逐机位 maxPct <= 基线 maxPct + marginAbsPct（百分点），errs 必须 0；重出基线用 --out tools/flicker-v3-baseline.json --no-gate
 // 口径（R17 拍板）：
 //   - 10 个冻结机位（含 2 对别名，唯一视角 8 个）：perf 4 + shadow-ab 4 + caideng/far
@@ -30,6 +31,7 @@ const NO_GATE = has('--no-gate');
 const MARGIN = +arg('--margin', 0.10);   // maxPct 绝对容差（百分点）：实测噪声 <=0.03pp，留约 3 倍余量
 const COMPARE = arg('--compare', '');
 const ONLY = arg('--only', '').split(',').filter(Boolean);
+const EXTRA = arg('--extra', '').replace(/^[?&]+/, '');   // B7 A/B：额外 URL 查询参数（默认空）
 const QUAL = arg('--q', 'high');   // R25 P3-3：基线为 high 档，默认同档位避免 auto 跨 GPU 档位误报
 const PX = +arg('--px', 0.25); // 屏幕空间抖动当量（px，纯旋转）
 const EDGE = 2;
@@ -115,7 +117,7 @@ for (const cam of CAMERAS) {
     Math.random = function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   });
   await page.bringToFront();
-  const qs = `${BASE_PARAMS}&q=${QUAL}&${cam.qs}`;
+  const qs = `${BASE_PARAMS}&q=${QUAL}${EXTRA ? '&' + EXTRA : ''}&${cam.qs}`;
   await page.goto(pathToFileURL(indexFile).href + '?' + qs, { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction('window.__zgBooted === true', { timeout: 90000 });
   await page.waitForFunction('window.__zgCtl && window.__zgCtl.state.mode === "play"', { timeout: 20000 }).catch(() => {});
@@ -158,7 +160,7 @@ await browser.close();
 const out = {
   date: new Date().toISOString(), schema: 'flicker-probe-v3', version: 'v3.1-px',
   method: 'freeze=1 + 固定随机种子 + 同会话同相机基帧 vs 屏幕空间固定像素纯旋转抖动帧（R19 P2-3）；排除边缘 2 px 与高频纹理区（3×3 亮度极差<=sth 且梯度<=hf）；每机位 3 次取中位并报 maxPct（最坏方向）',
-  params: { runs: RUNS, th: TH, sth: STH, hf: HF, edgePx: EDGE, quality: QUAL || 'auto', jitterMode: 'screen-px-pure-rotation', px: PX, width: 1280, height: 720 },
+  params: { runs: RUNS, th: TH, sth: STH, hf: HF, edgePx: EDGE, quality: QUAL || 'auto', jitterMode: 'screen-px-pure-rotation', px: PX, width: 1280, height: 720, extra: EXTRA || '' },
   cameras: CAMERAS.map((c) => ({ name: c.name, group: c.group, ...(c.aliasOf ? { aliasOf: c.aliasOf } : {}), qs: c.qs })),
   uniqueViewpoints: Array.from(new Set(CAMERAS.map((c) => c.aliasOf || c.name))),
   gpu, perf: perfInfo,

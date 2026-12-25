@@ -12273,21 +12273,79 @@ vec3 winGlow = vec3(0.0);
     function layerOffset(level) {
       return { factor: -(0.5 + level * 0.15), units: -(1 + level * 2) };
     }
+    const LAYER_CLIP_ULP = 11920928955078125e-23;
+    const LAYER_BIAS_MODES = ["po", "clip", "both", "off"];
+    const LAYER_BIAS_DEFAULT = "clip";
+    const BIAS_QUERY = new URLSearchParams(location.search).get("bias");
+    let biasMode = LAYER_BIAS_MODES.includes(BIAS_QUERY) ? BIAS_QUERY : LAYER_BIAS_DEFAULT;
+    function layerClipBias(level) {
+      return (1 + level * 2) * LAYER_CLIP_ULP;
+    }
+    function attachClipBias(m, level, on) {
+      if (!m.userData) m.userData = {};
+      let u = m.userData.zgClipBias;
+      if (!u) {
+        u = { value: 0 };
+        m.userData.zgClipBias = u;
+        m.userData.zgClipK = layerClipBias(level);
+        const prevOBC = m.onBeforeCompile;
+        const hadOwnKey = Object.prototype.hasOwnProperty.call(m, "customProgramCacheKey");
+        const baseKey = hadOwnKey ? String(m.customProgramCacheKey()) : prevOBC ? String(prevOBC) : "";
+        const matId = m.userData.zgMatId || 0;
+        m.onBeforeCompile = function(shader, renderer) {
+          if (prevOBC) prevOBC.call(this, shader, renderer);
+          shader.uniforms.uZgLayerClip = u;
+          shader.vertexShader = "uniform float uZgLayerClip;\n" + shader.vertexShader.replace(
+            "#include <project_vertex>",
+            "#include <project_vertex>\n  gl_Position.z -= uZgLayerClip * gl_Position.w;"
+          );
+        };
+        m.customProgramCacheKey = function() {
+          return "zgLayerClip|" + level + "|" + matId + "|" + baseKey;
+        };
+      }
+      u.value = on ? m.userData.zgClipK : 0;
+    }
     function layerize(mesh, level) {
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const off = layerOffset(level);
+      const clipOn = biasMode === "clip" || biasMode === "both";
+      const poOn = biasMode === "po" || biasMode === "both";
       for (const m of mats) {
         if (!m) continue;
-        m.polygonOffset = true;
-        m.polygonOffsetFactor = off.factor;
-        m.polygonOffsetUnits = off.units;
         if (!(m.userData && m.userData.zgMatId)) tagMaterial(m, LAYER_MAT_ID[level] || MATERIAL_IDS.UNCLASSIFIED);
+        m.polygonOffset = poOn;
+        m.polygonOffsetFactor = poOn ? off.factor : 0;
+        m.polygonOffsetUnits = poOn ? off.units : 0;
+        attachClipBias(m, level, clipOn);
         m.needsUpdate = true;
       }
       mesh.renderOrder = level;
       mesh.userData.zgLayer = level;
       LAYERED.push({ mesh, level });
       return mesh;
+    }
+    function setLayerBias(mode) {
+      if (mode === true || mode === void 0) mode = LAYER_BIAS_DEFAULT;
+      else if (mode === false || mode === null) mode = "off";
+      if (!LAYER_BIAS_MODES.includes(mode)) return false;
+      biasMode = mode;
+      const clipOn = mode === "clip" || mode === "both";
+      const poOn = mode === "po" || mode === "both";
+      for (const L of LAYERED) {
+        const mats = Array.isArray(L.mesh.material) ? L.mesh.material : [L.mesh.material];
+        const off = layerOffset(L.level);
+        for (const m of mats) {
+          if (!m) continue;
+          const poChanged = !!m.polygonOffset !== poOn;
+          m.polygonOffset = poOn;
+          m.polygonOffsetFactor = poOn ? off.factor : 0;
+          m.polygonOffsetUnits = poOn ? off.units : 0;
+          if (m.userData && m.userData.zgClipBias) m.userData.zgClipBias.value = clipOn ? m.userData.zgClipK : 0;
+          if (poChanged) m.needsUpdate = true;
+        }
+      }
+      return true;
     }
     const CONFORM_ON = new URLSearchParams(location.search).get("conform") !== "0";
     function buildRibbonGeometry2(items, yBase, useUv, drape) {
@@ -13111,7 +13169,7 @@ vec3 winGlow = vec3(0.0);
       stat.cullers = chunkCuller && chunkCuller.count ? chunkCuller.count() : 0;
       return stat;
     }
-    return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, chunkStaticScene, getWaterMat: () => waterMat, layerOffset };
+    return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, chunkStaticScene, getWaterMat: () => waterMat, layerOffset, layerClipBias, setLayerBias, getLayerBias: () => biasMode };
   }
 
   // src/render/instanced-batch.js
@@ -13251,8 +13309,8 @@ vec3 winGlow = vec3(0.0);
         const trunkGeo = new THREE2.CylinderGeometry(0.16, 0.3, 1, 6);
         trunkGeo.translate(0, 0.5, 0);
         const crownGeo = new THREE2.IcosahedronGeometry(1, getQuality() === "high" ? 1 : 0);
-        const trunkMesh = new THREE2.InstancedMesh(trunkGeo, new THREE2.MeshLambertMaterial({ color: 16777215 }), N);
-        const crownMesh = new THREE2.InstancedMesh(crownGeo, new THREE2.MeshLambertMaterial({ color: 16777215 }), N);
+        const trunkMesh = new THREE2.InstancedMesh(trunkGeo, tagMaterial(new THREE2.MeshLambertMaterial({ color: 16777215 }), MATERIAL_IDS.SCENERY), N);
+        const crownMesh = new THREE2.InstancedMesh(crownGeo, tagMaterial(new THREE2.MeshLambertMaterial({ color: 16777215 }), MATERIAL_IDS.SCENERY), N);
         const crownPal = [[60, 122, 66], [74, 140, 74], [50, 106, 64], [92, 152, 80], [102, 160, 86], [126, 148, 72]];
         const trunkPal = [[92, 66, 46], [104, 76, 52], [78, 56, 42]];
         for (let i = 0; i < N; i++) {
@@ -13324,11 +13382,11 @@ vec3 winGlow = vec3(0.0);
         armGeo.translate(0.85, 7.36, 0);
         const headGeo = new THREE2.BoxGeometry(0.64, 0.16, 0.3);
         headGeo.translate(1.72, 7.26, 0);
-        const poleMat = new THREE2.MeshLambertMaterial({ color: 2896182 });
+        const poleMat = tagMaterial(new THREE2.MeshLambertMaterial({ color: 2896182 }), MATERIAL_IDS.SCENERY);
         const poleMesh = new THREE2.InstancedMesh(poleGeo, poleMat, NL);
         poleMesh.userData.zgGround = "lamp";
         const armMesh = new THREE2.InstancedMesh(armGeo, poleMat, NL);
-        const headMesh = new THREE2.InstancedMesh(headGeo, new THREE2.MeshBasicMaterial({ color: 16769704 }), NL);
+        const headMesh = new THREE2.InstancedMesh(headGeo, tagMaterial(new THREE2.MeshBasicMaterial({ color: 16769704 }), MATERIAL_IDS.SCENERY), NL);
         const haloPos = new Float32Array(NL * 3);
         for (let i = 0; i < NL; i++) {
           const L = lamps[i];
@@ -17085,7 +17143,7 @@ vec3 winGlow = vec3(0.0);
     const chunkCuller = createChunkCuller(THREE);
     let landmarkLod = null;
     let sampleHouse = null;
-    const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, getWaterMat, layerOffset } = createTerrainBuild({
+    const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, getWaterMat, layerClipBias, setLayerBias, getLayerBias } = createTerrainBuild({
       chunkCuller,
       THREE,
       TERR,
@@ -18092,6 +18150,22 @@ void main(){
       buildLandmarkWangyemiao(LM[12]);
       buildLandmarkCldMuseum(LM[13]);
       buildLandmarkZiliujingOldStreet(LM[14]);
+      let landmarkTagged = 0;
+      for (const e of landmarkGroups) {
+        const g = e && e.group;
+        if (!g) continue;
+        g.traverse((o) => {
+          if (!o.isMesh) return;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) {
+            if (!m || m.userData && m.userData.zgMatId) continue;
+            if (m.transparent || m.depthWrite === false) continue;
+            tagMaterial(m, MATERIAL_IDS.LANDMARK);
+            landmarkTagged++;
+          }
+        });
+      }
+      window.__zgLandmarkTag = { materials: landmarkTagged, groups: landmarkGroups.length };
       if (chunkingEnabled()) {
         const zg = landmarkGroups.find((e) => e && e.lm && e.lm.id === "zilaostreet");
         if (zg && zg.group) {
@@ -18333,20 +18407,13 @@ void main(){
           return state.debugJitterPx;
         },
         // R19 P2-3：屏幕空间像素抖动（纯旋转）
-        layers: (on) => {
-          for (const L of LAYERED) {
-            const mats = Array.isArray(L.mesh.material) ? L.mesh.material : [L.mesh.material];
-            const off = layerOffset(L.level);
-            for (const m of mats) {
-              m.polygonOffset = !!on;
-              m.polygonOffsetFactor = on ? off.factor : 0;
-              m.polygonOffsetUnits = on ? off.units : 0;
-              m.needsUpdate = true;
-            }
-            L.mesh.renderOrder = on ? L.level : 0;
-          }
+        layers: (mode) => {
+          if (mode === void 0) return getLayerBias();
+          setLayerBias(mode);
           return LAYERED.length;
         },
+        layerBias: () => getLayerBias(),
+        layerClipBias: (level) => layerClipBias(level),
         clip: (near, far) => {
           camera.near = near;
           camera.far = far;

@@ -7,6 +7,8 @@ import { MATERIAL_IDS, tagMaterial } from '../render/material-id.js';
 export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
   let waterMat = null;
   // V3.8.2 S1：地表分层深度策略（polygonOffset + renderOrder），消除多层贴地贴图的 z-fighting。
+  // V4.5 B7：新增 clip-space 深度偏移替代方案（顶点着色器 gl_Position.z -= k_layer * gl_Position.w），
+  //   polygonOffset 保留为 A/B 对照与回退路径；?bias=po|clip|both|off 或 __zgCtl.layers(mode) 切换。
   // 层级自下而上：地形 0 < 建成区铺装 1 < 绿地/林地/公园 2 < 人行道 3 < 道路 4 < 铁轨 5 < 水域 6
   const LAYER = { pave: 1, green: 2, walk: 3, road: 4, rail: 5, water: 6 };
   const LAYER_MAT_ID = { 1: MATERIAL_IDS.URBAN_PAVE, 2: MATERIAL_IDS.GREEN, 3: MATERIAL_IDS.WALK, 4: MATERIAL_IDS.ROAD_LOCAL, 5: MATERIAL_IDS.RAIL, 6: MATERIAL_IDS.WATER };
@@ -14,21 +16,80 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
   // V3.8.2 S1 修订：factor 收敛到 0.6~1.4（v2 探针实测：factor 1.6~4.6 在近景掠射角下偏移量被放大，
   // 老街/王爷庙近景闪烁反而上升；远景收益主要来自 near/far 精度与 units，故取小 factor + 递增 units）
   function layerOffset(level) { return { factor: -(0.5 + level * 0.15), units: -(1 + level * 2) }; }
+  // B7：与 polygonOffset units 同口径的 clip-space 常量偏移（NDC z 每层多推 k）。
+  //   OpenGL polygonOffset 的 r·units 在 24-bit 深度下等价于 NDC Δz = units·2^-23（depth 0..1 的 2 倍），
+  //   故 k(level) = (1 + level·2) · 2^-23：level 1..6 = 3.58e-7…1.55e-6（与参考工程 level6 1.55e-6 一致）。
+  const LAYER_CLIP_ULP = 1.1920928955078125e-7;   // 2^-23 = 2 × 2^-24
+  const LAYER_BIAS_MODES = ['po', 'clip', 'both', 'off'];
+  const LAYER_BIAS_DEFAULT = 'clip';               // B7 实测 clip 全机位 max 不劣于 polygonOffset；?bias=po 保留 A/B 与回退
+  const BIAS_QUERY = new URLSearchParams(location.search).get('bias');
+  let biasMode = LAYER_BIAS_MODES.includes(BIAS_QUERY) ? BIAS_QUERY : LAYER_BIAS_DEFAULT;
+  function layerClipBias(level) { return (1 + level * 2) * LAYER_CLIP_ULP; }
+  function attachClipBias(m, level, on) {
+    if (!m.userData) m.userData = {};
+    let u = m.userData.zgClipBias;
+    if (!u) {
+      u = { value: 0 };
+      m.userData.zgClipBias = u;
+      m.userData.zgClipK = layerClipBias(level);
+      const prevOBC = m.onBeforeCompile;
+      const hadOwnKey = Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey');
+      const baseKey = hadOwnKey ? String(m.customProgramCacheKey()) : (prevOBC ? String(prevOBC) : '');
+      const matId = (m.userData.zgMatId || 0);
+      m.onBeforeCompile = function (shader, renderer) {
+        if (prevOBC) prevOBC.call(this, shader, renderer);
+        shader.uniforms.uZgLayerClip = u;
+        shader.vertexShader = 'uniform float uZgLayerClip;\n' + shader.vertexShader.replace(
+          '#include <project_vertex>',
+          '#include <project_vertex>\n  gl_Position.z -= uZgLayerClip * gl_Position.w;'
+        );
+      };
+      // B4 的道路/水材质 onBeforeCompile 通过闭包注入不同 GLSL；必须把材质 ID/旧回调源纳入 cache key，
+      // 否则同参数 Lambert 材质会误复用第一份 program。
+      m.customProgramCacheKey = function () { return 'zgLayerClip|' + level + '|' + matId + '|' + baseKey; };
+    }
+    u.value = on ? m.userData.zgClipK : 0;
+  }
   function layerize(mesh, level) {
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const off = layerOffset(level);
+    const clipOn = biasMode === 'clip' || biasMode === 'both';
+    const poOn = biasMode === 'po' || biasMode === 'both';
     for (const m of mats) {
       if (!m) continue;
-      m.polygonOffset = true;
-      m.polygonOffsetFactor = off.factor;
-      m.polygonOffsetUnits = off.units;
       if (!(m.userData && m.userData.zgMatId)) tagMaterial(m, LAYER_MAT_ID[level] || MATERIAL_IDS.UNCLASSIFIED);
+      m.polygonOffset = poOn;
+      m.polygonOffsetFactor = poOn ? off.factor : 0;
+      m.polygonOffsetUnits = poOn ? off.units : 0;
+      attachClipBias(m, level, clipOn);
       m.needsUpdate = true;
     }
     mesh.renderOrder = level;
     mesh.userData.zgLayer = level;   // V3.8.2 S2：供 tools/check-ground.mjs 识别地表层
     LAYERED.push({ mesh, level });
     return mesh;
+  }
+  function setLayerBias(mode) {
+    if (mode === true || mode === undefined) mode = LAYER_BIAS_DEFAULT;
+    else if (mode === false || mode === null) mode = 'off';
+    if (!LAYER_BIAS_MODES.includes(mode)) return false;
+    biasMode = mode;
+    const clipOn = mode === 'clip' || mode === 'both';
+    const poOn = mode === 'po' || mode === 'both';
+    for (const L of LAYERED) {
+      const mats = Array.isArray(L.mesh.material) ? L.mesh.material : [L.mesh.material];
+      const off = layerOffset(L.level);
+      for (const m of mats) {
+        if (!m) continue;
+        const poChanged = !!m.polygonOffset !== poOn;
+        m.polygonOffset = poOn;
+        m.polygonOffsetFactor = poOn ? off.factor : 0;
+        m.polygonOffsetUnits = poOn ? off.units : 0;
+        if (m.userData && m.userData.zgClipBias) m.userData.zgClipBias.value = clipOn ? m.userData.zgClipK : 0;
+        if (poChanged) m.needsUpdate = true;
+      }
+    }
+    return true;
   }
 
   // 贴地 ribbon 共形开关：默认开；?conform=0 关闭（调试 / 三角面归因用）
@@ -752,5 +813,5 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     return stat;
   }
 
-  return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, chunkStaticScene, getWaterMat: () => waterMat, layerOffset };
+  return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, chunkStaticScene, getWaterMat: () => waterMat, layerOffset, layerClipBias, setLayerBias, getLayerBias: () => biasMode };
 }

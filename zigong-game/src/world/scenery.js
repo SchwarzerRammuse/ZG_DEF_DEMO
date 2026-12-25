@@ -4,6 +4,7 @@
 // V4.0 B1：车灯（锥形光束 + 地面光斑）由每车 2 Mesh 改为两支 InstancedMesh 批次。
 // R16 返工：AI 车流各占专用槽，玩家车改用 1 个共享槽（按当前 player.inCar 动态写入），避免换乘不同停放车耗尽容量。
 import { createInstancedBatch } from '../render/instanced-batch.js';
+import { MATERIAL_IDS, tagMaterial } from '../render/material-id.js';
 import { TRAFFIC_COUNT } from '../core/constants.js';
 export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, buildingAt, pointInPoly, isInWater, BR, bridgeDeckAt, TN_SEGS, inTunnel, getQuality, getScene, getState, getPlayer, TIME_MODES, makeCanvas, makeGlowTexture, makeBeamTexture, knockLamp, LAMPS }) {
   let lampGlowMat = null, lampMeshes = null, lampPoolMat = null, lampPoolMesh = null;
@@ -54,8 +55,8 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
       const N = trees.length;
       const trunkGeo = new THREE.CylinderGeometry(0.16, 0.3, 1, 6); trunkGeo.translate(0, 0.5, 0);
       const crownGeo = new THREE.IcosahedronGeometry(1, getQuality() === 'high' ? 1 : 0);   // V3.8.1: mid/low 树冠 20 面（省 ~450k 三角）
-      const trunkMesh = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), N);
-      const crownMesh = new THREE.InstancedMesh(crownGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), N);
+      const trunkMesh = new THREE.InstancedMesh(trunkGeo, tagMaterial(new THREE.MeshLambertMaterial({ color: 0xffffff }), MATERIAL_IDS.SCENERY), N);
+      const crownMesh = new THREE.InstancedMesh(crownGeo, tagMaterial(new THREE.MeshLambertMaterial({ color: 0xffffff }), MATERIAL_IDS.SCENERY), N);
       const crownPal = [[60, 122, 66], [74, 140, 74], [50, 106, 64], [92, 152, 80], [102, 160, 86], [126, 148, 72]];
       const trunkPal = [[92, 66, 46], [104, 76, 52], [78, 56, 42]];
       for (let i = 0; i < N; i++) {
@@ -110,11 +111,11 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
       const poleGeo = new THREE.CylinderGeometry(0.085, 0.15, 7.4, 6); poleGeo.translate(0, 3.7, 0);
       const armGeo = new THREE.BoxGeometry(1.75, 0.1, 0.1); armGeo.translate(0.85, 7.36, 0);
       const headGeo = new THREE.BoxGeometry(0.64, 0.16, 0.3); headGeo.translate(1.72, 7.26, 0);
-      const poleMat = new THREE.MeshLambertMaterial({ color: 0x2c3136 });
+      const poleMat = tagMaterial(new THREE.MeshLambertMaterial({ color: 0x2c3136 }), MATERIAL_IDS.SCENERY);
       const poleMesh = new THREE.InstancedMesh(poleGeo, poleMat, NL);
       poleMesh.userData.zgGround = 'lamp';   // V3.8.2 S2：供 check-ground 复算落地高差（灯杆底面即实例原点）
       const armMesh = new THREE.InstancedMesh(armGeo, poleMat, NL);
-      const headMesh = new THREE.InstancedMesh(headGeo, new THREE.MeshBasicMaterial({ color: 0xffe2a8 }), NL);
+      const headMesh = new THREE.InstancedMesh(headGeo, tagMaterial(new THREE.MeshBasicMaterial({ color: 0xffe2a8 }), MATERIAL_IDS.SCENERY), NL);
       const haloPos = new Float32Array(NL * 3);
       for (let i = 0; i < NL; i++) {
         const L = lamps[i];

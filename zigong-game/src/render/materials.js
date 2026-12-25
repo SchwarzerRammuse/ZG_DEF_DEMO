@@ -74,6 +74,8 @@ export function createMaterials({ THREE, makeRoadTexture }) {
   function makeRoadMaterial(cls) {
     const c = (cls >= 0 && cls <= 3) ? (cls | 0) : 2;
     const m = new THREE.MeshLambertMaterial({ map: makeRoadTexture(c) });
+    // cls=3 步道在旧 makeRoadTexture 中就提前返回（仅地砖底纹，从未烘焙边线）；B4 后保持无水刷标线，
+    // 与 R29 P2-1 核对 8a58f2e 旧树结论一致，不是边线静默删除。
     if (c !== 3) {
       const body = roadMarkingGLSL(c);
       m.onBeforeCompile = (shader) => {

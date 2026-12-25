@@ -432,7 +432,7 @@ function makeSign(text, sub, w, h, bg, fg) {
 const chunkCuller = createChunkCuller(THREE);   // V4.0 B2a：非 caster 拆块的紧致 AABB 相机剔除（每帧 update）
 let landmarkLod = null;   // V4.0 B2b：自流井老街远端整体 LOD（与全量 chunk 二选一）
 let sampleHouse = null;   // V4.0 A5b：1 栋独立样板楼（默认不入 scene，?a5b=1 或 __zgCtl.sampleHouse.enable() 才显示）
-const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, getWaterMat, layerOffset } = createTerrainBuild({
+const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, getWaterMat, layerClipBias, setLayerBias, getLayerBias } = createTerrainBuild({
   chunkCuller,
   THREE, TERR, DATA, getScene: () => scene, terrSample, drapeCut, BR, getQuality: () => QUALITY, hash01, clamp, waterYFor, WATER_Y,
   makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeUrbanTexture, makeWaterMaterial,
@@ -1189,6 +1189,22 @@ async function boot() {
   buildLandmarkWangyemiao(LM[12]);
   buildLandmarkCldMuseum(LM[13]);
   buildLandmarkZiliujingOldStreet(LM[14]);
+  // B4 P3-R29-1：地标不透明材质补打 LANDMARK id（让 ID pass 覆盖 QA 可细分；透明光效仍不参与）
+  let landmarkTagged = 0;
+  for (const e of landmarkGroups) {
+    const g = e && e.group; if (!g) continue;
+    g.traverse((o) => {
+      if (!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (!m || (m.userData && m.userData.zgMatId)) continue;
+        if (m.transparent || m.depthWrite === false) continue;
+        tagMaterial(m, MATERIAL_IDS.LANDMARK);
+        landmarkTagged++;
+      }
+    });
+  }
+  window.__zgLandmarkTag = { materials: landmarkTagged, groups: landmarkGroups.length };
   // V4.0 B2 收口：自流井老街合并网格按空间拆块（同格多材质合并为 1 个多材质 Mesh，紧致 AABB 相机剔除）
   if (chunkingEnabled()) {
     const zg = landmarkGroups.find((e) => e && e.lm && e.lm.id === 'zilaostreet');
@@ -1335,15 +1351,14 @@ async function boot() {
     },
     jitter: (x, y, z) => { state.debugJitter = (x === undefined || x === null) ? null : [x, y, z]; return state.debugJitter; },
     jitterPx: (px, py) => { state.debugJitterPx = (px === undefined || px === null) ? null : [Number(px), Number(py) || 0]; return state.debugJitterPx; },   // R19 P2-3：屏幕空间像素抖动（纯旋转）
-    layers: (on) => {
-      for (const L of LAYERED) {
-        const mats = Array.isArray(L.mesh.material) ? L.mesh.material : [L.mesh.material];
-        const off = layerOffset(L.level);
-        for (const m of mats) { m.polygonOffset = !!on; m.polygonOffsetFactor = on ? off.factor : 0; m.polygonOffsetUnits = on ? off.units : 0; m.needsUpdate = true; }
-        L.mesh.renderOrder = on ? L.level : 0;
-      }
+    layers: (mode) => {
+      // B7：'po' | 'clip' | 'both' | 'off'；true=默认模式，false=off；旧调用兼容。
+      if (mode === undefined) return getLayerBias();
+      setLayerBias(mode);
       return LAYERED.length;
     },
+    layerBias: () => getLayerBias(),
+    layerClipBias: (level) => layerClipBias(level),
     clip: (near, far) => { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); return [camera.near, camera.far]; },
     get player() { return player; },
     get yaw() { return camYaw; }, get pitch() { return camPitch; }, get dist() { return camDist; },
