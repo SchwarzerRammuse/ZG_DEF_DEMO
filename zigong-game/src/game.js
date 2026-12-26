@@ -10,6 +10,8 @@ import { createMaterials } from './render/materials.js';
 import { createFacadeMaterial } from './render/facade-material.js';
 import { createMaterialIdPass, MATERIAL_IDS, encodeMaterialId, decodeMaterialId, tagMaterial } from './render/material-id.js';
 import { createShadowCache } from './render/shadow-cache.js';
+import { createShaderWarmup } from './render/shader-warmup.js';
+import { createMsaaResolvePass, MSAA_SAMPLES } from './render/msaa-resolve.js';
 import { createBuildings } from './city/buildings.js';
 import { createClusterGeometry } from './city/cluster-geometry.js';
 import { createSpatialIndex } from './city/spatial-index.js';
@@ -327,14 +329,15 @@ let renderer, scene, camera, clock;
 let shadowCache = null;   // V4.0 B3 静态阴影缓存（render/shadow-cache.js）
 const perfWindow = [];    // B3 返工：近 60 帧 calls/tris 环形采样（阴影缓存后存在跳过帧/含阴影帧两相位）
 const PERF_WINDOW_N = 60;
-// 后处理（Bloom + ACES 电影级调色 + FXAA），由 initPostFX 初始化
+// 后处理（Bloom + ACES 电影级调色 + FXAA），由 initPostFX 初始化；V4.5 B6 增加 MSAA 4× + 自写选择性 resolve
 let composer, bloomPass, gradePass, fxaaPass, postEnabled = false;
+let renderPass = null, msaaResolve = null, msaaActive = false, msaaSupported = false, msaaOption = 'auto', resolveStrength = 0.30, postAllowed = true;
 const materialIdPass = createMaterialIdPass({ THREE });   // V4.5 B4：调试/回归用材质 ID pass（不参与正常渲染）
 let QUALITY = 'high';
 function qProfile(q) {
-  if (q === 'low') return { pr: 0.85, shadow: 512, post: false, bloom: 0, fxaa: false, roofDetail: 'lite' };
-  if (q === 'mid') return { pr: 1, shadow: 1024, post: true, bloom: 0.16, fxaa: false, roofDetail: 'lite' };
-  return { pr: Math.min(window.devicePixelRatio || 1, 1.5), shadow: 2048, post: true, bloom: POSTFX_DEFAULT.strength, fxaa: true, roofDetail: 'full' };
+  if (q === 'low') return { pr: 0.85, shadow: 512, post: false, bloom: 0, fxaa: false, msaa: 0, roofDetail: 'lite' };
+  if (q === 'mid') return { pr: 1, shadow: 1024, post: true, bloom: 0.16, fxaa: false, msaa: 0, roofDetail: 'lite' };
+  return { pr: Math.min(window.devicePixelRatio || 1, 1.5), shadow: 2048, post: true, bloom: POSTFX_DEFAULT.strength, fxaa: true, msaa: MSAA_SAMPLES, roofDetail: 'full' };
 }
 function autoQuality(gpu) {
   if (/RTX|GTX|NVIDIA|Radeon RX|Apple M|Apple GPU/i.test(gpu)) return 'high';
@@ -356,6 +359,7 @@ function applyQuality(q, save) {
     postEnabled = p.post && !!composer;
     if (bloomPass) bloomPass.strength = p.bloom;
     if (fxaaPass) fxaaPass.enabled = p.fxaa;
+    applyMsaaForQuality();
     resizePostFX();
   }
   const qb = $('btnPauseQuality');
@@ -826,14 +830,47 @@ function buildSky() {
   sunMesh = null; stars = null;
 }
 
+function ensureMsaaResolve() {
+  if (msaaResolve || !msaaSupported || !composer) return msaaResolve;
+  const w = window.innerWidth, h = window.innerHeight, pr = renderer.getPixelRatio();
+  msaaResolve = createMsaaResolvePass({
+    THREE, getScene: () => scene, getCamera: () => camera, samples: MSAA_SAMPLES,
+    width: Math.max(1, Math.round(w * pr)), height: Math.max(1, Math.round(h * pr)), getStrength: () => resolveStrength,
+  });
+  msaaResolve.pass.enabled = false;
+  composer.insertPass(msaaResolve.pass, 1);   // renderPass 之后、Bloom 之前
+  return msaaResolve;
+}
+function applyMsaaForQuality() {
+  const p = qProfile(QUALITY);
+  const want = !!(msaaSupported && postAllowed && p.post && msaaOption !== 'off' && (msaaOption === 'on' || p.msaa > 0));
+  if (want && !msaaResolve && composer) ensureMsaaResolve();
+  const active = !!(want && msaaResolve);
+  if (msaaResolve) msaaResolve.pass.enabled = active;
+  if (renderPass) renderPass.enabled = !active;
+  msaaActive = active;
+  if (msaaResolve) resizePostFX();
+  return active;
+}
 function initPostFX(params) {
   const ok = !!THREE.EffectComposer && !!THREE.RenderPass && !!THREE.UnrealBloomPass && !!THREE.ShaderPass && !!THREE.FXAAShader;
   const qp = qProfile(QUALITY);
-  postEnabled = ok && params.get('post') !== '0' && qp.post;
-  if (!ok) { if (params.get('post') !== '0') console.warn('后处理模块缺失，已回退到直接渲染'); return; }
-  const w = window.innerWidth, h = window.innerHeight;
+  postAllowed = params.get('post') !== '0';
+  postEnabled = ok && postAllowed && qp.post;
+  if (!ok) { if (postAllowed) console.warn('后处理模块缺失，已回退到直接渲染'); return; }
+  // V4.5 B6：默认高画质档启用 samples=4 的 MSAA + 自写 resolve；?msaa=0 回退旧 RenderPass（独立验收/回滚），
+  // ?msaa=4 可强制开启（测试用），?resolve=0 仅关闭选择性 resolve（保留硬件 MSAA 做 A/B）。
+  msaaOption = params.get('msaa') === '0' ? 'off' : params.get('msaa') === '4' ? 'on' : 'auto';
+  resolveStrength = params.get('resolve') === '0' ? 0 : 0.30;
+  let maxSamples = 0;
+  try { maxSamples = (renderer.capabilities && renderer.capabilities.maxSamples) || 0; } catch (e) { maxSamples = 0; }
+  msaaSupported = maxSamples >= MSAA_SAMPLES;
+  window.__zgMsaaCap = { maxSamples, samples: MSAA_SAMPLES, supported: msaaSupported };
+  const w = window.innerWidth, h = window.innerHeight, pr = renderer.getPixelRatio();
   composer = new THREE.EffectComposer(renderer);
-  composer.addPass(new THREE.RenderPass(scene, camera));
+  renderPass = new THREE.RenderPass(scene, camera);
+  composer.addPass(renderPass);
+  applyMsaaForQuality();   // 仅高画质档/强制开启时惰性创建 MSAA RT + resolve pass（低/中档不占离屏内存）
   bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(w, h), qp.bloom, POSTFX_DEFAULT.radius, POSTFX_DEFAULT.threshold);
   composer.addPass(bloomPass);
   gradePass = new THREE.ShaderPass(FILMIC_GRADE_SHADER);
@@ -843,23 +880,24 @@ function initPostFX(params) {
   gradePass.uniforms.vignette.value = POSTFX_DEFAULT.vig;
   composer.addPass(gradePass);
   fxaaPass = new THREE.ShaderPass(THREE.FXAAShader);
-  const pr = renderer.getPixelRatio();
   fxaaPass.material.uniforms.resolution.value.set(1 / (w * pr), 1 / (h * pr));
   fxaaPass.enabled = qp.fxaa;
   composer.addPass(fxaaPass);
+  resizePostFX();
 }
 function resizePostFX() {
   if (!composer) return;
   composer.setSize(window.innerWidth, window.innerHeight);
   const pr = renderer.getPixelRatio();
-  fxaaPass.material.uniforms.resolution.value.set(1 / (window.innerWidth * pr), 1 / (window.innerHeight * pr));
+  if (fxaaPass) fxaaPass.material.uniforms.resolution.value.set(1 / (window.innerWidth * pr), 1 / (window.innerHeight * pr));
+  if (msaaResolve) msaaResolve.setSize(Math.round(window.innerWidth * pr), Math.round(window.innerHeight * pr));
 }
 function togglePostFX() {
   if (!composer) return;
   postEnabled = !postEnabled;
   const b = $('btnPausePost');
   if (b) b.textContent = '后处理：' + (postEnabled ? '开' : '关');
-  toast('后处理（Bloom / ACES / FXAA）：' + (postEnabled ? '已开启' : '已关闭'), '');
+  toast('后处理（Bloom / ACES / FXAA / MSAA）：' + (postEnabled ? '已开启' : '已关闭'), '');
 }
 
 function applyTime() {
@@ -1255,6 +1293,16 @@ async function boot() {
     return sampleHouse;
   };
   if (params.has('a5b') && params.get('a5b') !== '0') ensureSampleHouse().setEnabled(true);
+  // V4.5 B5：着色器预热（并行扩展存在→compileAsync；否则分帧 compile；?warm=off 可关）
+  const warmArg = params.get('warm') || 'auto';
+  setLoad(99, warmArg === 'off' ? '正在校对时间与光照' : '正在预热着色器（并行）');
+  await tick();
+  const warmup = createShaderWarmup({ getRenderer: () => renderer, getScene: () => scene, getCamera: () => camera, modeArg: warmArg });
+  const wstat = await warmup.run((ratio, batch, total) => {
+    setLoad(99, total > 1 ? `正在预热着色器 ${Math.round(ratio * 100)}%` : '正在预热着色器（并行）');
+  });
+  window.__zgWarmup = wstat;
+  if (wstat.mode === 'frame' && wstat.batches > 1) setLoad(99, `正在预热着色器 100%（${wstat.batches} 帧）`);
   setLoad(100, '盐都已就绪');
   $('btnStart').disabled = false;
   const qb = document.createElement('button'); qb.id = 'btnPauseQuality'; qb.className = 'btn ghost'; qb.textContent = '画质：' + ({ low: '低', mid: '中', high: '高' }[QUALITY]);
@@ -1267,6 +1315,17 @@ async function boot() {
     hurt: (n) => hurtPlayer(n),
     setQuality: (q) => { if (/^(low|mid|high)$/.test(q)) applyQuality(q, true); return QUALITY; },
     gpu: () => window.__zgGPU || '',
+    warmup: () => window.__zgWarmup || null,   // V4.5 B5：预热模式/耗时/程序数统计
+    programs: () => (renderer.info.programs || []).map((p) => ({ key: p.cacheKey || '', name: p.name || '', id: p.id || 0 })),   // R30 P2-1：program cache key 核验
+    postfx: () => ({   // V4.5 B6：MSAA / resolve 状态（探针断言用）
+      quality: QUALITY, post: postEnabled, postAllowed,
+      msaaOption, msaaSupported, msaaActive: !!(msaaActive && postEnabled),
+      msaaSamples: msaaActive ? MSAA_SAMPLES : 0,
+      resolveStrength, resolveActive: !!(msaaActive && postEnabled && resolveStrength > 0),
+      sceneRT: msaaResolve ? { width: msaaResolve.stats.width, height: msaaResolve.stats.height, samples: msaaResolve.stats.samples } : null,
+      fxaa: !!(fxaaPass && fxaaPass.enabled),
+      cap: window.__zgMsaaCap || null,
+    }),
     // V4.5 B4：材质 ID 分派骨架（离屏 ID pass 精确回读，不改变正常帧）
     materialId: {
       ids: MATERIAL_IDS,
@@ -1354,8 +1413,7 @@ async function boot() {
     layers: (mode) => {
       // B7：'po' | 'clip' | 'both' | 'off'；true=默认模式，false=off；旧调用兼容。
       if (mode === undefined) return getLayerBias();
-      setLayerBias(mode);
-      return LAYERED.length;
+      return setLayerBias(mode) ? LAYERED.length : false;   // R30 P3-1：非法 mode 返回 false（合法调用仍返回层数）
     },
     layerBias: () => getLayerBias(),
     layerClipBias: (level) => layerClipBias(level),

@@ -83,6 +83,9 @@ export function createMaterials({ THREE, makeRoadTexture }) {
         shader.fragmentShader = 'varying vec2 vRoadUv;\n' + ROAD_AA_GLSL + shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + body);
       };
     }
+    // R30 P2-1：桥面 3 份材质共用同一 onBeforeCompile 源码文本，three r180 默认 cache key 会误合并 program；
+    // 显式按道路等级 c 区分，地面（layerize 会再拼 level/matId/baseKey）与桥面都各自独立链接。
+    m.customProgramCacheKey = () => 'zgRoad|' + c;
     return tagMaterial(m, ROAD_MATERIAL_IDS[c] || MATERIAL_IDS.ROAD_PATH);
   }
 

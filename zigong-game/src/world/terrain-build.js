@@ -64,7 +64,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       attachClipBias(m, level, clipOn);
       m.needsUpdate = true;
     }
-    mesh.renderOrder = level;
+    mesh.renderOrder = biasMode === 'off' ? 0 : level;   // R30 P3-1：off 口径与旧 S1 全关一致（renderOrder 归零）
     mesh.userData.zgLayer = level;   // V3.8.2 S2：供 tools/check-ground.mjs 识别地表层
     LAYERED.push({ mesh, level });
     return mesh;
@@ -77,6 +77,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     const clipOn = mode === 'clip' || mode === 'both';
     const poOn = mode === 'po' || mode === 'both';
     for (const L of LAYERED) {
+      L.mesh.renderOrder = mode === 'off' ? 0 : L.level;   // R30 P3-1：off 时归零（po/clip/both 保持 level 层序）
       const mats = Array.isArray(L.mesh.material) ? L.mesh.material : [L.mesh.material];
       const off = layerOffset(L.level);
       for (const m of mats) {

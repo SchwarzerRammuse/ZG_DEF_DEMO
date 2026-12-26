@@ -7409,6 +7409,7 @@ float zgRoadSpan(float fu, float a, float b, float w) {
           shader.fragmentShader = "varying vec2 vRoadUv;\n" + ROAD_AA_GLSL + shader.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\n" + body);
         };
       }
+      m.customProgramCacheKey = () => "zgRoad|" + c;
       return tagMaterial(m, ROAD_MATERIAL_IDS[c] || MATERIAL_IDS.ROAD_PATH);
     }
     return { makeWaterMaterial, makeRoadMaterial };
@@ -7709,6 +7710,236 @@ vec3 winGlow = vec3(0.0);
       };
     }
     return { init, markDirty, tick, stats };
+  }
+
+  // src/render/shader-warmup.js
+  function createShaderWarmup({ getRenderer, getScene, getCamera, modeArg = "auto", batchSize = 64, timeoutMs = 15e3 }) {
+    const PARALLEL_EXT = "KHR_parallel_shader_compile";
+    function hasParallelExtension() {
+      try {
+        const renderer = getRenderer();
+        return !!(renderer.extensions && typeof renderer.extensions.has === "function" && renderer.extensions.has(PARALLEL_EXT));
+      } catch (e) {
+        return false;
+      }
+    }
+    function programCount() {
+      const p = getRenderer().info && getRenderer().info.programs;
+      return p && typeof p.length === "number" ? p.length : 0;
+    }
+    function collectObjects() {
+      const scene = getScene(), list = [];
+      const mats = /* @__PURE__ */ new Set();
+      scene.updateMatrixWorld(true);
+      scene.traverse((o) => {
+        if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.material) return;
+        list.push(o);
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of ms) if (m) mats.add(m);
+      });
+      return { list, materials: mats.size };
+    }
+    const yieldFrame = () => new Promise((r) => setTimeout(r, 0));
+    async function runFrame(objects, onProgress) {
+      const renderer = getRenderer(), scene = getScene(), camera = getCamera();
+      const total = objects.length;
+      const batches = Math.max(1, Math.ceil(total / Math.max(1, batchSize)));
+      let done = 0;
+      for (let b = 0; b < batches; b++) {
+        const batch = objects.slice(b * batchSize, (b + 1) * batchSize);
+        const ownTraverse = Object.prototype.hasOwnProperty.call(scene, "traverse");
+        const origTraverse = scene.traverse;
+        scene.traverse = function(cb) {
+          for (let i = 0; i < batch.length; i++) cb(batch[i]);
+        };
+        try {
+          renderer.compile(scene, camera);
+        } finally {
+          if (ownTraverse) scene.traverse = origTraverse;
+          else delete scene.traverse;
+        }
+        done += batch.length;
+        if (typeof onProgress === "function") onProgress(done / Math.max(1, total), b + 1, batches);
+        if (b + 1 < batches) await yieldFrame();
+      }
+      return { batches };
+    }
+    async function run(onProgress) {
+      const renderer = getRenderer(), scene = getScene(), camera = getCamera();
+      const t0 = typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
+      const requested = String(modeArg || "auto").toLowerCase();
+      const hasParallel = hasParallelExtension();
+      const canAsync = hasParallel && typeof renderer.compileAsync === "function";
+      let mode = "auto", fallback = "";
+      if (requested === "off") mode = "off";
+      else if (requested === "frame") mode = "frame";
+      else if (requested === "parallel") {
+        mode = canAsync ? "parallel" : "frame";
+        fallback = canAsync ? "" : hasParallel ? "no-compileAsync" : "no-parallel-extension";
+      } else if (requested === "auto") {
+        mode = canAsync ? "parallel" : "frame";
+        fallback = canAsync ? "" : hasParallel ? "no-compileAsync" : "no-parallel-extension";
+      } else {
+        mode = canAsync ? "parallel" : "frame";
+        fallback = "unknown-mode:" + requested;
+      }
+      const { list, materials } = collectObjects();
+      const stats = {
+        requested,
+        mode: mode === "off" ? "off" : mode,
+        fallback,
+        hasParallel,
+        compileAsync: typeof renderer.compileAsync === "function",
+        extension: PARALLEL_EXT,
+        objects: list.length,
+        materials,
+        programsBefore: programCount(),
+        programsAfter: 0,
+        batches: 0,
+        ms: 0,
+        timedOut: false,
+        error: ""
+      };
+      if (mode === "off") {
+        stats.programsAfter = stats.programsBefore;
+        stats.ms = Math.round(((typeof performance !== "undefined" && performance.now ? performance.now() : Date.now()) - t0) * 10) / 10;
+        return stats;
+      }
+      try {
+        if (mode === "parallel") {
+          if (typeof onProgress === "function") onProgress(0, 0, 0);
+          let timer = null;
+          const timeout = new Promise((resolve) => {
+            timer = setTimeout(() => resolve("timeout"), timeoutMs);
+          });
+          const r = await Promise.race([renderer.compileAsync(scene, camera).then(() => "done"), timeout]);
+          if (timer) clearTimeout(timer);
+          stats.timedOut = r === "timeout";
+          stats.batches = 1;
+          if (typeof onProgress === "function") onProgress(1, 1, 1);
+        } else {
+          const r = await runFrame(list, onProgress);
+          stats.batches = r.batches;
+        }
+      } catch (e) {
+        stats.error = String(e && e.message ? e.message : e);
+        console.warn("[zg-warmup] \u7740\u8272\u5668\u9884\u70ED\u5931\u8D25\uFF08\u5DF2\u5FFD\u7565\uFF0C\u7EE7\u7EED\u542F\u52A8\uFF09\uFF1A", e);
+      }
+      stats.programsAfter = programCount();
+      const t1 = typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
+      stats.ms = Math.round((t1 - t0) * 10) / 10;
+      return stats;
+    }
+    return { run, hasParallelExtension, collectObjects };
+  }
+
+  // src/render/msaa-resolve.js
+  var MSAA_SAMPLES = 4;
+  function createMsaaResolvePass({ THREE: THREE2, getScene, getCamera, width, height, samples = MSAA_SAMPLES, getStrength }) {
+    const initialStrength = typeof getStrength === "function" ? Number(getStrength()) || 0 : 0.3;
+    const rt = new THREE2.WebGLRenderTarget(width, height, {
+      samples,
+      depthBuffer: true,
+      stencilBuffer: false,
+      minFilter: THREE2.LinearFilter,
+      magFilter: THREE2.LinearFilter,
+      format: THREE2.RGBAFormat,
+      type: THREE2.UnsignedByteType
+    });
+    rt.texture.name = "zg.msaa.scene";
+    const material = new THREE2.ShaderMaterial({
+      uniforms: {
+        tDiffuse: { value: null },
+        uTexel: { value: new THREE2.Vector2(1 / Math.max(1, width), 1 / Math.max(1, height)) },
+        uStrength: { value: initialStrength },
+        uThreshold: { value: 0.2 },
+        uSpread: { value: 0.035 },
+        uBright: { value: 0.68 }
+      },
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+      uniform sampler2D tDiffuse; uniform vec2 uTexel;
+      uniform float uStrength, uThreshold, uSpread, uBright;
+      varying vec2 vUv;
+      vec3 tap(vec2 o) { return texture2D(tDiffuse, vUv + o * uTexel).rgb; }
+      float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+      void main() {
+        vec3 c = tap(vec2(0.0));
+        vec3 n = tap(vec2(0.0, 1.0)), s = tap(vec2(0.0, -1.0));
+        vec3 e = tap(vec2(1.0, 0.0)), w = tap(vec2(-1.0, 0.0));
+        vec3 ne = tap(vec2(1.0, 1.0)), nw = tap(vec2(-1.0, 1.0));
+        vec3 se = tap(vec2(1.0, -1.0)), sw = tap(vec2(-1.0, -1.0));
+        float lc = lum(c);
+        float ln = lum(n), ls = lum(s), le = lum(e), lw = lum(w);
+        float lne = lum(ne), lnw = lum(nw), lse = lum(se), lsw = lum(sw);
+        float nHi = max(max(max(ln, ls), max(le, lw)), max(max(lne, lnw), max(lse, lsw)));
+        float nLo = min(min(min(ln, ls), min(le, lw)), min(min(lne, lnw), min(lse, lsw)));
+        // \u4E25\u683C\u6781\u503C\uFF1A\u4E2D\u5FC3\u5FC5\u987B\u6BD4 8 \u90BB\u57DF\u5168\u90E8\u4EAE\u51FA/\u6697\u51FA\u9608\u503C\uFF08\u7EBF\u72B6\u6807\u7EBF\u6CBF\u8D70\u5411\u6709\u540C\u4EAE\u90BB\u683C\uFF0C\u5929\u7136\u4E0D\u89E6\u53D1\uFF09
+        float hiPeak = lc - nHi;
+        float loPeak = nLo - lc;
+        float peak = max(smoothstep(uThreshold, uThreshold * 1.6, hiPeak), smoothstep(uThreshold, uThreshold * 1.6, loPeak));
+        // \u90BB\u57DF\u5FC5\u987B\u5E73\u5766\uFF1A\u7EB9\u7406/\u6E10\u53D8\u533A\u57DF\u4E0D\u53C2\u4E0E\uFF0C\u907F\u514D\u628A\u7EC6\u8282\u5F53\u5B64\u7ACB\u566A\u70B9\u62B9\u6389
+        float bgFlat = 1.0 - smoothstep(uSpread * 0.55, uSpread, nHi - nLo);
+        // \u4EAE\u7A97/\u9AD8\u5149\u4FDD\u62A4\uFF1A\u4E2D\u5FC3\u660E\u663E\u9AD8\u4E8E\u4EAE\u7A97\u9608\u503C\u7684\u4EAE\u5CF0\u4E0D\u5904\u7406
+        float centerMax = max(c.r, max(c.g, c.b));
+        float protectBright = smoothstep(uBright * 0.82, uBright, centerMax) * step(0.0, hiPeak);
+        float a = clamp(peak * bgFlat * (1.0 - protectBright) * uStrength, 0.0, 0.5);
+        vec3 tgt = (n + s + e + w) * 0.25;
+        gl_FragColor = vec4(mix(c, tgt, a), 1.0);
+      }`,
+      depthTest: false,
+      depthWrite: false
+    });
+    const fsQuad = new THREE2.FullScreenQuad(material);
+    const stats = {
+      samples,
+      width,
+      height,
+      strength: initialStrength,
+      resolve: initialStrength > 0,
+      msaa: true,
+      sceneRT: !!rt,
+      kind: "zg-msaa-resolve"
+    };
+    class MsaaResolvePass extends THREE2.Pass {
+      constructor() {
+        super();
+        this.needsSwap = false;
+        this.clear = true;
+      }
+      render(renderer, writeBuffer, readBuffer) {
+        const oldAutoClear = renderer.autoClear;
+        renderer.autoClear = false;
+        renderer.setRenderTarget(rt);
+        if (this.clear) renderer.clear(renderer.autoClearColor, renderer.autoClearDepth, renderer.autoClearStencil);
+        renderer.render(getScene(), getCamera());
+        renderer.setRenderTarget(readBuffer);
+        material.uniforms.tDiffuse.value = rt.texture;
+        fsQuad.render(renderer);
+        renderer.autoClear = oldAutoClear;
+      }
+    }
+    const pass = new MsaaResolvePass();
+    function setSize(w, h) {
+      w = Math.max(1, Math.floor(w));
+      h = Math.max(1, Math.floor(h));
+      rt.setSize(w, h);
+      material.uniforms.uTexel.value.set(1 / w, 1 / h);
+      stats.width = w;
+      stats.height = h;
+    }
+    function setStrength(v) {
+      material.uniforms.uStrength.value = v;
+      stats.strength = v;
+      stats.resolve = v > 0;
+    }
+    function dispose() {
+      rt.dispose();
+      material.dispose();
+    }
+    return { pass, setSize, setStrength, dispose, stats, get renderTarget() {
+      return rt;
+    }, material };
   }
 
   // src/core/constants.js
@@ -12320,7 +12551,7 @@ vec3 winGlow = vec3(0.0);
         attachClipBias(m, level, clipOn);
         m.needsUpdate = true;
       }
-      mesh.renderOrder = level;
+      mesh.renderOrder = biasMode === "off" ? 0 : level;
       mesh.userData.zgLayer = level;
       LAYERED.push({ mesh, level });
       return mesh;
@@ -12333,6 +12564,7 @@ vec3 winGlow = vec3(0.0);
       const clipOn = mode === "clip" || mode === "both";
       const poOn = mode === "po" || mode === "both";
       for (const L of LAYERED) {
+        L.mesh.renderOrder = mode === "off" ? 0 : L.level;
         const mats = Array.isArray(L.mesh.material) ? L.mesh.material : [L.mesh.material];
         const off = layerOffset(L.level);
         for (const m of mats) {
@@ -17037,12 +17269,13 @@ vec3 winGlow = vec3(0.0);
     const perfWindow = [];
     const PERF_WINDOW_N = 60;
     let composer, bloomPass, gradePass, fxaaPass, postEnabled = false;
+    let renderPass = null, msaaResolve = null, msaaActive = false, msaaSupported = false, msaaOption = "auto", resolveStrength = 0.3, postAllowed = true;
     const materialIdPass = createMaterialIdPass({ THREE });
     let QUALITY = "high";
     function qProfile(q) {
-      if (q === "low") return { pr: 0.85, shadow: 512, post: false, bloom: 0, fxaa: false, roofDetail: "lite" };
-      if (q === "mid") return { pr: 1, shadow: 1024, post: true, bloom: 0.16, fxaa: false, roofDetail: "lite" };
-      return { pr: Math.min(window.devicePixelRatio || 1, 1.5), shadow: 2048, post: true, bloom: POSTFX_DEFAULT.strength, fxaa: true, roofDetail: "full" };
+      if (q === "low") return { pr: 0.85, shadow: 512, post: false, bloom: 0, fxaa: false, msaa: 0, roofDetail: "lite" };
+      if (q === "mid") return { pr: 1, shadow: 1024, post: true, bloom: 0.16, fxaa: false, msaa: 0, roofDetail: "lite" };
+      return { pr: Math.min(window.devicePixelRatio || 1, 1.5), shadow: 2048, post: true, bloom: POSTFX_DEFAULT.strength, fxaa: true, msaa: MSAA_SAMPLES, roofDetail: "full" };
     }
     function autoQuality(gpu) {
       if (/RTX|GTX|NVIDIA|Radeon RX|Apple M|Apple GPU/i.test(gpu)) return "high";
@@ -17075,6 +17308,7 @@ vec3 winGlow = vec3(0.0);
         postEnabled = p.post && !!composer;
         if (bloomPass) bloomPass.strength = p.bloom;
         if (fxaaPass) fxaaPass.enabled = p.fxaa;
+        applyMsaaForQuality();
         resizePostFX();
       }
       const qb = $("btnPauseQuality");
@@ -17733,17 +17967,57 @@ void main(){
       sunMesh = null;
       stars = null;
     }
+    function ensureMsaaResolve() {
+      if (msaaResolve || !msaaSupported || !composer) return msaaResolve;
+      const w = window.innerWidth, h = window.innerHeight, pr = renderer.getPixelRatio();
+      msaaResolve = createMsaaResolvePass({
+        THREE,
+        getScene: () => scene,
+        getCamera: () => camera,
+        samples: MSAA_SAMPLES,
+        width: Math.max(1, Math.round(w * pr)),
+        height: Math.max(1, Math.round(h * pr)),
+        getStrength: () => resolveStrength
+      });
+      msaaResolve.pass.enabled = false;
+      composer.insertPass(msaaResolve.pass, 1);
+      return msaaResolve;
+    }
+    function applyMsaaForQuality() {
+      const p = qProfile(QUALITY);
+      const want = !!(msaaSupported && postAllowed && p.post && msaaOption !== "off" && (msaaOption === "on" || p.msaa > 0));
+      if (want && !msaaResolve && composer) ensureMsaaResolve();
+      const active = !!(want && msaaResolve);
+      if (msaaResolve) msaaResolve.pass.enabled = active;
+      if (renderPass) renderPass.enabled = !active;
+      msaaActive = active;
+      if (msaaResolve) resizePostFX();
+      return active;
+    }
     function initPostFX(params) {
       const ok = !!THREE.EffectComposer && !!THREE.RenderPass && !!THREE.UnrealBloomPass && !!THREE.ShaderPass && !!THREE.FXAAShader;
       const qp = qProfile(QUALITY);
-      postEnabled = ok && params.get("post") !== "0" && qp.post;
+      postAllowed = params.get("post") !== "0";
+      postEnabled = ok && postAllowed && qp.post;
       if (!ok) {
-        if (params.get("post") !== "0") console.warn("\u540E\u5904\u7406\u6A21\u5757\u7F3A\u5931\uFF0C\u5DF2\u56DE\u9000\u5230\u76F4\u63A5\u6E32\u67D3");
+        if (postAllowed) console.warn("\u540E\u5904\u7406\u6A21\u5757\u7F3A\u5931\uFF0C\u5DF2\u56DE\u9000\u5230\u76F4\u63A5\u6E32\u67D3");
         return;
       }
-      const w = window.innerWidth, h = window.innerHeight;
+      msaaOption = params.get("msaa") === "0" ? "off" : params.get("msaa") === "4" ? "on" : "auto";
+      resolveStrength = params.get("resolve") === "0" ? 0 : 0.3;
+      let maxSamples = 0;
+      try {
+        maxSamples = renderer.capabilities && renderer.capabilities.maxSamples || 0;
+      } catch (e) {
+        maxSamples = 0;
+      }
+      msaaSupported = maxSamples >= MSAA_SAMPLES;
+      window.__zgMsaaCap = { maxSamples, samples: MSAA_SAMPLES, supported: msaaSupported };
+      const w = window.innerWidth, h = window.innerHeight, pr = renderer.getPixelRatio();
       composer = new THREE.EffectComposer(renderer);
-      composer.addPass(new THREE.RenderPass(scene, camera));
+      renderPass = new THREE.RenderPass(scene, camera);
+      composer.addPass(renderPass);
+      applyMsaaForQuality();
       bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(w, h), qp.bloom, POSTFX_DEFAULT.radius, POSTFX_DEFAULT.threshold);
       composer.addPass(bloomPass);
       gradePass = new THREE.ShaderPass(FILMIC_GRADE_SHADER);
@@ -17753,23 +18027,24 @@ void main(){
       gradePass.uniforms.vignette.value = POSTFX_DEFAULT.vig;
       composer.addPass(gradePass);
       fxaaPass = new THREE.ShaderPass(THREE.FXAAShader);
-      const pr = renderer.getPixelRatio();
       fxaaPass.material.uniforms.resolution.value.set(1 / (w * pr), 1 / (h * pr));
       fxaaPass.enabled = qp.fxaa;
       composer.addPass(fxaaPass);
+      resizePostFX();
     }
     function resizePostFX() {
       if (!composer) return;
       composer.setSize(window.innerWidth, window.innerHeight);
       const pr = renderer.getPixelRatio();
-      fxaaPass.material.uniforms.resolution.value.set(1 / (window.innerWidth * pr), 1 / (window.innerHeight * pr));
+      if (fxaaPass) fxaaPass.material.uniforms.resolution.value.set(1 / (window.innerWidth * pr), 1 / (window.innerHeight * pr));
+      if (msaaResolve) msaaResolve.setSize(Math.round(window.innerWidth * pr), Math.round(window.innerHeight * pr));
     }
     function togglePostFX() {
       if (!composer) return;
       postEnabled = !postEnabled;
       const b = $("btnPausePost");
       if (b) b.textContent = "\u540E\u5904\u7406\uFF1A" + (postEnabled ? "\u5F00" : "\u5173");
-      toast("\u540E\u5904\u7406\uFF08Bloom / ACES / FXAA\uFF09\uFF1A" + (postEnabled ? "\u5DF2\u5F00\u542F" : "\u5DF2\u5173\u95ED"), "");
+      toast("\u540E\u5904\u7406\uFF08Bloom / ACES / FXAA / MSAA\uFF09\uFF1A" + (postEnabled ? "\u5DF2\u5F00\u542F" : "\u5DF2\u5173\u95ED"), "");
     }
     function applyTime() {
       const T = TIME_MODES[state.timeIdx];
@@ -18212,6 +18487,15 @@ void main(){
         return sampleHouse;
       };
       if (params.has("a5b") && params.get("a5b") !== "0") ensureSampleHouse().setEnabled(true);
+      const warmArg = params.get("warm") || "auto";
+      setLoad(99, warmArg === "off" ? "\u6B63\u5728\u6821\u5BF9\u65F6\u95F4\u4E0E\u5149\u7167" : "\u6B63\u5728\u9884\u70ED\u7740\u8272\u5668\uFF08\u5E76\u884C\uFF09");
+      await tick();
+      const warmup = createShaderWarmup({ getRenderer: () => renderer, getScene: () => scene, getCamera: () => camera, modeArg: warmArg });
+      const wstat = await warmup.run((ratio, batch, total) => {
+        setLoad(99, total > 1 ? `\u6B63\u5728\u9884\u70ED\u7740\u8272\u5668 ${Math.round(ratio * 100)}%` : "\u6B63\u5728\u9884\u70ED\u7740\u8272\u5668\uFF08\u5E76\u884C\uFF09");
+      });
+      window.__zgWarmup = wstat;
+      if (wstat.mode === "frame" && wstat.batches > 1) setLoad(99, `\u6B63\u5728\u9884\u70ED\u7740\u8272\u5668 100%\uFF08${wstat.batches} \u5E27\uFF09`);
       setLoad(100, "\u76D0\u90FD\u5DF2\u5C31\u7EEA");
       $("btnStart").disabled = false;
       const qb = document.createElement("button");
@@ -18235,6 +18519,25 @@ void main(){
           return QUALITY;
         },
         gpu: () => window.__zgGPU || "",
+        warmup: () => window.__zgWarmup || null,
+        // V4.5 B5：预热模式/耗时/程序数统计
+        programs: () => (renderer.info.programs || []).map((p) => ({ key: p.cacheKey || "", name: p.name || "", id: p.id || 0 })),
+        // R30 P2-1：program cache key 核验
+        postfx: () => ({
+          // V4.5 B6：MSAA / resolve 状态（探针断言用）
+          quality: QUALITY,
+          post: postEnabled,
+          postAllowed,
+          msaaOption,
+          msaaSupported,
+          msaaActive: !!(msaaActive && postEnabled),
+          msaaSamples: msaaActive ? MSAA_SAMPLES : 0,
+          resolveStrength,
+          resolveActive: !!(msaaActive && postEnabled && resolveStrength > 0),
+          sceneRT: msaaResolve ? { width: msaaResolve.stats.width, height: msaaResolve.stats.height, samples: msaaResolve.stats.samples } : null,
+          fxaa: !!(fxaaPass && fxaaPass.enabled),
+          cap: window.__zgMsaaCap || null
+        }),
         // V4.5 B4：材质 ID 分派骨架（离屏 ID pass 精确回读，不改变正常帧）
         materialId: {
           ids: MATERIAL_IDS,
@@ -18409,8 +18712,7 @@ void main(){
         // R19 P2-3：屏幕空间像素抖动（纯旋转）
         layers: (mode) => {
           if (mode === void 0) return getLayerBias();
-          setLayerBias(mode);
-          return LAYERED.length;
+          return setLayerBias(mode) ? LAYERED.length : false;
         },
         layerBias: () => getLayerBias(),
         layerClipBias: (level) => layerClipBias(level),
