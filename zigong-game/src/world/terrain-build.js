@@ -28,6 +28,48 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     for (let i = 0; i + 1 < r.p.length; i += 2) { tot++; if (_cdPin(r.p[i], r.p[i + 1], cd.ring)) n++; }
     return tot > 0 && n / tot >= 0.5;
   }
+  // R41 P3-R40-3：彩灯公园湖面多边形（与 caideng-park 同口径：质心近 -3739,529、≥30 点）。
+  // 园内 OSM 人行道（c=3，如 x=-3688 南北向便道）实际直接穿过湖面；buildRoads 原来会按灰色车行道/步道画出来，
+  // 在 06/02b 机位形成 x≈-3694 宽约 3 m 的浅色条带。这里把这类道路在湖内的部分裁掉，只保留岸上段。
+  let _cdLakeCache;
+  function cdLake() {
+    if (_cdLakeCache !== undefined) return _cdLakeCache;
+    let best = null;
+    for (const w of DATA.water || []) {
+      const r = _cdRingFrom(w.p || []); if (r.length < 30) continue;
+      let cx = 0, cz = 0; for (const q of r) { cx += q[0]; cz += q[1]; }
+      cx /= r.length; cz /= r.length;
+      if (Math.hypot(cx + 3739, cz - 529) < 30) { best = r; break; }
+    }
+    _cdLakeCache = best; return best;
+  }
+  function cdClipRoadOutsideLake(flat) {
+    const ring = cdLake(); if (!ring) return [flat];
+    const n = ring.length; const pieces = []; let cur = [];
+    const flush = () => { if (cur.length >= 4) pieces.push(cur); cur = []; };
+    for (let i = 0; i + 1 < flat.length; i += 2) {
+      const ax = flat[i], az = flat[i + 1], bx = flat[i + 2], bz = flat[i + 3];
+      const dx = bx - ax, dz = bz - az; const ts = [0, 1];
+      for (let k = 0; k < n; k++) {
+        const c = ring[k], d = ring[(k + 1) % n]; const ex = d[0] - c[0], ez = d[1] - c[1];
+        const den = dx * ez - dz * ex; if (Math.abs(den) < 1e-9) continue;
+        const rx = c[0] - ax, rz = c[1] - az;
+        const t = (rx * ez - rz * ex) / den, u = (rx * dz - rz * dx) / den;
+        if (t > 0 && t < 1 && u >= 0 && u <= 1) ts.push(t);
+      }
+      ts.sort((p, q) => p - q);
+      for (let j = 0; j + 1 < ts.length; j++) {
+        const t0 = ts[j], t1 = ts[j + 1]; if (t1 - t0 < 1e-6) continue;
+        const tm = (t0 + t1) / 2; const mx = ax + dx * tm, mz = az + dz * tm;
+        if (_cdPin(mx, mz, ring)) { flush(); continue; }
+        const x0 = ax + dx * t0, z0 = az + dz * t0, x1 = ax + dx * t1, z1 = az + dz * t1;
+        if (!cur.length) cur = [x0, z0, x1, z1];
+        else if (Math.hypot(cur[cur.length - 2] - x0, cur[cur.length - 1] - z0) < 1e-4) cur.push(x1, z1);
+        else { flush(); cur = [x0, z0, x1, z1]; }
+      }
+    }
+    flush(); return pieces.length ? pieces : [flat];
+  }
   function cdParkColor(poly, x, z) {
     // 卫星色块：草坪仅限花坛园周边/圆花园外环/东岸局部/南草坪，其余为林下暗绿-褐土
     if (x > -3800 && x < -3756 && z > 330 && z < 366) return [86, 112, 60];
@@ -391,12 +433,14 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       if (r.b && r.c <= 2 && r.w >= 6) continue;
       // R39 P2-R38-1：彩灯公园内 OSM 车行道/步道不再走灰色车行道 + 人行道，改由 caideng-park.js 同线生成红褐园路
       if (cdParkRoad(r)) continue;
+      // R41 P3-R40-3：穿彩灯公园湖面的 OSM 人行道（b:1 的 x=-3688 段等）在湖内的部分裁掉，消除湖面浅色条带
+      const roadPieces = cdClipRoadOutsideLake(r.p);
       // 隧道段只保留路面（隧道罩自带宽高截面，不再另铺人行道）
       const inTun = r.tn && r.c <= 2 && r.w >= 6;
-      groups[r.c].push({ p: r.p, w: r.w, col: ROAD_COL[r.c], y: 0.09 - r.c * 0.006 });
+      for (const rp of roadPieces) groups[r.c].push({ p: rp, w: r.w, col: ROAD_COL[r.c], y: 0.09 - r.c * 0.006 });
       if (inTun) continue;
-      if (r.c <= 1 && r.w >= 6) walks.push({ p: r.p, w: r.w + (r.c === 0 ? 3.4 : 2.6), col: [70, 70, 67], y: 0.052 });
-      else if (r.c === 2 && r.w >= 4.5) walks.push({ p: r.p, w: r.w + 1.8, col: [64, 64, 61], y: 0.052 });
+      if (r.c <= 1 && r.w >= 6) for (const rp of roadPieces) walks.push({ p: rp, w: r.w + (r.c === 0 ? 3.4 : 2.6), col: [70, 70, 67], y: 0.052 });
+      else if (r.c === 2 && r.w >= 4.5) for (const rp of roadPieces) walks.push({ p: rp, w: r.w + 1.8, col: [64, 64, 61], y: 0.052 });
     }
     for (let c = 0; c < 4; c++) {
       if (!groups[c].length) continue;

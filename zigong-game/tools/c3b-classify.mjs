@@ -46,12 +46,24 @@ function readPNG(file) {
   }
   return { W, H, bpp, data: out };
 }
+// R41 修正：R40 误用 C3-A 公园小图的 0.375/0.3516 m/px 线性比例套 12×12 z18 拼接图（实际约 0.52 m/px），
+// 导致远离公园采样点整体偏移（最远 ~160 m）；改按 build-data 同一投影（LAT0/LON0 + M_PER_LAT/M_PER_LON）→ Web Mercator z18
+// 像素（tileRange tx0=207356 / ty0=108692，与 refs/C3_L1_模范街区/卫星_EsriWorldImagery_z18_模范街区.json 一致）。
+const LAT0 = 29.36, LON0 = 104.805, M_PER_LAT = 110540, M_PER_LON = 111320 * Math.cos((LAT0 * Math.PI) / 180);
+const TILE_Z = 18, TX0 = 207356, TY0 = 108692;
+function worldToPx(x, z) {
+  const lat = LAT0 - z / M_PER_LAT, lon = LON0 + x / M_PER_LON;
+  const n = 2 ** TILE_Z;
+  const wx = ((lon + 180) / 360) * n * 256 - TX0 * 256;
+  const s = Math.sin((lat * Math.PI) / 180);
+  const wy = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n * 256 - TY0 * 256;
+  return [wx, wy];
+}
 const png = readPNG(SAT);
-const PX = (x) => (x + 4191) / 0.375;          // world x -> satellite px（R40 拼接元数据）
-const PY = (z) => (z - 296) / 0.3515625;       // world z -> satellite py
 function satRGB(x, z) {
-  const px = Math.max(0, Math.min(png.W - 1, Math.floor(PX(x))));
-  const py = Math.max(0, Math.min(png.H - 1, Math.floor(PY(z))));
+  const [fx, fy] = worldToPx(x, z);
+  const px = Math.max(0, Math.min(png.W - 1, Math.floor(fx)));
+  const py = Math.max(0, Math.min(png.H - 1, Math.floor(fy)));
   const i = (py * png.W + px) * png.bpp;
   return [png.data[i], png.data[i + 1], png.data[i + 2]];
 }
@@ -198,7 +210,7 @@ fs.writeFileSync(path.join(repo, PREFIX + '.csv'), '\uFEFF' + lines.join('\n') +
 const md = [];
 md.push(`# ${PREFIX.replace(/_/g, ' ')}`);
 md.push('');
-md.push('- 生成：`node tools/c3b-classify.mjs`（只读数据；卫星采样 Esri World Imagery z18，映射 `x=-4191+0.375px, z=296+0.3515625py`）');
+md.push('- 生成：`node tools/c3b-classify.mjs`（只读数据；卫星采样 Esri World Imagery z18，R41 修正配准：`world(x,z)→(lat,lon) 等距圆柱投影→Web Mercator z18 像素`，tileRange tx0=207356..207367 / ty0=108692..108703，地面约 0.519 m/px）');
 md.push(`- 范围：MODEL_DISTRICT 圆心 (${CX},${CZ}) R=${R} m，质心口径共 **${out.length}** 栋`);
 md.push(`- 现状：均高 **${hAvg.toFixed(2)} m**；建议定高均 **${hAvgSug.toFixed(2)} m**（不含建议删除）；≥30 m 现状 ${out.filter((o) => o.h >= 30).length} 栋`);
 md.push('- 说明：**本表为 C3-B 第 1 批分类清单，未改 `game-data.json`**；`基底来源` 按 r 段识别（OSM / Overture / infill-ziliujing 老街细部 / infill-blocks）；`hsrc` 为高度来源；建议定高对低置信 infill/overture 仅按层高初定（待街景实评），高置信源维持现状 h；不硬凑 A7-1 参考区间。');

@@ -185,8 +185,9 @@ export function createCaidengPark(ctx) {
     const redWood = lambert(0xb13a2d), darkRed = lambert(0x8e2f26), trimGreen = lambert(0x2a6459), paleStone = lambert(0xd2cbbb);
     const whiteWall = lambert(0xeeeae0), grayStone = lambert(0x8f9394), darkGranite = lambert(0x565c60), bronze = lambert(0x7a6a4a);
     const blueFence = lambert(0x2f5f9c), hedge = lambert(0x3f6a3c);
-    // R40 P2-R39-1：树冠压暗 2×（卫星树冠均值约 RGB 43/61/43），逐株 ±8% 明度/少量色相扰动
-    const leafBase = [0x223d24, 0x2a4a28, 0x19301c];
+    // R41 P3-R40-4：树冠再压（相对 R40 叶色 0x223d24/0x2a4a28/0x19301c 约 −12.5% → 0x1e3520/0x254123/0x162a19），
+    // 使「01 全绿像素（G>R+6 且 G>B+6 且 G≥30）」整图均值相对 R40 再降约 5–6%，为 G≤95 / 亮度≤75 留出余量；验收口径见 R41 报告。
+    const leafBase = [0x1e3520, 0x254123, 0x162a19];
     const leafA = lambert(leafBase[0]), leafB = lambert(leafBase[1]), leafC = lambert(leafBase[2]);
     const leafPal = [];
     for (const base of leafBase) for (let k = 0; k < 8; k++) {
@@ -196,7 +197,7 @@ export function createCaidengPark(ctx) {
       const b = Math.min(255, Math.max(0, Math.round((base & 255) * f + ((k * 5) % 5 - 2))));
       leafPal.push(lambert((r << 16) | (gg << 8) | b));
     }
-    const willowA = lambert(0x3a5a30), willowB = lambert(0x2f4a28), trunkCol = lambert(0x5a4632), redBandSolid = lambert(0xa85743), concrete = lambert(0xb9b2a2), stepStone = lambert(0x6f6a5f);
+    const willowA = lambert(0x334f2a), willowB = lambert(0x294123), trunkCol = lambert(0x5a4632), redBandSolid = lambert(0xa85743), concrete = lambert(0xb9b2a2), stepStone = lambert(0x6f6a5f);
     const flowerRed = lambert(0xc8423b), flowerYel = lambert(0xe0c24a), flowerPink = lambert(0xd58ab0), flowerWhite = lambert(0xeee8dd);
     const waterBlue = lambert(0x3f7e8a), blueRoof = lambert(0x4d6570), ticketRed = lambert(0xc2362d), ticketYellow = lambert(0xe6c55a);
     const darkIron = lambert(0x2e3235), glowWarm = basicGlow(0xffd9a0);
@@ -912,7 +913,7 @@ export function createCaidengPark(ctx) {
       if (willows >= 26) break;
       if (clearForTree(p[0], p[1], true)) { addWillow(p[0], p[1]); willows++; }
     }
-    let trees = 0, canopyArea = 0; const treePts = [];
+    let trees = 0, canopyArea = 0; const treePts = [], treeRecs = [];
     // R39 P1-R38-1：成熟乔木 8~13 m、冠幅 r4.2~5.8 m，林冠覆盖 ≥45%；共享低段数几何控制三角形预算
     const trunkGeo = new THREE.CylinderGeometry(0.20, 0.46, 1, 6, 1);
     const blobGeoA = new THREE.SphereGeometry(1, 6, 4), blobGeoB = new THREE.SphereGeometry(1, 5, 3);
@@ -924,8 +925,10 @@ export function createCaidengPark(ctx) {
       c1.scale.set(s, s * 0.72, s); c1.position.set(x, y + h + s * 0.25, z); c1.castShadow = true; g.add(c1);
       const c2 = new THREE.Mesh(blobGeoB, leafPal[Math.floor(rnd() * leafPal.length)]);
       c2.scale.set(s * 0.68, s * 0.55, s * 0.68); c2.position.set(x + (rnd() - 0.5) * s * 1.05, y + h + s * 0.55, z + (rnd() - 0.5) * s * 1.05); c2.castShadow = true; g.add(c2);
-      if (rnd() > 0.45) { const c3 = new THREE.Mesh(blobGeoB, leafPal[Math.floor(rnd() * leafPal.length)]); c3.scale.set(s * 0.58, s * 0.48, s * 0.58); c3.position.set(x + (rnd() - 0.5) * s * 1.15, y + h + s * 0.18, z + (rnd() - 0.5) * s * 1.15); c3.castShadow = true; g.add(c3); }
+      const rec = { x, z, s, meshes: [tr, c1, c2] };
+      if (rnd() > 0.45) { const c3 = new THREE.Mesh(blobGeoB, leafPal[Math.floor(rnd() * leafPal.length)]); c3.scale.set(s * 0.58, s * 0.48, s * 0.58); c3.position.set(x + (rnd() - 0.5) * s * 1.15, y + h + s * 0.18, z + (rnd() - 0.5) * s * 1.15); c3.castShadow = true; g.add(c3); rec.meshes.push(c3); }
       canopyArea += Math.PI * s * s;   // Σπs²（逐株冠幅投影累加，未去重叠；另给栅格并集 canopyUnionPct）
+      treeRecs.push(rec);
       return s;
     }
     const rndTree = rng(20261226);
@@ -936,6 +939,17 @@ export function createCaidengPark(ctx) {
       if (!clearForTree(x, z, false)) continue;
       if (treePts.some((q) => Math.hypot(q[0] - x, q[1] - z) < 4.55)) continue;
       const s = addTree(x, z, rndTree); treePts.push([x, z, s]); trees++;
+    }
+    // R41 P3-R40-2：机位净空——03 纪念塔主视角机位 (-3803,56,566) 半径 12 m 内的乔木不种（否则近景树冠遮挡右侧约 40% 画面）。
+    // 只删除相机附近已生成的树，不重排拒绝采样序列，避免整园树位漂移；单株/少数株数量与林冠覆盖率同步扣除。
+    let cameraCleared = 0;
+    for (let i = treeRecs.length - 1; i >= 0; i--) {
+      const rec = treeRecs[i];
+      if (Math.hypot(rec.x + 3803, rec.z - 566) < 12.0) {
+        for (const m of rec.meshes) g.remove(m);
+        canopyArea -= Math.PI * rec.s * rec.s;
+        treePts.splice(i, 1); treeRecs.splice(i, 1); trees--; cameraCleared++;
+      }
     }
     // 林下灌木 / 棕榈 / 竹丛 340+（优先绕树根分布，避湖/铺装/建筑/道路）
     let shrubs = 0; const rndShrub = rng(7712);
@@ -1053,7 +1067,7 @@ export function createCaidengPark(ctx) {
       monument: { x: MON.x, z: MON.z, height: MON.height, base: MON.base },
       gate: { x: GATE.x, z: GATE.z, y: +gateY.toFixed(2), totalH: GATE.totalH },
       parterre: { x: -3778, z: 348 }, circleGarden: { x: -3843, z: 470, r: 14.5 },
-      parkArea: +parkArea.toFixed(0), trees, willows, shrubs, canopyArea: Math.round(canopyArea), canopyPct: +(canopyArea / parkArea * 100).toFixed(1), canopyUnionPct, canopyPctNote: 'canopyPct=Σπs²未去重叠；canopyUnionPct=2m栅格并集',
+      parkArea: +parkArea.toFixed(0), trees, willows, shrubs, cameraClearTrees: cameraCleared, cameraClear: { cam03: [-3803, 566], r: 12 }, canopyArea: Math.round(canopyArea), canopyPct: +(canopyArea / parkArea * 100).toFixed(1), canopyUnionPct, canopyPctNote: 'canopyPct=Σπs²未去重叠；canopyUnionPct=2m栅格并集',
       parkRoadsReplaced: parkRoads.length, steepStepsRuns: steepRuns, lamps, benches, removed: ['三孔石拱桥', '50.8m木构风雨长廊', '白色方尖碑', '北山百级石阶', '转马/海盗船/大象梭梭板', '芙蓉亭', '四门牌楼', '游船码头'],
       merged: { static: st0.merged, color: st1.merged },
     };

@@ -1,0 +1,138 @@
+{
+ "park": {
+  "source": "Esri World Imagery z18 (2026-12-26) + Baidu panorama 2015-05 + DEM cross-check",
+  "waterY": 41.25,
+  "quayTop": 42.6,
+  "lakeArea": 5146,
+  "lakePts": 38,
+  "bridge": {
+   "x": -3710.5,
+   "z": 543.8,
+   "len": 29,
+   "deckY": 42.9
+  },
+  "corridor": {
+   "a": [
+    -3698,
+    532
+   ],
+   "b": [
+    -3648,
+    555
+   ],
+   "len": 55
+  },
+  "southHall": {
+   "x": -3694,
+   "z": 568.5
+  },
+  "monument": {
+   "x": -3828,
+   "z": 553,
+   "height": 9.66,
+   "base": 48.68
+  },
+  "gate": {
+   "x": -3738,
+   "z": 364,
+   "y": 62.69,
+   "totalH": 9.62
+  },
+  "parterre": {
+   "x": -3778,
+   "z": 348
+  },
+  "circleGarden": {
+   "x": -3843,
+   "z": 470,
+   "r": 14.5
+  },
+  "parkArea": 106831,
+  "trees": 757,
+  "willows": 23,
+  "shrubs": 360,
+  "cameraClearTrees": 3,
+  "cameraClear": {
+   "cam03": [
+    -3803,
+    566
+   ],
+   "r": 12
+  },
+  "canopyArea": 60812,
+  "canopyPct": 56.9,
+  "canopyUnionPct": 44.3,
+  "canopyPctNote": "canopyPct=Σπs²未去重叠；canopyUnionPct=2m栅格并集",
+  "parkRoadsReplaced": 11,
+  "steepStepsRuns": 9,
+  "lamps": 36,
+  "benches": 22,
+  "removed": [
+   "三孔石拱桥",
+   "50.8m木构风雨长廊",
+   "白色方尖碑",
+   "北山百级石阶",
+   "转马/海盗船/大象梭梭板",
+   "芙蓉亭",
+   "四门牌楼",
+   "游船码头"
+  ],
+  "merged": {
+   "static": 65,
+   "color": 2
+  }
+ },
+ "errors": "",
+ "perf": {
+  "fps": 59.999999999999986,
+  "calls": 390,
+  "tris": 2307984,
+  "callsAvg": 391,
+  "callsMax": 398,
+  "trisAvg": 2349292,
+  "trisMax": 2803680,
+  "perfWindow": 60,
+  "shadowFrames": 5,
+  "callsAvgCached": 390,
+  "trisAvgCached": 2307984,
+  "callsAvgShadow": 398,
+  "trisAvgShadow": 2803680,
+  "shadow": true,
+  "shadowCache": {
+   "enabled": true,
+   "autoUpdate": false,
+   "updates": 10,
+   "frames": 103,
+   "skipped": 93,
+   "updateRatio": 0.0971,
+   "dirtyReason": null,
+   "lastDirtyReason": "time",
+   "lastUpdateReason": "interval",
+   "lastReason": "interval",
+   "byReason": {
+    "time": 2,
+    "interval": 8
+   },
+   "speed": 0,
+   "currentInterval": 0.2,
+   "maxInterval": 0.2,
+   "minInterval": 0.0167,
+   "lagBudget": 0.5,
+   "moveStep": 4,
+   "followLag": 0
+  },
+  "directMeshes": 648,
+  "childGroups": 141,
+  "inst": 33,
+  "caster": 350,
+  "carMeshes": 0,
+  "grpMeshes": 535,
+  "meshes": 1183,
+  "geo": 302,
+  "tex": 42,
+  "pr": 1,
+  "post": true,
+  "quality": "high",
+  "mergeRemoved": 18892
+ }
+}

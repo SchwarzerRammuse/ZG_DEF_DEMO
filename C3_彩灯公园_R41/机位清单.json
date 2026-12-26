@@ -1,0 +1,63 @@
+[
+ {
+  "file": "01_全园俯瞰.png",
+  "cam": "-3615,135,655",
+  "target": "-3748,45,505",
+  "q": "time=1&q=high&clean=1&nolock=1"
+ },
+ {
+  "file": "02_湖面廊桥.png",
+  "cam": "-3764,56,540",
+  "target": "-3710,43,543",
+  "q": "time=1&q=high&clean=1&nolock=1"
+ },
+ {
+  "file": "02b_湖面廊桥_俯视.png",
+  "cam": "-3710.5,155,542.8",
+  "target": "-3710.5,42,543.8",
+  "q": "time=1&q=high&clean=1&nolock=1"
+ },
+ {
+  "file": "03_纪念塔.png",
+  "cam": "-3803,56,566",
+  "target": "-3828,52,553",
+  "q": "time=1&q=high&clean=1&nolock=1",
+  "镜头净空": "镜头净空：机位(-3803,566)半径12m内无乔木（cameraClearTrees 剔除，见 caideng-park.js）；主视角右侧约40%树冠遮挡已消除"
+ },
+ {
+  "file": "03b_纪念塔_俯视.png",
+  "cam": "-3828,150,552.8",
+  "target": "-3828,49,553",
+  "q": "time=1&q=high&clean=1&nolock=1"
+ },
+ {
+  "file": "04_北入口.png",
+  "cam": "-3738,68,332",
+  "target": "-3738,70,364",
+  "q": "time=1&q=high&clean=1&nolock=1"
+ },
+ {
+  "file": "05_东池长廊.png",
+  "cam": "-3702,50,552",
+  "target": "-3670,44,543",
+  "q": "time=1&q=high&clean=1&nolock=1"
+ },
+ {
+  "file": "06_南岸水榭.png",
+  "cam": "-3694,52,536",
+  "target": "-3694,45,568",
+  "q": "time=1&q=high&clean=1&nolock=1"
+ },
+ {
+  "file": "07_圆形花园.png",
+  "cam": "-3843,54,491",
+  "target": "-3843,41.5,470",
+  "q": "time=1&q=high&clean=1&nolock=1"
+ },
+ {
+  "file": "08_花坛园.png",
+  "cam": "-3778,70,366",
+  "target": "-3778,61.5,348",
+  "q": "time=1&q=high&clean=1&nolock=1"
+ }
+]
