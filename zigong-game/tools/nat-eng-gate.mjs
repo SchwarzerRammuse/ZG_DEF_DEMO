@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LANDMARKS, ZILIUJING_ZONE } from './landmarks.mjs';
+import { LANDMARKS, ZILIUJING_ZONE, MODEL_DISTRICT } from './landmarks.mjs';
 import { makeTerrainSampler } from './terrain-hi.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -104,8 +104,14 @@ const sampleRefHi = (x, z) => {
   const ha = refHi.h[i0], hb2 = refHi.h[i0 + refHi.nx], hc = refHi.h[i0 + 1], hd = refHi.h[i0 + refHi.nx + 1];
   return u + v <= 1 ? ha + (hc - ha) * u + (hb2 - ha) * v : hd + (hb2 - hd) * (1 - u) + (hc - hd) * (1 - v);
 };
-const hiW = D.terrainHi ? { x0: D.terrainHi.x0, z0: D.terrainHi.z0, x1: D.terrainHi.x0 + (D.terrainHi.nx - 1) * D.terrainHi.dx, z1: D.terrainHi.z0 + (D.terrainHi.nz - 1) * D.terrainHi.dz } : null;
+// R35 P2-2：把 terrainHi 窗口边缘 60 m 混合带单独标成 zone，避免把「改读 hi 后新显现」误写成既有挂账。
+const BLEND_HI = D.terrainHi && D.terrainHi.blendM ? D.terrainHi.blendM : 60;
+const HI_ZONE_KEYS = ['hi-core', 'hi-edge-60m', 'outside-hi-window'];
+const hiW = D.terrainHi ? { x0: D.terrainHi.x0, z0: D.terrainHi.z0, x1: D.terrainHi.x0 + (D.terrainHi.nx - 1) * D.terrainHi.dx, z1: D.terrainHi.z0 + (D.terrainHi.nz - 1) * D.terrainHi.dz, blendM: BLEND_HI } : null;
 const inHiW = (x, z) => !!hiW && x >= hiW.x0 && x <= hiW.x1 && z >= hiW.z0 && z <= hiW.z1;
+const edgeDistHi = (x, z) => hiW ? Math.min(x - hiW.x0, hiW.x1 - x, z - hiW.z0, hiW.z1 - z) : NaN; // 窗内为正（距最近窗口边），窗外为负
+const hiZoneOf = (x, z) => !inHiW(x, z) ? 'outside-hi-window' : (edgeDistHi(x, z) < BLEND_HI ? 'hi-edge-60m' : 'hi-core');
+const inModelDistrict = (x, z) => Math.hypot(x - MODEL_DISTRICT.cx, z - MODEL_DISTRICT.cz) <= MODEL_DISTRICT.r;
 const natAt = (x, z) => (inHiW(x, z) && refHi) ? Math.max(0, sampleRefHi(x, z) - refHi.y0) : Math.max(0, sampleRaw(x, z) - BASE_NAT);
 console.log(`自然层参考：BASE=${BASE_NAT.toFixed(1)} m（窗外）；街区窗口内使用 district-dem-ref 10 m 参考 DEM（Y0=${refHi ? refHi.y0 : '-'}）`);
 // R9：与 src/game.js terrSample 同口径的地形采样——与网格三角剖分一致（对角线 b–c），
@@ -221,8 +227,11 @@ function terraceAt(x, z) {
   return P.VALLEY_H * prof * zf * bf;
 }
 
-// 局部自然参考（与 process-terrain 同口径）：自然层 + 河岸台地叠加
-const natT = (x, z) => Math.max(natAt(x, z), terraceAt(x, z));
+// 局部自然参考（与 process-terrain 同口径）：自然层 + 河岸台地叠加。
+// C2 R36（R35 复核的连带修正）：process-terrain 的 hi 覆盖层明确「街区内停用 VALLEY_H 台地剖面」（见该文件 C5a 块），
+// 因此 hi 窗口内的自然参考只能是 natAt（10 m 参考 DEM − Y0），不能再叠旧 11 m 河谷台地；否则会把
+// 「C5a 故意停用 VALLEY_H」误报成 132 栋建筑 / salt 地标失败。窗外 55 m 逻辑保持 natAt+terraceAt 不变。
+const natT = (x, z) => (inHiW(x, z) ? natAt(x, z) : Math.max(natAt(x, z), terraceAt(x, z)));
 
 // ---------- 分类 ----------
 // zone: 0 NAT, 1 water, 10 lm, 11 road, 12 bld, 13 terrace, 20 lm-blend, 21 road-blend, 22 bld-blend
@@ -260,20 +269,29 @@ console.log(`分类完成 ${Date.now() - tClass} ms：` + Object.entries(zoneCou
 // 主口径：NAT 节点 vs 局部自然层 natAt（平滑 DEM − BASE）；另附 vs 隔离基线 terrain_v37iso 对照
 let aUp = 0, aDn = 0, aUpMax = 0, aDnMax = 0, aUpAt = null, aDnAt = null, aN = 0, aSum = 0;
 let isoUp = 0, isoDn = 0;
+const aZoneN = Object.fromEntries(HI_ZONE_KEYS.map((k) => [k, 0]));
+const aZoneFail = Object.fromEntries(HI_ZONE_KEYS.map((k) => [k, { up: 0, down: 0 }]));
+const aFailList = [];
 for (let k = 0; k < N; k++) {
   if (zone[k] !== 0) continue;
   aN++;
   const x = x0 + (k % nx) * dx, z = z0 + Math.floor(k / nx) * dz;
+  const hz = hiZoneOf(x, z); aZoneN[hz]++;
   const d = HN[k] - natAt(x, z); aSum += d;
-  if (d > 1) { aUp++; if (d > aUpMax) { aUpMax = d; aUpAt = [Math.round(x), Math.round(z)]; } }
-  if (d < -1) { aDn++; if (d < aDnMax) { aDnMax = d; aDnAt = [Math.round(x), Math.round(z)]; } }
+  if (d > 1) { aUp++; aZoneFail[hz].up++; if (d > aUpMax) { aUpMax = d; aUpAt = [Math.round(x), Math.round(z)]; } }
+  if (d < -1) { aDn++; aZoneFail[hz].down++; if (d < aDnMax) { aDnMax = d; aDnAt = [Math.round(x), Math.round(z)]; } }
+  if (Math.abs(d) > 1) aFailList.push({ x: Math.round(x), z: Math.round(z), d: +d.toFixed(2), zone: hz, edgeDistM: +edgeDistHi(x, z).toFixed(1), inDistrict: inModelDistrict(x, z) });
   if (HN[k] - HI[k] > 1) isoUp++;
   if (HN[k] - HI[k] < -1) isoDn++;
 }
+aFailList.sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
 const gateA = {
   natNodes: aN, upOver1: aUp, downOver1: aDn, upKm2: +(aUp * cellKm2).toFixed(2), downKm2: +(aDn * cellKm2).toFixed(2),
   maxUpM: +aUpMax.toFixed(2), maxUpAt: aUpAt, maxDownM: +aDnMax.toFixed(2), maxDownAt: aDnAt, meanDeltaM: +(aSum / Math.max(1, aN)).toFixed(2),
   vsIsoUp: isoUp, vsIsoDown: isoDn,
+  hiWindow: hiW ? { x0: +hiW.x0.toFixed(1), z0: +hiW.z0.toFixed(1), x1: +hiW.x1.toFixed(1), z1: +hiW.z1.toFixed(1), blendM: BLEND_HI } : null,
+  edgeBand: { zones: Object.fromEntries(HI_ZONE_KEYS.map((k) => [k, { natNodes: aZoneN[k], upOver1: aZoneFail[k].up, downOver1: aZoneFail[k].down }])) },
+  failNodes: aFailList.slice(0, 100), failNodesTotal: aFailList.length,
   pass: aUp === 0 && aDn === 0,
 };
 
@@ -306,7 +324,8 @@ for (const l of LANDMARKS) {
   const exemptZero = l.id === 'wangyemiao';
   const failRange = Math.abs(dRef) > 2 || (pad && Math.abs(pad.base - hRef) > 2);
   const failZero = !exemptZero && !(base > 0.5);
-  lmRows.push({ id: l.id, r: l.r, nodes: vals.length, hRef: +hRef.toFixed(1), medianFinal: +hFin.toFixed(1), centerH: +centerH.toFixed(1), centerIsWater, padBase: pad ? +pad.base.toFixed(1) : null, dRef: +dRef.toFixed(1), failRange, failZero });
+  const lHz = hiZoneOf(l.x, l.z), lEdgeD = edgeDistHi(l.x, l.z);
+  lmRows.push({ id: l.id, r: l.r, nodes: vals.length, hRef: +hRef.toFixed(1), medianFinal: +hFin.toFixed(1), centerH: +centerH.toFixed(1), centerIsWater, padBase: pad ? +pad.base.toFixed(1) : null, dRef: +dRef.toFixed(1), failRange, failZero, zone: lHz, edgeDistM: +lEdgeD.toFixed(1), inDistrict: inModelDistrict(l.x, l.z) });
 }
 const lmsFailRange = lmRows.filter((r) => r.failRange), lmsFailZero = lmRows.filter((r) => r.failZero);
 
@@ -315,6 +334,8 @@ const lmsFailRange = lmRows.filter((r) => r.failRange), lmsFailZero = lmRows.fil
 let bN = 0, bFail = 0, bMax = 0, bMaxId = null, bNoBase = 0, bUp2 = 0, bDn2 = 0;
 let bFailBy = 0, bFailNoBy = 0, bMaxBy = 0, bMaxNoBy = 0, bUpBy = 0, bDnBy = 0, bUpNoBy = 0, bDnNoBy = 0;
 const bFailTop = [];
+const bZoneStats = Object.fromEntries(HI_ZONE_KEYS.map((k) => [k, { buildings: 0, failOver2: 0, upOver2: 0, downOver2: 0, inDistrict: 0, failInDistrict: 0, maxAbsM: 0 }]));
+let bDistrictN = 0, bDistrictFail = 0, bDistrictFailNoBy = 0;
 for (const b of D.buildings || []) {
   const p = b.p; const n = p.length / 2; let sx = 0, sz = 0;
   for (let i = 0; i < p.length; i += 2) { sx += p[i]; sz += p[i + 1]; }
@@ -326,19 +347,36 @@ for (const b of D.buildings || []) {
   const hasBY = b.y !== undefined;
   const eff = hasBY ? b.y : terrHi(cx, cz);
   const d = eff - hRef;
+  const bz = hiZoneOf(cx, cz), bEdge = edgeDistHi(cx, cz), bInD = inModelDistrict(cx, cz);
+  const zs = bZoneStats[bz];
+  zs.buildings++; if (bInD) { zs.inDistrict++; bDistrictN++; }
   bN++;
   if (Math.abs(d) > 2) {
     bFail++;
+    zs.failOver2++; if (d > 0) zs.upOver2++; else zs.downOver2++;
+    if (Math.abs(d) > zs.maxAbsM) zs.maxAbsM = Math.abs(d);
+    if (bInD) { zs.failInDistrict++; bDistrictFail++; if (!hasBY) bDistrictFailNoBy++; }
     if (hasBY) { bFailBy++; if (d > 0) bUpBy++; else bDnBy++; if (Math.abs(d) > Math.abs(bMaxBy)) bMaxBy = d; }
     else { bFailNoBy++; if (d > 0) bUpNoBy++; else bDnNoBy++; if (Math.abs(d) > Math.abs(bMaxNoBy)) bMaxNoBy = d; }
     if (Math.abs(d) > Math.abs(bMax)) { bMax = d; bMaxId = b.r; } if (d > 0) bUp2++; else bDn2++;
-    bFailTop.push({ cx: Math.round(cx), cz: Math.round(cz), eff: +eff.toFixed(1), hRef: +hRef.toFixed(1), d: +d.toFixed(1), hasBY });
+    bFailTop.push({ r: b.r, hsrc: b.hsrc || null, h: b.h || null, cx: Math.round(cx), cz: Math.round(cz), eff: +eff.toFixed(1), hRef: +hRef.toFixed(1), d: +d.toFixed(1), hasBY,
+      zone: bz, edgeDistM: +bEdge.toFixed(1), inDistrict: bInD });
   }
 }
+for (const k of HI_ZONE_KEYS) bZoneStats[k].maxAbsM = +bZoneStats[k].maxAbsM.toFixed(2);
 bFailTop.sort((a, b2) => Math.abs(b2.d) - Math.abs(a.d));
 const gateBld = { n: bN, failOver2: bFail, upOver2: bUp2, downOver2: bDn2, maxAbsM: +bMax.toFixed(2), maxAtWay: bMaxId, withBaseY: bN - bNoBase,
   buckets: { hasBY: { n: bN - bNoBase, fail: bFailBy, up: bUpBy, down: bDnBy, maxAbsM: +Math.abs(bMaxBy).toFixed(2) }, noBY: { n: bNoBase, fail: bFailNoBy, up: bUpNoBy, down: bDnNoBy, maxAbsM: +Math.abs(bMaxNoBy).toFixed(2) } },
-  topFail: bFailTop.slice(0, 200), pass: bFail === 0 };
+  // R35 P2-2：按 terrainHi 窗口分 zone —— hi-core（窗内距边 ≥60 m）/ hi-edge-60m（窗内 0..60 m 混合带）/
+  // outside-hi-window（窗外 55 m 底图）；另同时给出「模范街区内」计数，用于区分本轮范围与非本轮口径。
+  edgeBand: {
+    blendM: BLEND_HI,
+    definition: 'hi-edge-60m = 窗内距 terrainHi 窗口任一边 <60 m 的 smoothstep 混合带（向内混回 55 m 底图）；outside-hi-window = 窗外；hi-core = 窗内距边 ≥60 m',
+    hiWindow: hiW ? { x0: +hiW.x0.toFixed(1), z0: +hiW.z0.toFixed(1), x1: +hiW.x1.toFixed(1), z1: +hiW.z1.toFixed(1) } : null,
+    zones: bZoneStats,
+    modelDistrict: { cx: MODEL_DISTRICT.cx, cz: MODEL_DISTRICT.cz, r: MODEL_DISTRICT.r, buildings: bDistrictN, failOver2: bDistrictFail, failNoBY: bDistrictFailNoBy },
+  },
+  topFail: bFailTop.slice(0, 200), topFailTotal: bFail, pass: bFail === 0 };
 
 // 路廊：纵坡 ≤ 8%（沿 w≥5 道路每 ≤10 m 采样）；路廊核心节点 vs 相邻 NAT 节点高差 ≤ 2 m
 let rSamp = 0, rSteepSteps = 0, rSteepSegs = 0, rSteepMax = 0, rMaxAt = null;
@@ -427,6 +465,7 @@ const gateC = {
 
 const out = {
   date: new Date().toISOString(),
+  scope: { modelDistrict: MODEL_DISTRICT, hiBlendM: BLEND_HI, referenceNote: 'hi窗口内 natT=natAt（与 process-terrain C5a 停用 VALLEY_H 一致）；窗外 natT=max(natAt,terraceAt)；建筑无 b.y 时 eff=terrHi(中心)（与运行时 footprint tMax 落位略有差异）' },
   grid: { nx, nz, dx: +dx.toFixed(2), dz: +dz.toFixed(2), x0, z0, nodes: N, cellKm2: +cellKm2.toFixed(5), hiOverlay: terrSampler.hasHi, hiWindow: terrSampler.hi ? { x0: terrSampler.hi.x0, z0: terrSampler.hi.z0, nx: terrSampler.hi.nx, nz: terrSampler.hi.nz, dx: +terrSampler.hi.dx.toFixed(2), dz: +terrSampler.hi.dz.toFixed(2) } : null },
   zones: Object.entries(zoneCount).map(([k, v]) => [k, v]),
   gateA, gateB: { landmark: { pass: lmsFailRange.length === 0 && lmsFailZero.length === 0, failRange: lmsFailRange.map((r) => r.id), failZero: lmsFailZero.map((r) => r.id), rows: lmRows }, building: gateBld, road: gateRoad }, gateC,
@@ -437,10 +476,13 @@ if (AS_JSON) console.log(JSON.stringify(out, null, 2));
 else {
   console.log(`== NAT/ENG 分类 + 双向高程闸门（只读）==`);
   console.log(`[闸门A 自然层] NAT 节点 ${aN}（${(aN * cellKm2).toFixed(1)} km²）：对自然层抬升 >1 m ${aUp} 节点（${gateA.upKm2} km²，最大 +${aUpMax.toFixed(2)} m @ ${JSON.stringify(aUpAt)}）/ 下降 >1 m ${aDn} 节点（${gateA.downKm2} km²，最大 ${aDnMax.toFixed(2)} m @ ${JSON.stringify(aDnAt)}）；均值 ${gateA.meanDeltaM} m（对照 iso 基线 抬升 ${isoUp} / 下降 ${isoDn}）→ ${gateA.pass ? 'PASS' : 'FAIL'}`);
-  console.log(`[闸门B 地标] hRef = r 内自然层中位数（平滑 DEM − 河面均值 ${BASE_NAT.toFixed(1)} m）；范围超 2 m：${lmsFailRange.map((r) => r.id).join(',') || '无'}；base ≤0.5 m（王爷庙豁免）：${lmsFailZero.map((r) => r.id).join(',') || '无'} → ${out.gateB.landmark.pass ? 'PASS' : 'FAIL'}`);
+  console.log(`[闸门A 分区] ${HI_ZONE_KEYS.map((k) => `${k} NAT ${gateA.edgeBand.zones[k].natNodes} 超限 ${gateA.edgeBand.zones[k].upOver1 + gateA.edgeBand.zones[k].downOver1}`).join(' | ')}`);
+  for (const f of aFailList.slice(0, 10)) console.log(`   闸门A 超限节点 (${f.x},${f.z}) Δ ${f.d} m zone=${f.zone} 距窗边 ${f.edgeDistM} m 模范街区内=${f.inDistrict}`);
+  console.log(`[闸门B 地标] hRef = r 内自然层中位数（hi窗内 natAt 10m 参考；窗外平滑 DEM−河面均值 ${BASE_NAT.toFixed(1)} m + 河岸台地）；范围超 2 m：${lmsFailRange.map((r) => r.id).join(',') || '无'}；base ≤0.5 m（王爷庙豁免）：${lmsFailZero.map((r) => r.id).join(',') || '无'} → ${out.gateB.landmark.pass ? 'PASS' : 'FAIL'}`);
   for (const r of lmRows) console.log(`   ${r.id.padEnd(12)} hRef ${String(r.hRef).padStart(5)} | 末态中位 ${String(r.medianFinal).padStart(5)} 中心 ${String(r.centerH).padStart(5)} 台地base ${r.padBase == null ? '—' : r.padBase} | Δ ${r.dRef} ${r.failRange ? 'FAIL' : ''}${r.failZero ? ' ZERO' : ''}`);
   console.log(`[闸门B 建筑] ${bN} 栋：|hFinal−hRef|>2 m ${bFail} 栋（上偏 ${bUp2} / 下偏 ${bDn2}，最大 ${gateBld.maxAbsM} m）；按 hasBY 分桶：有 b.y ${gateBld.buckets.hasBY.n} 栋中 ${bFailBy} 超限（上偏 ${bUpBy}/下偏 ${bDnBy}，最大 ${Math.abs(bMaxBy).toFixed(1)} m）；无 b.y ${bNoBase} 栋中 ${bFailNoBy} 超限（上偏 ${bUpNoBy}/下偏 ${bDnNoBy}，最大 ${Math.abs(bMaxNoBy).toFixed(1)} m）→ ${gateBld.pass ? 'PASS' : 'FAIL'}`);
-  if (bFailTop.length) console.log('   建筑超限 Top: ' + bFailTop.slice(0, 5).map((t) => `(${t.cx},${t.cz}) eff ${t.eff} ref ${t.hRef} d ${t.d}${t.hasBY ? ' [by]' : ''}`).join(' | '));
+  console.log(`[闸门B 边缘带] ${HI_ZONE_KEYS.map((k) => `${k} ${bZoneStats[k].buildings} 栋超限 ${bZoneStats[k].failOver2}`).join(' | ')}；模范街区(${MODEL_DISTRICT.r} m 圆) ${bDistrictN} 栋中超限 ${bDistrictFail}（无 b.y ${bDistrictFailNoBy}）`);
+  if (bFailTop.length) console.log('   建筑超限 Top: ' + bFailTop.slice(0, 8).map((t) => `(${t.cx},${t.cz}) eff ${t.eff} ref ${t.hRef} d ${t.d}${t.hasBY ? ' [by]' : ''} ${t.zone}/边距${t.edgeDistM}m/街区内${t.inDistrict ? 'Y' : 'N'}`).join(' | '));
   console.log(`[闸门B 路廊] 采样 ${rSamp}：纵坡 >8% 步 ${rSteepSteps}（${rSteepSegs} 段，最大 ${gateRoad.steepMaxPct}% @ ${JSON.stringify(rMaxAt)}）；路廊核心节点 ${roadN}：与相邻 NAT 高差 >2 m ${roadNbFail}（最大 ${gateRoad.natAdjMaxM} m @ ${JSON.stringify(roadNbAt)}，无 NAT 邻 ${roadNoNb}）→ ${gateRoad.pass ? 'PASS' : 'FAIL'}`);
   console.log(`[闸门C 零干地] 干地 h<0.05：${dry.total} 节点 = ${gateC.zeroDryKm2} km²（水域 ${gateC.waterKm2} km²）；分区 红圈 ${dry.red} / 贡井艾叶 ${dry.gjAiye} / 王爷庙300m ${dry.wangyemiao} / 其它 ${dry.other}；0.05–0.85 m 平台节点 ${floorHit}（x>−6000 ${floorHitRight} / x<−6000 ${floorHitLeft}）；红圈压平率(h<1.0) ${gateC.redFlatTh1Pct}% → ${gateC.pass ? 'PASS' : 'FAIL'}`);
   console.log(`总判定：${out.pass ? 'PASS' : 'FAIL'}；${WRITE ? '写入 ' + path.relative(root, OUT) : '未写盘（--gate 无 --out；入库 JSON 保持不变）'}`);

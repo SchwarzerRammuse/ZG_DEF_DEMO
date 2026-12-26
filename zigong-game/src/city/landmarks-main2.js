@@ -199,12 +199,15 @@ export function createMain2(ctx, parts) {
     const houses = [];   // V4.0 B2b：远端 LOD 用的房屋安放记录（root 局部坐标）
     const stoneBaseM = STONE_TEX_M(), stiltTimberM = lambert(0x4c3323);
     const HW = 7.6, HD = 10.4;
-    // C2：逐栋地形适应采样点——轮廓四角 + 中心 + 边中点 + 中心→角 0.5 内点；楼面落最高点，低侧做堡坎/吊脚
-    const footPts = [[-HW / 2, -HD / 2], [HW / 2, -HD / 2], [HW / 2, HD / 2], [-HW / 2, HD / 2], [0, 0],
-      [0, -HD / 2], [0, HD / 2], [-HW / 2, 0], [HW / 2, 0],
-      [-HW / 4, -HD / 4], [HW / 4, -HD / 4], [HW / 4, HD / 4], [-HW / 4, HD / 4]];
+    // C2 R36（P2-R35-1）：逐栋 0.4 m 加密网格采样（不再用角点+中心 13 点）——WB 0.4 m 复算曾发现 16/301 栋
+    // 在 13 点之间漏掉局部高点、地形穿出楼面 0.05..0.36 m；楼面仍落加密最高点 +0.02 m，低侧做台基/吊脚。
+    const FOOT_STEP = 0.4;
+    const FNX = Math.ceil(HW / FOOT_STEP) + 1, FNZ = Math.ceil(HD / FOOT_STEP) + 1;
+    const footPts = [];
+    for (let iz = 0; iz < FNZ; iz++) for (let ix = 0; ix < FNX; ix++) footPts.push([-HW / 2 + HW * ix / (FNX - 1), -HD / 2 + HD * iz / (FNZ - 1)]);
+    const footStep = [HW / (FNX - 1), HD / (FNZ - 1)];
     const reliefs = [], plinthHs = [];
-    let placed = 0, stiltHouses = 0, audited = 0, worstBaseGap = 0;
+    let placed = 0, stiltHouses = 0, audited = 0, worstBaseGap = 0, maxPenetration = 0, maxFloat = 0;
     for (const r of DATA.roads) {
       if (!r.n || !/^(解放路|中华路)/.test(r.n) || r.b || r.tn || r.w < 6) continue;
       const p = r.p, hw = r.w / 2;
@@ -262,14 +265,21 @@ export function createMain2(ctx, parts) {
             }
             g.add(pg);
             gongjingHouse(g, cx - lm.x, cz - lm.z, 1, wallM, timberM, tileM, winM, lanternM, ry, y0);
-            houses.push({ x: cx - lm.x, z: cz - lm.z, y: y0, yb: yBot, ry });
-            // 逐栋落位审计：轮廓全部采样点是否都被台基/吊脚覆盖（覆盖顶 ≥ 地形最高、底 ≤ 地形最低）
-            const coverTop = by + topLocal, coverBot = by + yBot;
+            houses.push({ x: cx - lm.x, z: cz - lm.z, y: y0, yb: yBot, ry, hw: HW, hd: HD });
+            // 逐栋落位审计（真实残差）：轮廓全部 0.4 m 采样点地形不得高于楼面、不得低于基脚；
+            // 残差 = max(地形−楼面, 基脚−地形) 的正部；只有全部采样点落在 [基脚, 楼面] 内才计 covered。
+            const coverFloor = by + y0, coverBot = by + yBot;
+            let pen = 0, flt = 0;
             for (const tv of ts) {
-              const g2 = Math.max(0, tv - coverTop, coverBot - tv);
-              if (g2 > worstBaseGap) worstBaseGap = g2;
+              if (tv - coverFloor > pen) pen = tv - coverFloor;
+              if (coverBot - tv > flt) flt = coverBot - tv;
             }
-            reliefs.push(relief); plinthHs.push(hPlinth); audited++;
+            if (pen > maxPenetration) maxPenetration = pen;
+            if (flt > maxFloat) maxFloat = flt;
+            const houseGap = Math.max(0, pen, flt);
+            if (houseGap > worstBaseGap) worstBaseGap = houseGap;
+            if (houseGap <= 0.02) audited++;
+            reliefs.push(relief); plinthHs.push(hPlinth);
             bl.push([cx, cz]);
             placed++;
           }
@@ -280,11 +290,14 @@ export function createMain2(ctx, parts) {
     const p95 = sortedRelief.length ? sortedRelief[Math.min(sortedRelief.length - 1, Math.floor(sortedRelief.length * 0.95))] : 0;
     const oldStreetStats = {
       mode: 'per-house-plinth-stilt', houses: placed, plinthHouses: placed - stiltHouses, stiltHouses,
-      footprintSamples: footPts.length, sampleSource: 'terrSample(terrainHi)',
+      footprintSamples: footPts.length, sampleGrid: [FNX, FNZ], sampleStepM: footStep.map((v) => +v.toFixed(3)),
+      sampleSource: 'terrSample(terrainHi)',
       reliefMinM: +(sortedRelief[0] || 0).toFixed(2), reliefMeanM: +(reliefs.reduce((a, v) => a + v, 0) / Math.max(1, reliefs.length)).toFixed(2),
       reliefP95M: +p95.toFixed(2), reliefMaxM: +(sortedRelief[sortedRelief.length - 1] || 0).toFixed(2),
       plinthHMinM: +(Math.min(...plinthHs) || 0).toFixed(2), plinthHMaxM: +(Math.max(...plinthHs) || 0).toFixed(2),
-      worstGapM: +worstBaseGap.toFixed(2), coveredPct: placed ? +(100 * audited / placed).toFixed(0) : 100,
+      worstGapM: +worstBaseGap.toFixed(3), maxPenetrationM: +Math.max(0, maxPenetration).toFixed(3), maxFloatM: +Math.max(0, maxFloat).toFixed(3),
+      coveredPct: placed ? +(100 * audited / placed).toFixed(1) : 100,
+      auditSource: 'builder dense 0.4 m grid（check-ground 独立重采样复核，不信任本对象数字）',
     };
     g.userData.zgSelfBase = oldStreetStats;
     g.userData.zgBaseY = by;

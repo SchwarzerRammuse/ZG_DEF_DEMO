@@ -666,11 +666,11 @@ let bAdjusted = 0, bDeleted = 0;
 if (!LEGACY && !KEEP_BLD && districtHiOn && hiInfo) {
   // C2：街区高密地形下的逐栋 b.y 重算（只改建筑基座高程，不改 terrainHi）：
   //   旧 b.y 来自 55 m 时代水掩膜前的自然面，套在 C5a 10 m 地形上会悬空/掩埋（实测旧值最大高于新地形 10.2 m）。
-  //   规则同旧口径：实际落位面（建筑压平后的 10 m hi 均值）比参考自然面低 >0.3 m 时，b.y = 参考自然面 footprint 均值；
-  //   否则删除旧 b.y，由运行时按逐栋 tMax 采样落位（cluster-geometry buildingTerrRange）。
-  //   规则同旧口径：仅临水（距 waterHi 多边形 ≤25 m，覆盖河道 20 m 过渡廊与湖岸）且实际落位面（建筑压平后的 10 m hi 均值）
-//   比参考自然面低 >0.3 m 时，b.y = 参考自然面 footprint 均值；窗口边缘与 55 m 底图的 60 m 混合带不写 b.y（否则会凭空抬成 20 m 悬空）；
-//   其余旧 b.y 一律删除，由运行时按逐栋 tMax 采样落位（cluster-geometry buildingTerrRange）。
+  //   · 仅临水（距 waterHi 多边形 ≤25 m，覆盖河道 20 m 过渡廊与湖岸）且实际落位面（建筑压平后的 10 m hi 均值）
+  //     比参考自然面 footprint 均值低 >0.3 m 时，才写 b.y = 参考自然面 footprint 均值（作为堡坎/抬升基座）。
+  //   · 窗口边缘与 55 m 底图的 60 m 混合带不写 b.y（否则会凭空抬成 20 m 悬空）。
+  //   · 其余旧 b.y 一律删除，由运行时按逐栋 tMax 采样落位（cluster-geometry buildingTerrRange）。
+  //   输出日志区分「重算写入」与「删除旧值」，避免把 152 栋删除旧 b.y 写成 set。
   const bldWaterHi = hiInfo.waterHi.filter((wp) => wp && wp.p);
   for (const b of data.buildings || []) {
     const p = b.p; let sx = 0, sz = 0; const n = p.length / 2;
@@ -691,7 +691,7 @@ if (!LEGACY && !KEEP_BLD && districtHiOn && hiInfo) {
     }
     if (!keep && b.y !== undefined) { delete b.y; bDeleted++; }
   }
-  console.log(`building base y adjusted (plinth, hi): ${bAdjusted} set / ${bDeleted} stale removed`);
+  console.log(`building base y (plinth, hi): ${bAdjusted} recomputed (b.y written) / ${bDeleted} stale b.y deleted`);
 } else if (!LEGACY && !KEEP_BLD && !districtHiOn) for (const b of data.buildings || []) {
   const p = b.p; let sx = 0, sz = 0; const n = p.length / 2;
   for (let i = 0; i < p.length; i += 2) { sx += p[i]; sz += p[i + 1]; }

@@ -10764,23 +10764,13 @@ vec3 winGlow = vec3(0.0);
       const houses = [];
       const stoneBaseM = STONE_TEX_M(), stiltTimberM = lambert(4993827);
       const HW = 7.6, HD = 10.4;
-      const footPts = [
-        [-HW / 2, -HD / 2],
-        [HW / 2, -HD / 2],
-        [HW / 2, HD / 2],
-        [-HW / 2, HD / 2],
-        [0, 0],
-        [0, -HD / 2],
-        [0, HD / 2],
-        [-HW / 2, 0],
-        [HW / 2, 0],
-        [-HW / 4, -HD / 4],
-        [HW / 4, -HD / 4],
-        [HW / 4, HD / 4],
-        [-HW / 4, HD / 4]
-      ];
+      const FOOT_STEP = 0.4;
+      const FNX = Math.ceil(HW / FOOT_STEP) + 1, FNZ = Math.ceil(HD / FOOT_STEP) + 1;
+      const footPts = [];
+      for (let iz = 0; iz < FNZ; iz++) for (let ix = 0; ix < FNX; ix++) footPts.push([-HW / 2 + HW * ix / (FNX - 1), -HD / 2 + HD * iz / (FNZ - 1)]);
+      const footStep = [HW / (FNX - 1), HD / (FNZ - 1)];
       const reliefs = [], plinthHs = [];
-      let placed = 0, stiltHouses = 0, audited = 0, worstBaseGap = 0;
+      let placed = 0, stiltHouses = 0, audited = 0, worstBaseGap = 0, maxPenetration = 0, maxFloat = 0;
       for (const r of DATA.roads) {
         if (!r.n || !/^(解放路|中华路)/.test(r.n) || r.b || r.tn || r.w < 6) continue;
         const p = r.p, hw = r.w / 2;
@@ -10839,15 +10829,20 @@ vec3 winGlow = vec3(0.0);
               }
               g.add(pg);
               gongjingHouse(g, cx - lm.x, cz - lm.z, 1, wallM, timberM, tileM, winM, lanternM, ry, y0);
-              houses.push({ x: cx - lm.x, z: cz - lm.z, y: y0, yb: yBot, ry });
-              const coverTop = by + topLocal, coverBot = by + yBot;
+              houses.push({ x: cx - lm.x, z: cz - lm.z, y: y0, yb: yBot, ry, hw: HW, hd: HD });
+              const coverFloor = by + y0, coverBot = by + yBot;
+              let pen = 0, flt = 0;
               for (const tv of ts) {
-                const g2 = Math.max(0, tv - coverTop, coverBot - tv);
-                if (g2 > worstBaseGap) worstBaseGap = g2;
+                if (tv - coverFloor > pen) pen = tv - coverFloor;
+                if (coverBot - tv > flt) flt = coverBot - tv;
               }
+              if (pen > maxPenetration) maxPenetration = pen;
+              if (flt > maxFloat) maxFloat = flt;
+              const houseGap = Math.max(0, pen, flt);
+              if (houseGap > worstBaseGap) worstBaseGap = houseGap;
+              if (houseGap <= 0.02) audited++;
               reliefs.push(relief);
               plinthHs.push(hPlinth);
-              audited++;
               bl.push([cx, cz]);
               placed++;
             }
@@ -10862,6 +10857,8 @@ vec3 winGlow = vec3(0.0);
         plinthHouses: placed - stiltHouses,
         stiltHouses,
         footprintSamples: footPts.length,
+        sampleGrid: [FNX, FNZ],
+        sampleStepM: footStep.map((v) => +v.toFixed(3)),
         sampleSource: "terrSample(terrainHi)",
         reliefMinM: +(sortedRelief[0] || 0).toFixed(2),
         reliefMeanM: +(reliefs.reduce((a, v) => a + v, 0) / Math.max(1, reliefs.length)).toFixed(2),
@@ -10869,8 +10866,11 @@ vec3 winGlow = vec3(0.0);
         reliefMaxM: +(sortedRelief[sortedRelief.length - 1] || 0).toFixed(2),
         plinthHMinM: +(Math.min(...plinthHs) || 0).toFixed(2),
         plinthHMaxM: +(Math.max(...plinthHs) || 0).toFixed(2),
-        worstGapM: +worstBaseGap.toFixed(2),
-        coveredPct: placed ? +(100 * audited / placed).toFixed(0) : 100
+        worstGapM: +worstBaseGap.toFixed(3),
+        maxPenetrationM: +Math.max(0, maxPenetration).toFixed(3),
+        maxFloatM: +Math.max(0, maxFloat).toFixed(3),
+        coveredPct: placed ? +(100 * audited / placed).toFixed(1) : 100,
+        auditSource: "builder dense 0.4 m grid\uFF08check-ground \u72EC\u7ACB\u91CD\u91C7\u6837\u590D\u6838\uFF0C\u4E0D\u4FE1\u4EFB\u672C\u5BF9\u8C61\u6570\u5B57\uFF09"
       };
       g.userData.zgSelfBase = oldStreetStats;
       g.userData.zgBaseY = by;

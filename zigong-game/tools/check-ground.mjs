@@ -143,7 +143,7 @@ const res = await page.evaluate(() => {
     const bboxOutlier = !!g.userData.zgLandmark.bboxOutlier;   // group 包围盒异常（疑似世界坐标构件）
     const fullRange = g.userData.zgLandmark.fullRange || null; // 线性地标：模型全范围 vs 地形（悬空/被埋量化）
     const selfBase = g.userData.zgLandmark.selfBase || null; // C2：逐栋台基/吊脚自落位（zilaostreet）
-    let worst = 0, mn = 1e9, mx = -1e9;
+    let worst = 0, mn = 1e9, mx = -1e9, indAudit = null;
     for (let k = 0; k < 16; k++) {
       const a = (k / 16) * Math.PI * 2;
       for (const rr of [0.4, 0.7, 1.0]) {
@@ -155,10 +155,48 @@ const res = await page.evaluate(() => {
         if (d > worst) worst = d;
       }
     }
-    if (selfBase) worst = Math.max(0, selfBase.worstGapM || 0);
+    if (selfBase) {
+      // C2 R36（P2-R35-1）：独立审计——不信 selfBase 的自报数字，直接拿运行时 terrainHi 对每栋
+      // 轮廓按 0.4 m 网格重新采样（与 WB 复算同分辨率），真实统计「地形穿刺楼面」与「基脚悬空」。
+      const houses = g.userData.zgOldStreetHouses || [];
+      const HOUSES = houses.length;
+      let indPenMax = 0, indFloatMax = 0, indGapMax = 0, indPenBad = 0, indFloatBad = 0, indBad = 0, indSamples = 0;
+      let indSx = 0, indSz = 0, indNx = 0, indNz = 0;
+      for (const h of houses) {
+        const hw = h.hw || 7.6, hd = h.hd || 10.4;
+        const nx = Math.ceil(hw / 0.4) + 1, nz = Math.ceil(hd / 0.4) + 1;
+        indNx = nx; indNz = nz; indSx = hw / (nx - 1); indSz = hd / (nz - 1);
+        const cs = Math.cos(h.ry), sn = Math.sin(h.ry);
+        const hcx = p.x + h.x, hcz = p.z + h.z, floorY = p.y + h.y, botY = p.y + h.yb;
+        let hPen = 0, hFlt = 0;
+        for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
+          const lx = -hw / 2 + hw * ix / (nx - 1), lz = -hd / 2 + hd * iz / (nz - 1);
+          const tv = terr(hcx + lx * cs + lz * sn, hcz - lx * sn + lz * cs);
+          indSamples++;
+          if (tv - floorY > hPen) hPen = tv - floorY;
+          if (botY - tv > hFlt) hFlt = botY - tv;
+        }
+        if (hPen < 0) hPen = 0; if (hFlt < 0) hFlt = 0;
+        const gap = Math.max(hPen, hFlt);
+        if (hPen > 0.02) indPenBad++;
+        if (hFlt > 0.05) indFloatBad++;
+        if (gap > 0.02) indBad++;
+        if (hPen > indPenMax) indPenMax = hPen;
+        if (hFlt > indFloatMax) indFloatMax = hFlt;
+        if (gap > indGapMax) indGapMax = gap;
+      }
+      indAudit = {
+        houses: HOUSES, sampleGrid: [indNx, indNz], sampleStepM: [+indSx.toFixed(3), +indSz.toFixed(3)], samples: indSamples,
+        maxPenetrationM: +indPenMax.toFixed(3), maxFloatM: +indFloatMax.toFixed(3), worstGapM: +indGapMax.toFixed(3),
+        housesPenetrated: indPenBad, housesFloating: indFloatBad, housesGapOver0_02m: indBad,
+        coveredPct: HOUSES ? +(100 * (HOUSES - indBad) / HOUSES).toFixed(1) : 100,
+        source: 'check-ground 独立加密重采样（0.4 m 网格直读 terrainHi；不信任 selfBase 自报数字）',
+      };
+      worst = indAudit.worstGapM;
+    }
     if (worst > lmWorstAll) { lmWorstAll = worst; lmWorstAllId = g.userData.zgLandmark.id; }
     if (!pl && !manual && !selfBase && worst > lmWorst) { lmWorst = worst; lmWorstId = g.userData.zgLandmark.id; }
-    lmRows.push({ id: g.userData.zgLandmark.id, baseY: +p.y.toFixed(2), terrMin: +mn.toFixed(2), terrMax: +mx.toFixed(2), worstGapM: +worst.toFixed(2), plinth: pl, manual, bboxOutlier, fullRange, selfBase });
+    lmRows.push({ id: g.userData.zgLandmark.id, baseY: +p.y.toFixed(2), terrMin: +mn.toFixed(2), terrMax: +mx.toFixed(2), worstGapM: +worst.toFixed(2), plinth: pl, manual, bboxOutlier, fullRange, selfBase: selfBase ? { ...selfBase, independent: indAudit } : null });
   }
   out.models.landmarks = { count: lm.length, worstGapM: +lmWorst.toFixed(2), worstId: lmWorstId, worstGapAllM: +lmWorstAll.toFixed(2), worstAllId: lmWorstAllId, list: lmRows };
   // 行道树 / 路灯：实例矩阵底面与「地面」高差。地面取 groundH = max(地形, 桥面)：
@@ -199,7 +237,10 @@ console.log(`地标 ${res.models.landmarks.count} 组：门禁口径最大高差
 for (const r of (res.models.landmarks.list || [])) {
   const pl = r.plinth ? `  台基 ${r.plinth.bottom}..${r.plinth.top}（${r.plinth.w}×${r.plinth.d} m，覆盖地形 ${r.plinth.terrMin}..${r.plinth.terrMax}）` : '';
   const sb = r.selfBase;
-  const tag = r.manual ? '  【需人工处理：台基超上限已在生成时拒绝】' : (sb ? `  【线性地标·逐栋台基/吊脚已核验：${sb.houses} 栋，吊脚 ${sb.stiltHouses} 栋，轮廓起伏 ${sb.reliefMinM}..${sb.reliefMaxM} m，残差 ${sb.worstGapM} m，覆盖 ${sb.coveredPct}%】` : (r.bboxOutlier ? '  【线性地标：模型范围远超台地/门禁口径】' : ''));
+  let ia = null;
+  try { ia = r.selfBase && r.selfBase.independent ? r.selfBase.independent : null; } catch { ia = null; }
+  const sbTag = sb ? `  【线性地标·逐栋台基/吊脚：自报 ${sb.houses} 栋/吊脚 ${sb.stiltHouses} 栋/起伏 ${sb.reliefMinM}..${sb.reliefMaxM} m；独立 0.4 m 重采样残差 ${ia ? ia.worstGapM : '缺失'} m（穿刺 ${ia ? ia.maxPenetrationM : '-'} / 悬空 ${ia ? ia.maxFloatM : '-'}，${ia ? ia.samples : 0} 点，覆盖 ${ia ? ia.coveredPct : '-'}%）】` : '';
+  const tag = r.manual ? '  【需人工处理：台基超上限已在生成时拒绝】' : sbTag || (r.bboxOutlier ? '  【线性地标：模型范围远超台地/门禁口径】' : '');
   const fr = r.fullRange ? `  全范围地形 ${r.fullRange.terrMin}..${r.fullRange.terrMax}（落位 ${r.fullRange.placeY}）→ 悬空 ${r.fullRange.floatMaxM} m / 被埋 ${r.fullRange.buryMaxM} m，口径外面积 ${r.fullRange.outsideCapPct}%` : '';
   console.log(`  ${r.id.padEnd(13)} 基底 ${String(r.baseY).padStart(7)}  地形 ${String(r.terrMin).padStart(7)}..${String(r.terrMax).padStart(7)}  0.6r 处最大高差 ${r.worstGapM} m${pl}${tag}${fr}`);
 }
@@ -263,11 +304,16 @@ if (GATE) {
       continue;
     }
     if (r.selfBase) {
-      const sb = r.selfBase;
-      // C2：线性地标不再用中心 0.6r 单点判落地，改为核验逐栋审计：每栋轮廓全部采样点必须被台基/吊脚覆盖
+      const sb = r.selfBase, ia = sb.independent || null;
+      // C2 R36（P2-R35-1）：不再信 selfBase 自报残差/覆盖率；必须由 check-ground 独立 0.4 m 重采样复核。
       if (sb.mode !== 'per-house-plinth-stilt' || !(sb.houses > 0)) fail.push(`地标 ${r.id} 逐栋台基审计缺失（mode=${sb.mode} houses=${sb.houses}）`);
-      if (sb.worstGapM > 0.15) fail.push(`地标 ${r.id} 逐栋台基/吊脚最大残差 ${sb.worstGapM} m > 0.15 m`);
-      if (sb.coveredPct < 100) fail.push(`地标 ${r.id} 逐栋台基覆盖率 ${sb.coveredPct}% < 100%`);
+      if (!ia) fail.push(`地标 ${r.id} 缺少 check-ground 独立重采样审计`);
+      else {
+        if (ia.houses !== sb.houses) fail.push(`地标 ${r.id} 独立审计栋数 ${ia.houses} ≠ 模型栋数 ${sb.houses}`);
+        if (ia.maxPenetrationM > 0.02) fail.push(`地标 ${r.id} 独立审计地形穿刺楼面 ${ia.maxPenetrationM} m > 0.02 m（${ia.housesPenetrated} 栋）`);
+        if (ia.maxFloatM > 0.05) fail.push(`地标 ${r.id} 独立审计基脚悬空 ${ia.maxFloatM} m > 0.05 m（${ia.housesFloating} 栋）`);
+        if (ia.coveredPct < 100) fail.push(`地标 ${r.id} 独立审计逐栋台基覆盖率 ${ia.coveredPct}% < 100%（${ia.housesGapOver0_02m} 栋残差 >0.02 m）`);
+      }
       continue;
     }
     if (r.bboxOutlier) {
