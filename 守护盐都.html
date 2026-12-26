@@ -8200,7 +8200,38 @@ vec3 winGlow = vec3(0.0);
     return { buildings, bGrid, clusters, dirtyClusters, CELL, CLUSTER, hash01, prepareBuildings, buildingsNear, buildingAt };
   }
 
+  // tools/landmarks.mjs
+  var LANDMARKS = [
+    { id: "caideng", name: "\u5F69\u706F\u516C\u56ED", x: -3772, z: 451, r: 110, nb: 72, zone: "\u4E3B\u57CE" },
+    { id: "salt", name: "\u76D0\u4E1A\u5386\u53F2\u535A\u7269\u9986", x: -3559, z: 911, r: 74, nb: 62, zone: "\u4E3B\u57CE" },
+    { id: "shenhai", name: "\u71CA\u6D77\u4E95", x: -1917, z: -1866, r: 64, nb: 54, zone: "\u4E3B\u57CE" },
+    { id: "dinomuseum", name: "\u81EA\u8D21\u6050\u9F99\u535A\u7269\u9986", x: 2060, z: -4330, r: 104, nb: 96, zone: "\u4E3B\u57CE" },
+    { id: "fangte", name: "\u65B9\u7279\u6050\u9F99\u738B\u56FD", x: 1864, z: -4866, r: 134, nb: 126, zone: "\u4E3B\u57CE" },
+    { id: "lanternworld", name: "\u4E2D\u534E\u5F69\u706F\u5927\u4E16\u754C", x: 4108, z: -1258, r: 150, nb: 140, zone: "\u4E3B\u57CE" },
+    { id: "nanhu", name: "\u5357\u6E56\u516C\u56ED", x: -2818, z: 4133, r: 112, nb: 84, zone: "\u4E3B\u57CE" },
+    { id: "laoyan", name: "\u8001\u76D0\u573A1957", x: -2846, z: -1418, r: 88, nb: 82, zone: "\u4E3B\u57CE" },
+    { id: "ziliujing", name: "\u81EA\u6D41\u4E95\u533A\u653F\u5E9C", x: -2952, z: 2194, r: 78, nb: 72, zone: "\u81EA\u6D41\u4E95" },
+    { id: "gongjing", name: "\u8D21\u4E95\u8001\u8857", x: -9370, z: 1046, r: 96, nb: 74, zone: "\u8D21\u4E95" },
+    { id: "zhangboqing", name: "\u5F20\u5BB6\u82B1\u56ED", x: -8749, z: 1828, r: 72, nb: 68, zone: "\u8D21\u4E95" },
+    { id: "aiye", name: "\u827E\u53F6\u53E4\u9547", x: -12388, z: 409, r: 72, nb: 62, zone: "\u8D21\u4E95" },
+    { id: "wangyemiao", name: "\u738B\u7237\u5E99", x: -3625, z: 1198, r: 58, nb: 52, zone: "\u81EA\u6D41\u4E95" },
+    { id: "cldmuseum", name: "\u4E2D\u56FD\u5F69\u706F\u535A\u7269\u9986", x: -3759, z: 623, r: 56, nb: 46, zone: "\u81EA\u6D41\u4E95" },
+    { id: "zilaostreet", name: "\u81EA\u6D41\u4E95\u8001\u8857", x: -3560, z: 800, r: 48, nb: 38, zone: "\u81EA\u6D41\u4E95" }
+  ];
+  var LM_BY_ID = Object.fromEntries(LANDMARKS.map((l) => [l.id, l]));
+  var NOBUILD = LANDMARKS.map((l) => [l.x, l.z, l.nb]);
+  var LANDMARK_XY = Object.fromEntries(LANDMARKS.map((l) => [l.id, [l.x, l.z]]));
+  var MODEL_DISTRICT = { id: "model-district", name: "\u6A21\u8303\u8857\u533A", cx: -3650, cz: 830, r: 520 };
+
   // src/city/cluster-geometry.js
+  var PIECE_WALL = 0;
+  var PIECE_SLAB = 1;
+  var PIECE_SHELL = 2;
+  var PIECE_MAX_FLOORS = 24;
+  var PIECE_MAX_BAYS = 10;
+  var PIECE_COLLAPSE_RATIO = 0.649;
+  var PIECE_HIT_LIMIT = 40;
+  var PIECE_MIN_FLOOR_H = 1.2;
   function createClusterGeometry({ THREE: THREE2, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, clusters, dirtyClusters, spatialIndex }) {
     function roofQuad(A, p0, p1, p2, p3, nx, ny, nz, r, g, b) {
       const base = A.pos.length / 3;
@@ -8231,6 +8262,25 @@ vec3 winGlow = vec3(0.0);
     }
     function newAcc() {
       return { pos: [], nor: [], uv: [], col: [], idx: [], fUv: [], fB: [], fTop: [], R: { pos: [], nor: [], col: [], idx: [] } };
+    }
+    const districtR2 = MODEL_DISTRICT.r * MODEL_DISTRICT.r;
+    function piecesEnabled() {
+      if (typeof window !== "undefined" && window.__ZG_PIECES_OFF__ === 1) return false;
+      try {
+        if (typeof location !== "undefined" && /[?&]pieces=0(?:&|$)/.test(String(location.search || ""))) return false;
+      } catch (e) {
+      }
+      return true;
+    }
+    function inModelDistrict(b) {
+      const dx = b.cx - MODEL_DISTRICT.cx, dz = b.cz - MODEL_DISTRICT.cz;
+      return dx * dx + dz * dz <= districtR2;
+    }
+    function sphereHitsBox(x, y, z, r, x0, y0, z0, x1, y1, z1) {
+      const dx = x < x0 ? x0 - x : x > x1 ? x - x1 : 0;
+      const dy = y < y0 ? y0 - y : y > y1 ? y - y1 : 0;
+      const dz = z < z0 ? z0 - z : z > z1 ? z - z1 : 0;
+      return dx * dx + dy * dy + dz * dz <= r * r;
     }
     const LOD_DIST = 240;
     const LOD_MIN_BLD = 6;
@@ -8433,10 +8483,14 @@ vec3 winGlow = vec3(0.0);
       geo.computeBoundingSphere();
       return geo;
     }
-    function emitBuilding(b, A) {
+    function emitBuilding(b, A, opts) {
       const FULL_DETAIL = qProfile(getQuality()).roofDetail === "full";
       const pos = A.pos, nor = A.nor, uv = A.uv, col = A.col, idx = A.idx, fUv = A.fUv, fB = A.fB, fTop = A.fTop;
       const R = A.R;
+      const pieceMode = !!(opts && opts.pieces) && inModelDistrict(b) && piecesEnabled();
+      const P = pieceMode ? [] : null;
+      let nFloors = 1;
+      let baseY = 0;
       const fIdxStart = idx.length, rIdxStart = R.idx.length;
       const fVertStart = pos.length / 3, rVertStart = R.pos.length / 3;
       const pStart = pos.length, rStart = R.pos.length;
@@ -8449,11 +8503,14 @@ vec3 winGlow = vec3(0.0);
           skirt = b.baseY - tmin;
           by = b.baseY;
         }
+        baseY = by;
         const p = b.pts;
         const n = p.length / 2;
         const c = b.color;
         const cr = c[0] / 255, cg = c[1] / 255, cb = c[2] / 255;
         const rr = cr * 0.62 + 0.22, rg = cg * 0.62 + 0.22, rb = cb * 0.62 + 0.22;
+        nFloors = P ? Math.max(1, Math.min(PIECE_MAX_FLOORS, Math.round(h / Math.max(PIECE_MIN_FLOOR_H, b.floorH)))) : 1;
+        const fl = h / nFloors;
         let acc = 0;
         for (let i = 0; i < n; i++) {
           const j = (i + 1) % n;
@@ -8467,18 +8524,56 @@ vec3 winGlow = vec3(0.0);
             nx = -nx;
             nz = -nz;
           }
-          const base = pos.length / 3;
-          pos.push(x1, 0, z1, x2, 0, z2, x2, h, z2, x1, h, z1);
-          nor.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
-          const u0 = acc / 8, u1 = (acc + len) / 8;
-          uv.push(u0, 0, u1, 0, u1, h / 6.4, u0, h / 6.4);
-          fUv.push(acc, 0, acc + len, 0, acc + len, h, acc, h);
-          for (let k = 0; k < 4; k++) {
-            fB.push(b.seed, b.style, b.floorH, b.bayW);
-            fTop.push(h);
+          if (!P) {
+            const base = pos.length / 3;
+            pos.push(x1, 0, z1, x2, 0, z2, x2, h, z2, x1, h, z1);
+            nor.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+            const u0 = acc / 8, u1 = (acc + len) / 8;
+            uv.push(u0, 0, u1, 0, u1, h / 6.4, u0, h / 6.4);
+            fUv.push(acc, 0, acc + len, 0, acc + len, h, acc, h);
+            for (let k = 0; k < 4; k++) {
+              fB.push(b.seed, b.style, b.floorH, b.bayW);
+              fTop.push(h);
+            }
+            col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
+            idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+          } else {
+            const nb = Math.max(1, Math.min(PIECE_MAX_BAYS, Math.round(len / Math.max(PIECE_MIN_FLOOR_H, b.bayW))));
+            for (let f = 0; f < nFloors; f++) {
+              const y0 = f * fl, y1 = (f + 1) * fl;
+              for (let k = 0; k < nb; k++) {
+                const t0 = k / nb, t1 = (k + 1) / nb;
+                const ax = x1 + dx * t0, az = z1 + dz * t0;
+                const bx = x1 + dx * t1, bz = z1 + dz * t1;
+                const base = pos.length / 3;
+                pos.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az);
+                nor.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+                const ua = acc + len * t0, ub = acc + len * t1;
+                uv.push(ua / 8, y0 / 6.4, ub / 8, y0 / 6.4, ub / 8, y1 / 6.4, ua / 8, y1 / 6.4);
+                fUv.push(ua, y0, ub, y0, ub, y1, ua, y1);
+                for (let q = 0; q < 4; q++) {
+                  fB.push(b.seed, b.style, b.floorH, b.bayW);
+                  fTop.push(h);
+                }
+                col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
+                idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+                P.push({
+                  m: 0,
+                  t: PIECE_WALL,
+                  l: f,
+                  i0: idx.length - 6,
+                  n: 6,
+                  on: 1,
+                  x0: Math.min(ax, bx),
+                  x1: Math.max(ax, bx),
+                  y0,
+                  y1,
+                  z0: Math.min(az, bz),
+                  z1: Math.max(az, bz)
+                });
+              }
+            }
           }
-          col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
-          idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
           acc += len;
         }
         const hsh = (k) => hash01(b.rid * 0.713 + k * 3.17);
@@ -8659,6 +8754,86 @@ vec3 winGlow = vec3(0.0);
           const sk = skirt + 2.2, top0 = 0.45;
           roofBox(R, b.rcx, (top0 - sk) / 2, b.rcz, ux0, uz0, b.hx0 + 0.28, (sk + top0) / 2, b.hz0 + 0.28, 0.36, 0.34, 0.31);
         }
+        if (P) {
+          let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
+          for (let i = 0; i < p.length; i += 2) {
+            if (p[i] < bx0) bx0 = p[i];
+            if (p[i] > bx1) bx1 = p[i];
+            if (p[i + 1] < bz0) bz0 = p[i + 1];
+            if (p[i + 1] > bz1) bz1 = p[i + 1];
+          }
+          P.push({
+            m: 1,
+            t: PIECE_SHELL,
+            l: nFloors - 1,
+            i0: rIdxStart,
+            n: R.idx.length - rIdxStart,
+            on: 1,
+            x0: bx0,
+            x1: bx1,
+            y0: Math.max(0, h - 0.6),
+            y1: h + 6,
+            z0: bz0,
+            z1: bz1
+          });
+          const slabR = cr * 0.62 + 0.18, slabG = cg * 0.62 + 0.18, slabB = cb * 0.62 + 0.18;
+          let polyTri = null;
+          const contour = [];
+          for (let i = 0; i < p.length; i += 2) contour.push(new THREE2.Vector2(p[i], p[i + 1]));
+          try {
+            polyTri = THREE2.ShapeUtils.triangulateShape(contour, []);
+          } catch (e) {
+            polyTri = null;
+          }
+          const flatTri = (ax, az, bx, bz, cx2, cz2, y, up, rr2, gg2, bb2) => {
+            const cross = (bx - ax) * (cz2 - az) - (bz - az) * (cx2 - ax);
+            const base = R.pos.length / 3;
+            R.pos.push(ax, y, az, bx, y, bz, cx2, y, cz2);
+            for (let q = 0; q < 3; q++) {
+              R.nor.push(0, up ? 1 : -1, 0);
+              R.col.push(rr2, gg2, bb2);
+            }
+            if (cross < 0 !== !!up) R.idx.push(base, base + 2, base + 1);
+            else R.idx.push(base, base + 1, base + 2);
+          };
+          for (let f = 1; f < nFloors; f++) {
+            if (!polyTri || !polyTri.length) break;
+            const y = f * fl;
+            const i0 = R.idx.length;
+            for (const fc of polyTri) {
+              const a = fc[0], bb2 = fc[1], d = fc[2];
+              for (const up of [true, false]) {
+                const k = up ? 1 : 0.78;
+                flatTri(p[a * 2], p[a * 2 + 1], p[bb2 * 2], p[bb2 * 2 + 1], p[d * 2], p[d * 2 + 1], y, up, slabR * k, slabG * k, slabB * k);
+              }
+            }
+            let sx0 = 1e9, sx1 = -1e9, sz0 = 1e9, sz1 = -1e9;
+            for (let i2 = 0; i2 < p.length; i2 += 2) {
+              if (p[i2] < sx0) sx0 = p[i2];
+              if (p[i2] > sx1) sx1 = p[i2];
+              if (p[i2 + 1] < sz0) sz0 = p[i2 + 1];
+              if (p[i2 + 1] > sz1) sz1 = p[i2 + 1];
+            }
+            P.push({
+              m: 1,
+              t: PIECE_SLAB,
+              l: f,
+              i0,
+              n: R.idx.length - i0,
+              on: 1,
+              x0: sx0,
+              x1: sx1,
+              y0: y - 0.2,
+              y1: y + 0.2,
+              z0: sz0,
+              z1: sz1
+            });
+          }
+          if (by !== 0) for (const pc of P) {
+            pc.y0 += by;
+            pc.y1 += by;
+          }
+        }
         if (by !== 0) {
           for (let k = pStart + 1; k < pos.length; k += 3) pos[k] += by;
           for (let k = rStart + 1; k < R.pos.length; k += 3) R.pos[k] += by;
@@ -8670,7 +8845,10 @@ vec3 winGlow = vec3(0.0);
         facadeVerts: pos.length / 3 - fVertStart,
         roofVerts: R.pos.length / 3 - rVertStart,
         facadeIdx: idx.length - fIdxStart,
-        roofIdx: R.idx.length - rIdxStart
+        roofIdx: R.idx.length - rIdxStart,
+        pieces: P,
+        floors: nFloors,
+        baseY
       };
     }
     function combineAcc(A) {
@@ -8718,6 +8896,7 @@ vec3 winGlow = vec3(0.0);
     const baseTiles = [];
     const hiddenBld = /* @__PURE__ */ new Set();
     let baseFacadeTris = 0, baseRoofTris = 0, baseLodTris = 0, lodActiveCount = 0;
+    let pieceBldCount = 0, pieceTotal = 0, pieceTris = 0;
     function buildBaseGeo(A, name) {
       let facadeGeo = null, roofGeo = null;
       if (A.pos.length) {
@@ -8766,6 +8945,7 @@ vec3 winGlow = vec3(0.0);
       baseTiles.length = 0;
       baseFacadeTris = baseRoofTris = baseLodTris = 0;
       lodActiveCount = 0;
+      pieceBldCount = pieceTotal = pieceTris = 0;
       for (const b of buildings) b._lod = null;
     }
     function buildAllBuildings() {
@@ -8775,6 +8955,9 @@ vec3 winGlow = vec3(0.0);
       for (const b of buildings) {
         b._base = null;
         b._lod = null;
+        b._pieces = null;
+        b._lvl = null;
+        b._floors = 0;
       }
       for (const cl of clusters.values()) {
         if (cl.mesh) {
@@ -8833,7 +9016,7 @@ vec3 winGlow = vec3(0.0);
             const b = buildings[bi];
             if (!b || !b.alive) continue;
             const fStart = A.idx.length, rStart = A.R.idx.length;
-            const rec = emitBuilding(b, A);
+            const rec = emitBuilding(b, A, { pieces: true });
             if (!rec) continue;
             b._base = {
               tile,
@@ -8843,8 +9026,24 @@ vec3 winGlow = vec3(0.0);
               rCount: rec.roofIdx,
               fBackup: A.idx.slice(fStart, fStart + rec.facadeIdx),
               rBackup: A.R.idx.slice(rStart, rStart + rec.roofIdx),
-              hidden: false
+              hidden: false,
+              dirty: false
             };
+            if (rec.pieces && rec.pieces.length) {
+              const nf = rec.floors;
+              const counts = new Int16Array(nf), left = new Int16Array(nf), hit = new Float32Array(nf), down = new Uint8Array(nf);
+              for (const pc of rec.pieces) if (pc.t === PIECE_WALL && pc.l < nf) {
+                counts[pc.l]++;
+                left[pc.l]++;
+              }
+              b._pieces = rec.pieces;
+              b._lvl = { counts, left, hit, down };
+              b._floors = nf;
+              b._pieceBaseY = rec.baseY;
+              pieceBldCount++;
+              pieceTotal += rec.pieces.length;
+              pieceTris += (rec.facadeIdx + rec.roofIdx) / 3;
+            }
             if (useLod) {
               const lrec = emitBuildingLOD(b, L);
               if (lrec) {
@@ -8950,7 +9149,7 @@ vec3 winGlow = vec3(0.0);
     }
     function restoreBuilding(b) {
       const base = b && b._base;
-      if (!base || !base.hidden) return;
+      if (!base || !base.hidden && !base.dirty) return;
       const fArr = base.tile.facadeMesh && base.tile.facadeMesh.geometry.index.array;
       const rArr = base.tile.roofMesh && base.tile.roofMesh.geometry.index.array;
       const lArr = base.tile.lodMesh && base.tile.lodMesh.geometry.index.array;
@@ -8968,7 +9167,137 @@ vec3 winGlow = vec3(0.0);
         markTileDirty(base.tile, "l", lb.start, lb.start + lb.count - 1);
       }
       base.hidden = false;
+      base.dirty = false;
       hiddenBld.delete(b);
+      resetPieces(b);
+    }
+    function resetPieces(b) {
+      const P = b && b._pieces, L = b && b._lvl;
+      if (!P) return;
+      for (const pc of P) pc.on = 1;
+      if (L) {
+        for (let l = 0; l < L.counts.length; l++) {
+          L.left[l] = L.counts[l];
+          L.hit[l] = 0;
+          L.down[l] = 0;
+        }
+      }
+    }
+    function clearPiece(b, pc) {
+      const base = b._base;
+      if (!base) return false;
+      const arr = pc.m === 0 ? base.tile.facadeMesh && base.tile.facadeMesh.geometry.index.array : base.tile.roofMesh && base.tile.roofMesh.geometry.index.array;
+      if (arr && pc.n) {
+        arr.fill(0, pc.i0, pc.i0 + pc.n);
+        markTileDirty(base.tile, pc.m === 0 ? "f" : "r", pc.i0, pc.i0 + pc.n - 1);
+      }
+      pc.on = 0;
+      base.dirty = true;
+      const L = b._lvl;
+      if (L && pc.t === PIECE_WALL && pc.l < L.counts.length && L.left[pc.l] > 0) L.left[pc.l]--;
+      return true;
+    }
+    function collapseFrom(b, l0) {
+      const P = b && b._pieces;
+      if (!P || !b._base) return { removed: 0, levels: 0, centers: [] };
+      const centers = [];
+      let removed = 0, levels = 0;
+      for (const pc of P) {
+        if (!pc.on || pc.l < l0) continue;
+        if (removed < 48) centers.push([(pc.x0 + pc.x1) / 2, (pc.y0 + pc.y1) / 2, (pc.z0 + pc.z1) / 2, Math.max(pc.x1 - pc.x0, pc.z1 - pc.z0), pc.l, pc.t]);
+        clearPiece(b, pc);
+        removed++;
+      }
+      const L = b._lvl;
+      if (L) for (let l = l0; l < L.counts.length; l++) {
+        if (!L.down[l]) {
+          L.down[l] = 1;
+          levels++;
+        }
+      }
+      flushBaseUpdates();
+      return { removed, levels, centers };
+    }
+    function pieceDamage(b, x, y, z, r, power) {
+      const P = b && b._pieces, L = b && b._lvl;
+      if (!P || !L || !b._base) return { removed: 0, levels: 0, collapsed: 0, centers: [] };
+      const centers = [];
+      let removed = 0;
+      for (const pc of P) {
+        if (!pc.on) continue;
+        if (!sphereHitsBox(x, y, z, r, pc.x0, pc.y0, pc.z0, pc.x1, pc.y1, pc.z1)) continue;
+        if (removed < 48) centers.push([(pc.x0 + pc.x1) / 2, (pc.y0 + pc.y1) / 2, (pc.z0 + pc.z1) / 2, Math.max(pc.x1 - pc.x0, pc.z1 - pc.z0), pc.l, pc.t]);
+        clearPiece(b, pc);
+        removed++;
+        if (pc.t === PIECE_WALL && pc.l < L.hit.length) L.hit[pc.l] += power;
+      }
+      if (!removed) return { removed: 0, levels: 0, collapsed: 0, centers };
+      let l0 = -1;
+      for (let l = 0; l < L.counts.length; l++) {
+        if (!L.counts[l] || L.down[l]) continue;
+        const leftRatio = L.left[l] / L.counts[l];
+        if (leftRatio < PIECE_COLLAPSE_RATIO || L.hit[l] >= L.counts[l] * PIECE_HIT_LIMIT) {
+          l0 = l;
+          break;
+        }
+      }
+      let levels = 0;
+      if (l0 >= 0) {
+        const col = collapseFrom(b, l0);
+        removed += col.removed;
+        levels = col.levels;
+        for (const c of col.centers) if (centers.length < 48) centers.push(c);
+      } else {
+        flushBaseUpdates();
+      }
+      let live = 0;
+      for (const pc of P) if (pc.on) live++;
+      return { removed, levels, collapsed: l0, centers, live };
+    }
+    function pieceStats() {
+      let live = 0, walls = 0, slabs = 0, shells = 0, damaged = 0;
+      for (const b of buildings) {
+        const P = b._pieces;
+        if (!P) continue;
+        if (b._base && b._base.dirty) damaged++;
+        for (const pc of P) {
+          if (pc.on) live++;
+          if (pc.t === PIECE_WALL) walls++;
+          else if (pc.t === PIECE_SLAB) slabs++;
+          else shells++;
+        }
+      }
+      return { district: { cx: MODEL_DISTRICT.cx, cz: MODEL_DISTRICT.cz, r: MODEL_DISTRICT.r }, buildings: pieceBldCount, pieces: pieceTotal, live, damagedBuildings: damaged, walls, slabs, shells, tris: Math.round(pieceTris), dropRatio: PIECE_COLLAPSE_RATIO, hitLimit: PIECE_HIT_LIMIT };
+    }
+    function pieceInfo(x, z, r) {
+      const out = [];
+      const rad = Math.max(1, r || 12);
+      for (const b of buildings) {
+        if (!b._pieces) continue;
+        const d = Math.hypot(b.cx - x, b.cz - z);
+        if (d > rad + b.radius) continue;
+        const byLevel = [];
+        const L = b._lvl;
+        for (let l = 0; l < b._floors; l++) byLevel.push({ l, counts: L.counts[l], left: L.left[l], hit: Math.round(L.hit[l]), down: L.down[l] });
+        let live = 0;
+        for (const pc of b._pieces) if (pc.on) live++;
+        out.push({
+          rid: b.rid,
+          cx: +b.cx.toFixed(1),
+          cz: +b.cz.toFixed(1),
+          h: b.h,
+          dist: +d.toFixed(1),
+          floors: b._floors,
+          baseY: +(b._pieceBaseY || 0).toFixed(2),
+          pieces: b._pieces.length,
+          live,
+          byLevel,
+          damaged: !!(b._base && b._base.dirty),
+          stage: b.stage,
+          alive: b.alive
+        });
+      }
+      return out.sort((a, b) => a.dist - b.dist);
     }
     function buildClusterMesh(cl) {
       const scene = getScene();
@@ -8977,7 +9306,7 @@ vec3 winGlow = vec3(0.0);
         if (!b) continue;
         const pristine = b.alive && b.stage === 0;
         if (pristine) {
-          if (b._base && b._base.hidden) restoreBuilding(b);
+          if (b._base && (b._base.hidden || b._base.dirty)) restoreBuilding(b);
         } else {
           if (b._base && !b._base.hidden) hideBuilding(b);
         }
@@ -9002,7 +9331,7 @@ vec3 winGlow = vec3(0.0);
       scene.add(mesh);
     }
     function resetBuildingBatches() {
-      for (const b of Array.from(hiddenBld)) restoreBuilding(b);
+      for (const b of buildings) if (b._base && (b._base.hidden || b._base.dirty)) restoreBuilding(b);
       flushBaseUpdates();
       const scene = getScene();
       for (const cl of clusters.values()) {
@@ -9119,7 +9448,10 @@ vec3 winGlow = vec3(0.0);
         hiddenBuildings: hiddenBld.size,
         overlayMeshes: overlays,
         overlayTris,
-        dirtyCells: dirtyClusters.size
+        dirtyCells: dirtyClusters.size,
+        pieceBuildings: pieceBldCount,
+        pieces: pieceTotal,
+        pieceTris: Math.round(pieceTris)
       };
     }
     return {
@@ -9133,7 +9465,12 @@ vec3 winGlow = vec3(0.0);
       updateBuildingLOD,
       withShadowCasters,
       buildingLodStats,
-      lodEnabled
+      lodEnabled,
+      pieceDamage,
+      collapseFrom,
+      restoreBuilding,
+      pieceStats,
+      pieceInfo
     };
   }
 
@@ -13339,29 +13676,6 @@ vec3 winGlow = vec3(0.0);
     return { gridSize, district, addHouse, addPiece, addForm, buildGrid, queryGrid, supportCounts, validate, snapshot };
   }
 
-  // tools/landmarks.mjs
-  var LANDMARKS = [
-    { id: "caideng", name: "\u5F69\u706F\u516C\u56ED", x: -3772, z: 451, r: 110, nb: 72, zone: "\u4E3B\u57CE" },
-    { id: "salt", name: "\u76D0\u4E1A\u5386\u53F2\u535A\u7269\u9986", x: -3559, z: 911, r: 74, nb: 62, zone: "\u4E3B\u57CE" },
-    { id: "shenhai", name: "\u71CA\u6D77\u4E95", x: -1917, z: -1866, r: 64, nb: 54, zone: "\u4E3B\u57CE" },
-    { id: "dinomuseum", name: "\u81EA\u8D21\u6050\u9F99\u535A\u7269\u9986", x: 2060, z: -4330, r: 104, nb: 96, zone: "\u4E3B\u57CE" },
-    { id: "fangte", name: "\u65B9\u7279\u6050\u9F99\u738B\u56FD", x: 1864, z: -4866, r: 134, nb: 126, zone: "\u4E3B\u57CE" },
-    { id: "lanternworld", name: "\u4E2D\u534E\u5F69\u706F\u5927\u4E16\u754C", x: 4108, z: -1258, r: 150, nb: 140, zone: "\u4E3B\u57CE" },
-    { id: "nanhu", name: "\u5357\u6E56\u516C\u56ED", x: -2818, z: 4133, r: 112, nb: 84, zone: "\u4E3B\u57CE" },
-    { id: "laoyan", name: "\u8001\u76D0\u573A1957", x: -2846, z: -1418, r: 88, nb: 82, zone: "\u4E3B\u57CE" },
-    { id: "ziliujing", name: "\u81EA\u6D41\u4E95\u533A\u653F\u5E9C", x: -2952, z: 2194, r: 78, nb: 72, zone: "\u81EA\u6D41\u4E95" },
-    { id: "gongjing", name: "\u8D21\u4E95\u8001\u8857", x: -9370, z: 1046, r: 96, nb: 74, zone: "\u8D21\u4E95" },
-    { id: "zhangboqing", name: "\u5F20\u5BB6\u82B1\u56ED", x: -8749, z: 1828, r: 72, nb: 68, zone: "\u8D21\u4E95" },
-    { id: "aiye", name: "\u827E\u53F6\u53E4\u9547", x: -12388, z: 409, r: 72, nb: 62, zone: "\u8D21\u4E95" },
-    { id: "wangyemiao", name: "\u738B\u7237\u5E99", x: -3625, z: 1198, r: 58, nb: 52, zone: "\u81EA\u6D41\u4E95" },
-    { id: "cldmuseum", name: "\u4E2D\u56FD\u5F69\u706F\u535A\u7269\u9986", x: -3759, z: 623, r: 56, nb: 46, zone: "\u81EA\u6D41\u4E95" },
-    { id: "zilaostreet", name: "\u81EA\u6D41\u4E95\u8001\u8857", x: -3560, z: 800, r: 48, nb: 38, zone: "\u81EA\u6D41\u4E95" }
-  ];
-  var LM_BY_ID = Object.fromEntries(LANDMARKS.map((l) => [l.id, l]));
-  var NOBUILD = LANDMARKS.map((l) => [l.x, l.z, l.nb]);
-  var LANDMARK_XY = Object.fromEntries(LANDMARKS.map((l) => [l.id, [l.x, l.z]]));
-  var MODEL_DISTRICT = { id: "model-district", name: "\u6A21\u8303\u8857\u533A", cx: -3650, cz: 830, r: 520 };
-
   // src/city/sample-house.js
   var SAMPLE_HOUSE_ID = "sample-a5b";
   var SAMPLE_HOUSE_FLOORS = 3;
@@ -17056,7 +17370,7 @@ vec3 winGlow = vec3(0.0);
           const reach = radius + b.radius * 0.6;
           if (d > reach) continue;
           const fall = clamp(1 - (d - radius * 0.3) / (reach - radius * 0.3 + 1), 0.22, 1);
-          damageBuilding(b, dmg * fall, new THREE2.Vector3(b.cx, Math.min(y + 2 + Math.random() * 4, effH(b)), b.cz));
+          damageBuilding(b, dmg * fall, new THREE2.Vector3(x, Math.min(y + 2, effH(b)), z));
         }
       }
       for (const m of monsters) {
@@ -17822,7 +18136,7 @@ vec3 winGlow = vec3(0.0);
   }
 
   // src/gameplay/actions.js
-  function createActions({ $, CELL, LM, TAU, THREE: THREE2, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera, clamp, getClock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, monsters, nearestCar, getPlayer, rand, getRideableDinos, getScene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos, setCamPos, getCamClipT, setCamClipT, getCamDist, setCamDist, getCamShake, setCamShake }) {
+  function createActions({ $, CELL, LM, TAU, THREE: THREE2, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera, clamp, getClock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, pieceDamage, monsters, nearestCar, getPlayer, rand, getRideableDinos, getScene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos, setCamPos, getCamClipT, setCamClipT, getCamDist, setCamDist, getCamShake, setCamShake }) {
     function setWeapon(i) {
       state.weapon = i;
       document.querySelectorAll("#weaponSlots .slot").forEach((el, k) => el.classList.toggle("active", k === i));
@@ -17934,6 +18248,29 @@ vec3 winGlow = vec3(0.0);
       state.combo = 1;
       state.hitStreak = 0;
     }
+    function spawnPieceDebris(b, res) {
+      if (!res || !res.removed) return;
+      const c = b.color;
+      const n = Math.min(20, Math.max(4, res.removed));
+      for (let i = 0; i < n; i++) {
+        const s = res.centers[i % res.centers.length];
+        if (!s) break;
+        const sz = clamp(s[3] * 0.16, 0.35, 1.4);
+        const col = s[5] === 1 ? [168, 166, 160] : c;
+        spawnDebris(s[0], s[1], s[2], rand(-3.4, 3.4), rand(0.6, 3.4), rand(-3.4, 3.4), sz * rand(0.8, 1.4), sz, sz * rand(0.8, 1.4), col, rand(2.4, 4.2));
+      }
+      const s0 = res.centers[0];
+      spawnDust(s0[0], s0[1], s0[2], clamp(Math.max(3.5, res.removed * 0.9), 3.5, 11));
+      if (res.levels > 0) {
+        sfx("collapse");
+        const dCam = Math.hypot(s0[0] - getCamera().position.x, s0[2] - getCamera().position.z);
+        setCamShake(Math.max(getCamShake(), clamp(1 - dCam / 160, 0, 1) * 0.55));
+        for (let i = 0; i < 5; i++) {
+          const a = i / 5 * TAU + Math.random() * 0.6, rr = b.radius * rand(0.6, 1.05);
+          spawnPuff("dust", b.cx + Math.cos(a) * rr, rand(1.2, 3.4), b.cz + Math.sin(a) * rr, Math.max(6, b.radius * rand(0.9, 1.4)), rand(1.4, 2.6), { vx: Math.cos(a) * rand(4, 9), vy: rand(0.6, 2), vz: Math.sin(a) * rand(4, 9), op: 0.45, s1: Math.max(12, b.radius * 2.2), drag: 0.92 });
+        }
+      }
+    }
     function damageBuilding(b, dmg, hitPos) {
       if (!b.alive) return;
       dmg = Math.round(dmg);
@@ -17942,6 +18279,10 @@ vec3 winGlow = vec3(0.0);
       const frac = b.hp / b.hpMax;
       if (frac <= 0) {
         destroyBuilding(b, hitPos);
+      } else if (b._pieces && hitPos && pieceDamage) {
+        const res = pieceDamage(b, hitPos.x, hitPos.y, hitPos.z, clamp(1.5 + dmg * 0.045, 2, 6), dmg);
+        spawnPieceDebris(b, res);
+        if (res.removed && res.live === 0) destroyBuilding(b, hitPos);
       } else {
         const stage = frac < 0.25 ? 3 : frac < 0.5 ? 2 : frac < 0.78 ? 1 : 0;
         if (stage > b.stage) {
@@ -19161,7 +19502,7 @@ vec3 winGlow = vec3(0.0);
     let player, camYaw = 0, camPitch = 0.34, camDist = 8.5, camShake = 0;
     const tmpV = null;
     const effH = (b) => b.alive ? b.h * (1 - 0.24 * b.stage) : 0;
-    const { buildClusterGeometry, buildAllBuildings, buildClusterMesh, resetBuildingBatches, markClusterDirty, flushDirtyClusters, clusterStats, updateBuildingLOD, withShadowCasters, buildingLodStats, lodEnabled } = createClusterGeometry({
+    const { buildClusterGeometry, buildAllBuildings, buildClusterMesh, resetBuildingBatches, markClusterDirty, flushDirtyClusters, clusterStats, updateBuildingLOD, withShadowCasters, buildingLodStats, lodEnabled, pieceDamage, collapseFrom, restoreBuilding, pieceStats, pieceInfo } = createClusterGeometry({
       THREE,
       buildings,
       effH,
@@ -19602,7 +19943,7 @@ vec3 winGlow = vec3(0.0);
     }, getCamPitch: () => camPitch, setCamPitch: (v) => {
       camPitch = v;
     }, closeMap: (...a) => closeMap(...a), openMap: (...a) => openMap(...a), pauseGame: (...a) => pauseGame(...a), resumeGame: (...a) => resumeGame(...a), resetMapView: (...a) => resetMapView(...a), zoomMapAt: (...a) => zoomMapAt(...a), cycleTime: (...a) => cycleTime(...a), interact: (...a) => interact(...a), setWeapon: (...a) => setWeapon(...a), shockwave: (...a) => shockwave(...a), toggleWave: (...a) => toggleWave(...a), toggleView: (...a) => toggleView(...a), toggleLookMode: (...a) => toggleLookMode(...a), enableFreeLook: (...a) => enableFreeLook(...a), requestLock: (...a) => requestLock(...a), syncLookClass: (...a) => syncLookClass(...a), toast: (...a) => toast(...a) });
-    const { setWeapon, toggleView, cycleTime, shockwave, interact, makeRiderFigure, mountDino, dismountDino, addScore, resetCombo, damageBuilding, spawnBuildingCollapseStage, destroyBuilding, rebuildNearby, hurtPlayer, respawnPlayer, toggleWave, spawnWave, updateWave, toast, bigBannerShow, hitMarker } = createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera: () => camera, clamp, getClock: () => clock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, monsters, nearestCar, getPlayer: () => player, rand, getRideableDinos: () => rideableDinos, getScene: () => scene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos: () => camPos, setCamPos: (v) => {
+    const { setWeapon, toggleView, cycleTime, shockwave, interact, makeRiderFigure, mountDino, dismountDino, addScore, resetCombo, damageBuilding, spawnBuildingCollapseStage, destroyBuilding, rebuildNearby, hurtPlayer, respawnPlayer, toggleWave, spawnWave, updateWave, toast, bigBannerShow, hitMarker } = createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera: () => camera, clamp, getClock: () => clock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, pieceDamage, monsters, nearestCar, getPlayer: () => player, rand, getRideableDinos: () => rideableDinos, getScene: () => scene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos: () => camPos, setCamPos: (v) => {
       camPos = v;
     }, getCamClipT: () => camClipT, setCamClipT: (v) => {
       camClipT = v;
@@ -20368,6 +20709,51 @@ void main(){
         // V4.0 B1：车辆批次分配/局部上传区间（instanced-batch updateRange）
         buildingBatches: () => clusterStats(),
         // V4.0 B1：建筑基础 tile / 隐藏建筑 / 72 m cell overlay
+        // V4.5 C8：件级破坏探针（只读统计 / 楼内件分布 / 可重复脚本化拆楼）
+        pieceStats: () => pieceStats(),
+        pieces: (x, z, r) => pieceInfo(
+          Number.isFinite(x) ? x : player ? player.pos.x : 0,
+          Number.isFinite(z) ? z : player ? player.pos.z : 0,
+          Number.isFinite(r) ? r : 12
+        ),
+        collapseTest: (x, z, opts) => {
+          const o = opts || {};
+          const px = Number.isFinite(x) ? x : player ? player.pos.x : 0;
+          const pz = Number.isFinite(z) ? z : player ? player.pos.z : 0;
+          const b = buildingAt(px, pz);
+          if (!b) return { ok: false, reason: "no-building", x: px, z: pz };
+          if (!b._pieces) return { ok: false, reason: "not-piece-building", rid: b.rid };
+          const liveBefore = pieceInfo(px, pz, 1).find((it) => it.rid === b.rid);
+          const res = Number.isFinite(o.level) ? collapseFrom(b, Math.max(0, Math.min(b._floors - 1, o.level | 0))) : pieceDamage(b, px, Number.isFinite(o.y) ? o.y : groundH(px, pz) + 2.5, pz, clamp(o.r || 3.6, 0.5, 12), o.pow || 46);
+          const after = pieceInfo(px, pz, 1).find((it) => it.rid === b.rid);
+          return {
+            ok: true,
+            rid: b.rid,
+            floors: b._floors,
+            piecesRemoved: res.removed,
+            levelsLost: res.levels,
+            piecesBefore: liveBefore ? liveBefore.live : 0,
+            piecesAfter: after ? after.live : 0,
+            damaged: !!(b._base && b._base.dirty),
+            alive: b.alive,
+            stage: b.stage,
+            errs: []
+          };
+        },
+        restorePieces: (x, z) => {
+          const px = Number.isFinite(x) ? x : player ? player.pos.x : 0;
+          const pz = Number.isFinite(z) ? z : player ? player.pos.z : 0;
+          const b = buildingAt(px, pz);
+          if (!b) return { ok: false, reason: "no-building" };
+          b.alive = true;
+          b.hp = b.hpMax;
+          b.stage = 0;
+          restoreBuilding(b);
+          markClusterDirty(b);
+          flushDirtyClusters(8);
+          const it = pieceInfo(px, pz, 1).find((s) => s.rid === b.rid);
+          return { ok: true, rid: b.rid, live: it ? it.live : 0 };
+        },
         buildingLod: () => buildingLodStats(),
         landmarkChunk: () => window.__zgLandmarkChunkStat || null,
         landmarkLod: () => window.__zgLandmarkLodStat || null,

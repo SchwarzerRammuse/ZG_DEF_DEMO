@@ -211,6 +211,27 @@ const cases = [
       if (!(rep.overlayMeshes <= dmg.overlayMeshes)) throw new Error(`B1 重建后 overlay 未减少: ${JSON.stringify({ dmg, rep })}`);
     },
   },
+  {
+    // V4.5 C8：件级破坏（MODEL_DISTRICT 内 5 层楼，指定层坍塌 → 件清零 → 重建恢复）
+    name: '静态站点版 · 件级拆楼',
+    url: pathToFileURL(path.join(root, 'dist/index.html')).href + '?autostart=1&nolock=1&at=-3557.8,461',
+    waitFor: () => window.__zgBooted === true && window.__zgCtl && window.__zgCtl.state.mode === 'play',
+    run: async (page) => {
+      const r = await page.evaluate(() => {
+        const ctl = window.__zgCtl;
+        const before = ctl.pieces(-3557.8, 461, 1)[0];
+        if (!before || !(before.pieces > 0)) return { err: '不是件级建筑: ' + JSON.stringify(before) };
+        const res = ctl.collapseTest(-3557.8, 461, { level: Math.max(0, before.floors - 2) });
+        const rep = ctl.restorePieces(-3557.8, 461);
+        const after = ctl.pieces(-3557.8, 461, 1)[0];
+        return { before, res, rep, after, st: ctl.pieceStats() };
+      });
+      if (r.err) throw new Error(r.err);
+      if (!(r.before.pieces > 0) || !(r.res.piecesRemoved > 0) || !(r.res.levelsLost >= 1)) throw new Error(`C8 件级拆楼未生效: ${JSON.stringify({ b: r.before.pieces, res: r.res })}`);
+      if (!(r.after.live === r.before.live) || r.st.damagedBuildings !== 0) throw new Error(`C8 重建未恢复件表: ${JSON.stringify({ live: [r.before.live, r.after.live], damaged: r.st.damagedBuildings })}`);
+      if (!(r.st.buildings >= 400) || !(r.st.pieces >= 20000)) throw new Error(`C8 件表规模异常: ${JSON.stringify({ b: r.st.buildings, p: r.st.pieces })}`);
+    },
+  },
 ];
 
 try {

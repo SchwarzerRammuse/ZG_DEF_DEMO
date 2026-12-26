@@ -367,7 +367,8 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
         const reach = radius + b.radius * 0.6;
         if (d > reach) continue;
         const fall = clamp(1 - (d - radius * 0.3) / (reach - radius * 0.3 + 1), 0.22, 1);
-        damageBuilding(b, dmg * fall, new THREE.Vector3(b.cx, Math.min(y + 2 + Math.random() * 4, effH(b)), b.cz));
+        // C8：命中点用真实爆点（件级破坏的球心 = 爆点），不再取楼体中心
+        damageBuilding(b, dmg * fall, new THREE.Vector3(x, Math.min(y + 2, effH(b)), z));
       }
     }
     // monsters

@@ -1,6 +1,17 @@
 // V4.0 A1 模块拆分 · city/cluster-geometry：建筑集群几何生成、屋顶细节与脏集群增量重建
 // 原 game.js 的 roofQuad / roofTri / roofBox、buildClusterGeometry、buildClusterMesh、markClusterDirty、flushDirtyClusters 逐字迁出。
+// V4.5 C8：MODEL_DISTRICT 内建筑改为「件级几何」（每面墙 × 每层 × 每开间 1 quad + 每层楼板 + 屋顶壳），
+// 每件登记 index 区间与包围盒，供球命中清零 / 逐层坍塌；区外建筑仍走整栋区间 + stage 降高，画面与旧实现逐字节一致。
 import { BUILD_CELL, TILE_CELLS } from '../core/constants.js';
+import { MODEL_DISTRICT } from '../../tools/landmarks.mjs';
+
+// ---- C8 件级破坏常量（口径见 workbuddy/C8设计说明_构件级破坏_2026-12-26.md）----
+const PIECE_WALL = 0, PIECE_SLAB = 1, PIECE_SHELL = 2;   // 件类型：墙板 / 楼板 / 屋顶壳（含女儿墙、设备、基座）
+const PIECE_MAX_FLOORS = 24;      // 单栋最多细分层数（超高层按 24 层归并，限制件数与三角面）
+const PIECE_MAX_BAYS = 10;        // 单面最多开间数
+const PIECE_COLLAPSE_RATIO = 0.649;   // left/counts 低于该值 → 该层及以上坍塌（对标 structural-stress）
+const PIECE_HIT_LIMIT = 40;       // 冲击累计阈值：每件折合 40 点冲击（hit ≥ counts×40 同样触发坍塌）
+const PIECE_MIN_FLOOR_H = 1.2;    // 层高下限，防止 floorH 异常导致层数爆炸
 export function createClusterGeometry({ THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, clusters, dirtyClusters, spatialIndex }) {
   // ---------- 屋顶几何辅助（roofMat 顶点色，全部并入 cluster 的第二组材质）----------
   function roofQuad(A, p0, p1, p2, p3, nx, ny, nz, r, g, b) {
@@ -28,6 +39,25 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
 
   function newAcc() {
     return { pos: [], nor: [], uv: [], col: [], idx: [], fUv: [], fB: [], fTop: [], R: { pos: [], nor: [], col: [], idx: [] } };
+  }
+
+  // ---- C8：件级破坏的空间判定与归属（仅模范街区 MODEL_DISTRICT 内建筑构件化）----
+  const districtR2 = MODEL_DISTRICT.r * MODEL_DISTRICT.r;
+  // 件级开关（默认开）：?pieces=0 或 window.__ZG_PIECES_OFF__=1 可退回整面 quad，用于同版本 A/B 像素对照
+  function piecesEnabled() {
+    if (typeof window !== 'undefined' && window.__ZG_PIECES_OFF__ === 1) return false;
+    try { if (typeof location !== 'undefined' && /[?&]pieces=0(?:&|$)/.test(String(location.search || ''))) return false; } catch (e) { /* 非浏览器环境 */ }
+    return true;
+  }
+  function inModelDistrict(b) {
+    const dx = b.cx - MODEL_DISTRICT.cx, dz = b.cz - MODEL_DISTRICT.cz;
+    return dx * dx + dz * dz <= districtR2;
+  }
+  function sphereHitsBox(x, y, z, r, x0, y0, z0, x1, y1, z1) {
+    const dx = x < x0 ? x0 - x : x > x1 ? x - x1 : 0;
+    const dy = y < y0 ? y0 - y : y > y1 ? y - y1 : 0;
+    const dz = z < z0 ? z0 - z : z > z1 ? z - z1 : 0;
+    return dx * dx + dy * dy + dz * dz <= r * r;
   }
 
   // ---------- V4.0 B2b：建筑 tile 距离 LOD（远端 tile 用极简盒体 + 平/坡屋顶代理）----------
@@ -169,10 +199,15 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
     return geo;
   }
   // 把单栋建筑写入累加器 A（facade 在 A.pos/fUv/fB/fTop/idx，屋顶在 A.R）；返回本栋索引/顶点增量。
-  function emitBuilding(b, A) {
+  // opts.pieces=true 且建筑在 MODEL_DISTRICT 内时走件级细分（返回 pieces/floors），否则维持整面 1 quad。
+  function emitBuilding(b, A, opts) {
     const FULL_DETAIL = qProfile(getQuality()).roofDetail === 'full';   // V3.8.1: mid/low 省屋顶小构件（空调/通风器/脊兽），降三角面
     const pos = A.pos, nor = A.nor, uv = A.uv, col = A.col, idx = A.idx, fUv = A.fUv, fB = A.fB, fTop = A.fTop;
     const R = A.R;
+    const pieceMode = !!(opts && opts.pieces) && inModelDistrict(b) && piecesEnabled();
+    const P = pieceMode ? [] : null;
+    let nFloors = 1;   // 件级层数（非件级模式恒为 1，仅用于返回值）
+    let baseY = 0;     // 楼体基底高程（件包围盒已含该偏移；探针/表现层需要）
     const fIdxStart = idx.length, rIdxStart = R.idx.length;
     const fVertStart = pos.length / 3, rVertStart = R.pos.length / 3;
     const pStart = pos.length, rStart = R.pos.length;
@@ -183,6 +218,7 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
       const { tmin, tmax } = buildingTerrRange(b);
       let by = tmax, skirt = tmax - tmin;
       if (b.baseY !== undefined && b.baseY > by) { skirt = b.baseY - tmin; by = b.baseY; }   // V3.8.1 滨河堡坎：水掩膜削低处保持建筑基底高程 b.y
+      baseY = by;
       const p = b.pts;
       const n = p.length / 2;
       const c = b.color;
@@ -190,6 +226,10 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
       // 屋顶基础色
       const rr = cr * 0.62 + 0.22, rg = cg * 0.62 + 0.22, rb = cb * 0.62 + 0.22;
       // sides
+      // C8：件级模式下每面墙按「层 × 开间」细分；aUv 仍是「沿墙米数 / 世界高度」，着色器不变，
+      // 细分后三角形与整面 quad 共面且属性同源，因此画面与细分前逐像素一致。
+      nFloors = P ? Math.max(1, Math.min(PIECE_MAX_FLOORS, Math.round(h / Math.max(PIECE_MIN_FLOOR_H, b.floorH)))) : 1;
+      const fl = h / nFloors;
       let acc = 0;
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
@@ -200,19 +240,45 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
         let nx = dz / len, nz = -dx / len;
         const mx = (x1 + x2) / 2 - b.cx, mz = (z1 + z2) / 2 - b.cz;
         if (nx * mx + nz * mz < 0) { nx = -nx; nz = -nz; }
-        const base = pos.length / 3;
-        pos.push(x1, 0, z1, x2, 0, z2, x2, h, z2, x1, h, z1);
-        nor.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
-        const u0 = acc / 8, u1 = (acc + len) / 8;
-        uv.push(u0, 0, u1, 0, u1, h / 6.4, u0, h / 6.4);
-        // 程序化立面参数：aUv = 沿墙米数 / 高度米数；aB = seed, style, floorH, bayW
-        fUv.push(acc, 0, acc + len, 0, acc + len, h, acc, h);
-        for (let k = 0; k < 4; k++) {
-          fB.push(b.seed, b.style, b.floorH, b.bayW);
-          fTop.push(h);
+        if (!P) {
+          const base = pos.length / 3;
+          pos.push(x1, 0, z1, x2, 0, z2, x2, h, z2, x1, h, z1);
+          nor.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+          const u0 = acc / 8, u1 = (acc + len) / 8;
+          uv.push(u0, 0, u1, 0, u1, h / 6.4, u0, h / 6.4);
+          // 程序化立面参数：aUv = 沿墙米数 / 高度米数；aB = seed, style, floorH, bayW
+          fUv.push(acc, 0, acc + len, 0, acc + len, h, acc, h);
+          for (let k = 0; k < 4; k++) {
+            fB.push(b.seed, b.style, b.floorH, b.bayW);
+            fTop.push(h);
+          }
+          col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
+          idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        } else {
+          const nb = Math.max(1, Math.min(PIECE_MAX_BAYS, Math.round(len / Math.max(PIECE_MIN_FLOOR_H, b.bayW))));
+          for (let f = 0; f < nFloors; f++) {
+            const y0 = f * fl, y1 = (f + 1) * fl;
+            for (let k = 0; k < nb; k++) {
+              const t0 = k / nb, t1 = (k + 1) / nb;
+              const ax = x1 + dx * t0, az = z1 + dz * t0;
+              const bx = x1 + dx * t1, bz = z1 + dz * t1;
+              const base = pos.length / 3;
+              pos.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az);
+              nor.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+              const ua = acc + len * t0, ub = acc + len * t1;
+              uv.push(ua / 8, y0 / 6.4, ub / 8, y0 / 6.4, ub / 8, y1 / 6.4, ua / 8, y1 / 6.4);
+              fUv.push(ua, y0, ub, y0, ub, y1, ua, y1);
+              for (let q = 0; q < 4; q++) {
+                fB.push(b.seed, b.style, b.floorH, b.bayW);
+                fTop.push(h);
+              }
+              col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
+              idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+              P.push({ m: 0, t: PIECE_WALL, l: f, i0: idx.length - 6, n: 6, on: 1,
+                x0: Math.min(ax, bx), x1: Math.max(ax, bx), y0, y1, z0: Math.min(az, bz), z1: Math.max(az, bz) });
+            }
+          }
         }
-        col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
-        idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
         acc += len;
       }
       // ---- 屋顶：矩形足印的低层住宅/公建做坡屋顶（川南灰瓦/红瓦），其余平屋顶 ----
@@ -372,6 +438,45 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
         // 砖石基座（比外墙略深），从 by-sk 一直到 by+top0，坐标相对 by
         roofBox(R, b.rcx, (top0 - sk) / 2, b.rcz, ux0, uz0, b.hx0 + 0.28, (sk + top0) / 2, b.hz0 + 0.28, 0.36, 0.34, 0.31);
       }
+      // ---- C8：屋顶壳件（屋面板 / 女儿墙 / 屋顶设备 / 坡屋顶 / 基座，即除墙板与楼板外的全部 R 几何）----
+      if (P) {
+        let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
+        for (let i = 0; i < p.length; i += 2) { if (p[i] < bx0) bx0 = p[i]; if (p[i] > bx1) bx1 = p[i]; if (p[i + 1] < bz0) bz0 = p[i + 1]; if (p[i + 1] > bz1) bz1 = p[i + 1]; }
+        P.push({ m: 1, t: PIECE_SHELL, l: nFloors - 1, i0: rIdxStart, n: R.idx.length - rIdxStart, on: 1,
+          x0: bx0, x1: bx1, y0: Math.max(0, h - 0.6), y1: h + 6, z0: bz0, z1: bz1 });
+        // ---- C8：每层楼板，按真实轮廓三角化（不用 OBB，避免 isRect 判定下探出凹口），上下两面各 1 组 ----
+        const slabR = cr * 0.62 + 0.18, slabG = cg * 0.62 + 0.18, slabB = cb * 0.62 + 0.18;
+        let polyTri = null;
+        const contour = [];
+        for (let i = 0; i < p.length; i += 2) contour.push(new THREE.Vector2(p[i], p[i + 1]));
+        try { polyTri = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { polyTri = null; }
+        const flatTri = (ax, az, bx, bz, cx2, cz2, y, up, rr2, gg2, bb2) => {
+          // cross 与三角面法线 y 分量反号：cross<0 → +Y。按需要朝向（上/下表面）决定是否反向。
+          const cross = (bx - ax) * (cz2 - az) - (bz - az) * (cx2 - ax);
+          const base = R.pos.length / 3;
+          R.pos.push(ax, y, az, bx, y, bz, cx2, y, cz2);
+          for (let q = 0; q < 3; q++) { R.nor.push(0, up ? 1 : -1, 0); R.col.push(rr2, gg2, bb2); }
+          if ((cross < 0) !== !!up) R.idx.push(base, base + 2, base + 1); else R.idx.push(base, base + 1, base + 2);
+        };
+        for (let f = 1; f < nFloors; f++) {
+          if (!polyTri || !polyTri.length) break;
+          const y = f * fl;
+          const i0 = R.idx.length;
+          for (const fc of polyTri) {
+            const a = fc[0], bb2 = fc[1], d = fc[2];
+            for (const up of [true, false]) {
+              const k = up ? 1 : 0.78;
+              flatTri(p[a * 2], p[a * 2 + 1], p[bb2 * 2], p[bb2 * 2 + 1], p[d * 2], p[d * 2 + 1], y, up, slabR * k, slabG * k, slabB * k);
+            }
+          }
+          let sx0 = 1e9, sx1 = -1e9, sz0 = 1e9, sz1 = -1e9;
+          for (let i2 = 0; i2 < p.length; i2 += 2) { if (p[i2] < sx0) sx0 = p[i2]; if (p[i2] > sx1) sx1 = p[i2]; if (p[i2 + 1] < sz0) sz0 = p[i2 + 1]; if (p[i2 + 1] > sz1) sz1 = p[i2 + 1]; }
+          P.push({ m: 1, t: PIECE_SLAB, l: f, i0, n: R.idx.length - i0, on: 1,
+            x0: sx0, x1: sx1, y0: y - 0.2, y1: y + 0.2, z0: sz0, z1: sz1 });
+        }
+        // 件包围盒抬到所在地面高程（与顶点同步）
+        if (by !== 0) for (const pc of P) { pc.y0 += by; pc.y1 += by; }
+      }
       // 把本栋建筑的所有顶点（立面 + 屋顶）抬到所在地面高程
       if (by !== 0) {
         for (let k = pStart + 1; k < pos.length; k += 3) pos[k] += by;
@@ -385,6 +490,9 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
       roofVerts: R.pos.length / 3 - rVertStart,
       facadeIdx: idx.length - fIdxStart,
       roofIdx: R.idx.length - rIdxStart,
+      pieces: P,
+      floors: nFloors,
+      baseY,
     };
   }
 
@@ -438,6 +546,8 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
   const baseTiles = [];
   const hiddenBld = new Set();
   let baseFacadeTris = 0, baseRoofTris = 0, baseLodTris = 0, lodActiveCount = 0;
+  // C8 件级统计（探针用；只在 buildAllBuildings 里重算）
+  let pieceBldCount = 0, pieceTotal = 0, pieceTris = 0;
 
   function buildBaseGeo(A, name) {
     let facadeGeo = null, roofGeo = null;
@@ -485,6 +595,7 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
     baseTiles.length = 0;
     baseFacadeTris = baseRoofTris = baseLodTris = 0;
     lodActiveCount = 0;
+    pieceBldCount = pieceTotal = pieceTris = 0;
     for (const b of buildings) b._lod = null;
   }
 
@@ -492,7 +603,7 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
     clearBaseTiles();
     hiddenBld.clear();
     baseFacadeTris = baseRoofTris = baseLodTris = 0;
-    for (const b of buildings) { b._base = null; b._lod = null; }
+    for (const b of buildings) { b._base = null; b._lod = null; b._pieces = null; b._lvl = null; b._floors = 0; }
     for (const cl of clusters.values()) {
       if (cl.mesh) { getScene().remove(cl.mesh); cl.mesh.geometry.dispose(); cl.mesh = null; }
     }
@@ -530,14 +641,27 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
           const b = buildings[bi];
           if (!b || !b.alive) continue;
           const fStart = A.idx.length, rStart = A.R.idx.length;
-          const rec = emitBuilding(b, A);
+          const rec = emitBuilding(b, A, { pieces: true });
           if (!rec) continue;
           b._base = {
             tile, fStart, fCount: rec.facadeIdx, rStart, rCount: rec.roofIdx,
             fBackup: A.idx.slice(fStart, fStart + rec.facadeIdx),
             rBackup: A.R.idx.slice(rStart, rStart + rec.roofIdx),
-            hidden: false,
+            hidden: false, dirty: false,
           };
+          // C8：件表 + 每层支撑计数（仅 MODEL_DISTRICT 内建筑；区外 _pieces 为 null）
+          if (rec.pieces && rec.pieces.length) {
+            const nf = rec.floors;
+            const counts = new Int16Array(nf), left = new Int16Array(nf), hit = new Float32Array(nf), down = new Uint8Array(nf);
+            for (const pc of rec.pieces) if (pc.t === PIECE_WALL && pc.l < nf) { counts[pc.l]++; left[pc.l]++; }
+            b._pieces = rec.pieces;
+            b._lvl = { counts, left, hit, down };
+            b._floors = nf;
+            b._pieceBaseY = rec.baseY;
+            pieceBldCount++;
+            pieceTotal += rec.pieces.length;
+            pieceTris += (rec.facadeIdx + rec.roofIdx) / 3;
+          }
           if (useLod) {
             const lrec = emitBuildingLOD(b, L);
             if (lrec) {
@@ -625,7 +749,7 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
   }
   function restoreBuilding(b) {
     const base = b && b._base;
-    if (!base || !base.hidden) return;
+    if (!base || (!base.hidden && !base.dirty)) return;
     const fArr = base.tile.facadeMesh && base.tile.facadeMesh.geometry.index.array;
     const rArr = base.tile.roofMesh && base.tile.roofMesh.geometry.index.array;
     const lArr = base.tile.lodMesh && base.tile.lodMesh.geometry.index.array;
@@ -643,7 +767,120 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
       markTileDirty(base.tile, 'l', lb.start, lb.start + lb.count - 1);
     }
     base.hidden = false;
+    base.dirty = false;
     hiddenBld.delete(b);
+    resetPieces(b);
+  }
+
+  // ---- C8：件级破坏（墙板/楼板/屋顶壳清零 + 逐层坍塌判定 + 重建恢复）----
+  function resetPieces(b) {
+    const P = b && b._pieces, L = b && b._lvl;
+    if (!P) return;
+    for (const pc of P) pc.on = 1;
+    if (L) {
+      for (let l = 0; l < L.counts.length; l++) { L.left[l] = L.counts[l]; L.hit[l] = 0; L.down[l] = 0; }
+    }
+  }
+  // 清零单件：只改本 tile 的 index 数组并登记 updateRange；不新增 draw call
+  function clearPiece(b, pc) {
+    const base = b._base;
+    if (!base) return false;
+    const arr = pc.m === 0
+      ? (base.tile.facadeMesh && base.tile.facadeMesh.geometry.index.array)
+      : (base.tile.roofMesh && base.tile.roofMesh.geometry.index.array);
+    if (arr && pc.n) {
+      arr.fill(0, pc.i0, pc.i0 + pc.n);
+      markTileDirty(base.tile, pc.m === 0 ? 'f' : 'r', pc.i0, pc.i0 + pc.n - 1);
+    }
+    pc.on = 0;
+    base.dirty = true;
+    const L = b._lvl;
+    if (L && pc.t === PIECE_WALL && pc.l < L.counts.length && L.left[pc.l] > 0) L.left[pc.l]--;
+    return true;
+  }
+  // 该层及以上全部件清零（逐层坍塌）：返回被拆件中心，供调用方生成碎片/尘土
+  function collapseFrom(b, l0) {
+    const P = b && b._pieces;
+    if (!P || !b._base) return { removed: 0, levels: 0, centers: [] };
+    const centers = [];
+    let removed = 0, levels = 0;
+    for (const pc of P) {
+      if (!pc.on || pc.l < l0) continue;
+      if (removed < 48) centers.push([(pc.x0 + pc.x1) / 2, (pc.y0 + pc.y1) / 2, (pc.z0 + pc.z1) / 2, Math.max(pc.x1 - pc.x0, pc.z1 - pc.z0), pc.l, pc.t]);
+      clearPiece(b, pc);
+      removed++;
+    }
+    const L = b._lvl;
+    if (L) for (let l = l0; l < L.counts.length; l++) { if (!L.down[l]) { L.down[l] = 1; levels++; } }
+    flushBaseUpdates();
+    return { removed, levels, centers };
+  }
+  // 球形冲击：命中件包围盒 → 清零 → 支撑判定（left/counts 或 hit 阈值）→ 逐层坍塌
+  function pieceDamage(b, x, y, z, r, power) {
+    const P = b && b._pieces, L = b && b._lvl;
+    if (!P || !L || !b._base) return { removed: 0, levels: 0, collapsed: 0, centers: [] };
+    const centers = [];
+    let removed = 0;
+    for (const pc of P) {
+      if (!pc.on) continue;
+      if (!sphereHitsBox(x, y, z, r, pc.x0, pc.y0, pc.z0, pc.x1, pc.y1, pc.z1)) continue;
+      if (removed < 48) centers.push([(pc.x0 + pc.x1) / 2, (pc.y0 + pc.y1) / 2, (pc.z0 + pc.z1) / 2, Math.max(pc.x1 - pc.x0, pc.z1 - pc.z0), pc.l, pc.t]);
+      clearPiece(b, pc);
+      removed++;
+      if (pc.t === PIECE_WALL && pc.l < L.hit.length) L.hit[pc.l] += power;
+    }
+    if (!removed) return { removed: 0, levels: 0, collapsed: 0, centers };
+    let l0 = -1;
+    for (let l = 0; l < L.counts.length; l++) {
+      if (!L.counts[l] || L.down[l]) continue;
+      const leftRatio = L.left[l] / L.counts[l];
+      if (leftRatio < PIECE_COLLAPSE_RATIO || L.hit[l] >= L.counts[l] * PIECE_HIT_LIMIT) { l0 = l; break; }
+    }
+    let levels = 0;
+    if (l0 >= 0) {
+      const col = collapseFrom(b, l0);
+      removed += col.removed; levels = col.levels;
+      for (const c of col.centers) if (centers.length < 48) centers.push(c);
+    } else {
+      flushBaseUpdates();
+    }
+    let live = 0;
+    for (const pc of P) if (pc.on) live++;
+    return { removed, levels, collapsed: l0, centers, live };
+  }
+  function pieceStats() {
+    let live = 0, walls = 0, slabs = 0, shells = 0, damaged = 0;
+    for (const b of buildings) {
+      const P = b._pieces;
+      if (!P) continue;
+      if (b._base && b._base.dirty) damaged++;
+      for (const pc of P) {
+        if (pc.on) live++;
+        if (pc.t === PIECE_WALL) walls++; else if (pc.t === PIECE_SLAB) slabs++; else shells++;
+      }
+    }
+    return { district: { cx: MODEL_DISTRICT.cx, cz: MODEL_DISTRICT.cz, r: MODEL_DISTRICT.r }, buildings: pieceBldCount, pieces: pieceTotal, live, damagedBuildings: damaged, walls, slabs, shells, tris: Math.round(pieceTris), dropRatio: PIECE_COLLAPSE_RATIO, hitLimit: PIECE_HIT_LIMIT };
+  }
+  // 只读探针：列出 (x,z) 半径 r 内构件化建筑的件数/楼层分布/剩余支撑
+  function pieceInfo(x, z, r) {
+    const out = [];
+    const rad = Math.max(1, r || 12);
+    for (const b of buildings) {
+      if (!b._pieces) continue;
+      const d = Math.hypot(b.cx - x, b.cz - z);
+      if (d > rad + b.radius) continue;
+      const byLevel = [];
+      const L = b._lvl;
+      for (let l = 0; l < b._floors; l++) byLevel.push({ l, counts: L.counts[l], left: L.left[l], hit: Math.round(L.hit[l]), down: L.down[l] });
+      let live = 0;
+      for (const pc of b._pieces) if (pc.on) live++;
+      out.push({
+        rid: b.rid, cx: +b.cx.toFixed(1), cz: +b.cz.toFixed(1), h: b.h, dist: +d.toFixed(1),
+        floors: b._floors, baseY: +(b._pieceBaseY || 0).toFixed(2), pieces: b._pieces.length, live, byLevel,
+        damaged: !!(b._base && b._base.dirty), stage: b.stage, alive: b.alive,
+      });
+    }
+    return out.sort((a, b) => a.dist - b.dist);
   }
 
   function buildClusterMesh(cl) {
@@ -652,7 +889,7 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
       const b = buildings[bi];
       if (!b) continue;
       const pristine = b.alive && b.stage === 0;
-      if (pristine) { if (b._base && b._base.hidden) restoreBuilding(b); }
+      if (pristine) { if (b._base && (b._base.hidden || b._base.dirty)) restoreBuilding(b); }
       else { if (b._base && !b._base.hidden) hideBuilding(b); }
     }
     flushBaseUpdates();
@@ -668,7 +905,7 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
   }
 
   function resetBuildingBatches() {
-    for (const b of Array.from(hiddenBld)) restoreBuilding(b);
+    for (const b of buildings) if (b._base && (b._base.hidden || b._base.dirty)) restoreBuilding(b);
     flushBaseUpdates();
     const scene = getScene();
     for (const cl of clusters.values()) {
@@ -773,11 +1010,15 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
       overlayMeshes: overlays,
       overlayTris,
       dirtyCells: dirtyClusters.size,
+      pieceBuildings: pieceBldCount,
+      pieces: pieceTotal,
+      pieceTris: Math.round(pieceTris),
     };
   }
 
   return {
     buildClusterGeometry, buildAllBuildings, buildClusterMesh, resetBuildingBatches, markClusterDirty, flushDirtyClusters,
     clusterStats, updateBuildingLOD, withShadowCasters, buildingLodStats, lodEnabled,
+    pieceDamage, collapseFrom, restoreBuilding, pieceStats, pieceInfo,
   };
 }

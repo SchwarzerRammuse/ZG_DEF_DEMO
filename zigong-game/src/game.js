@@ -418,7 +418,7 @@ const tmpV = null; // created after THREE loads (THREE is loaded as global)
 //  BUILDING RECORDS（已迁至 city/buildings.js：createBuildings({ DATA, clamp, pointInPoly })）
 // =====================================================================
 const effH = (b) => (b.alive ? b.h * (1 - 0.24 * b.stage) : 0);
-const { buildClusterGeometry, buildAllBuildings, buildClusterMesh, resetBuildingBatches, markClusterDirty, flushDirtyClusters, clusterStats, updateBuildingLOD, withShadowCasters, buildingLodStats, lodEnabled } = createClusterGeometry({
+const { buildClusterGeometry, buildAllBuildings, buildClusterMesh, resetBuildingBatches, markClusterDirty, flushDirtyClusters, clusterStats, updateBuildingLOD, withShadowCasters, buildingLodStats, lodEnabled, pieceDamage, collapseFrom, restoreBuilding, pieceStats, pieceInfo } = createClusterGeometry({
   THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality: () => QUALITY, getFacadeMat: () => facadeMat, getRoofMat: () => roofMat, getScene: () => scene, clusters, dirtyClusters, spatialIndex,
 });
 
@@ -681,7 +681,7 @@ const { initDebris, spawnDebris, spawnDebrisBurst, spawnBuildingCollapse, initFx
 const { initInput, setupTouch } = createInput({ $, clamp, sfx, setAudioMuted, state, keys, touch, canvas, helpScreen, getPlayer: () => player, getCamYaw: () => camYaw, setCamYaw: (v) => { camYaw = v; }, getCamPitch: () => camPitch, setCamPitch: (v) => { camPitch = v; }, closeMap: (...a) => closeMap(...a), openMap: (...a) => openMap(...a), pauseGame: (...a) => pauseGame(...a), resumeGame: (...a) => resumeGame(...a), resetMapView: (...a) => resetMapView(...a), zoomMapAt: (...a) => zoomMapAt(...a), cycleTime: (...a) => cycleTime(...a), interact: (...a) => interact(...a), setWeapon: (...a) => setWeapon(...a), shockwave: (...a) => shockwave(...a), toggleWave: (...a) => toggleWave(...a), toggleView: (...a) => toggleView(...a), toggleLookMode: (...a) => toggleLookMode(...a), enableFreeLook: (...a) => enableFreeLook(...a), requestLock: (...a) => requestLock(...a), syncLookClass: (...a) => syncLookClass(...a), toast: (...a) => toast(...a) });
 
 // 玩法动作已迁至 gameplay/actions.js：createActions({...})
-const { setWeapon, toggleView, cycleTime, shockwave, interact, makeRiderFigure, mountDino, dismountDino, addScore, resetCombo, damageBuilding, spawnBuildingCollapseStage, destroyBuilding, rebuildNearby, hurtPlayer, respawnPlayer, toggleWave, spawnWave, updateWave, toast, bigBannerShow, hitMarker } = createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera: () => camera, clamp, getClock: () => clock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, monsters, nearestCar, getPlayer: () => player, rand, getRideableDinos: () => rideableDinos, getScene: () => scene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos: () => camPos, setCamPos: (v) => { camPos = v; }, getCamClipT: () => camClipT, setCamClipT: (v) => { camClipT = v; }, getCamDist: () => camDist, setCamDist: (v) => { camDist = v; }, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; } });
+const { setWeapon, toggleView, cycleTime, shockwave, interact, makeRiderFigure, mountDino, dismountDino, addScore, resetCombo, damageBuilding, spawnBuildingCollapseStage, destroyBuilding, rebuildNearby, hurtPlayer, respawnPlayer, toggleWave, spawnWave, updateWave, toast, bigBannerShow, hitMarker } = createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera: () => camera, clamp, getClock: () => clock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, pieceDamage, monsters, nearestCar, getPlayer: () => player, rand, getRideableDinos: () => rideableDinos, getScene: () => scene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos: () => camPos, setCamPos: (v) => { camPos = v; }, getCamClipT: () => camClipT, setCamClipT: (v) => { camClipT = v; }, getCamDist: () => camDist, setCamDist: (v) => { camDist = v; }, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; } });
 
 // =====================================================================
 //  CAMERA
@@ -1351,6 +1351,44 @@ async function boot() {
     },
     carBatches: () => carBatchStats(),   // V4.0 B1：车辆批次分配/局部上传区间（instanced-batch updateRange）
     buildingBatches: () => clusterStats(),   // V4.0 B1：建筑基础 tile / 隐藏建筑 / 72 m cell overlay
+    // V4.5 C8：件级破坏探针（只读统计 / 楼内件分布 / 可重复脚本化拆楼）
+    pieceStats: () => pieceStats(),
+    pieces: (x, z, r) => pieceInfo(
+      Number.isFinite(x) ? x : (player ? player.pos.x : 0),
+      Number.isFinite(z) ? z : (player ? player.pos.z : 0),
+      Number.isFinite(r) ? r : 12,
+    ),
+    collapseTest: (x, z, opts) => {
+      const o = opts || {};
+      const px = Number.isFinite(x) ? x : (player ? player.pos.x : 0);
+      const pz = Number.isFinite(z) ? z : (player ? player.pos.z : 0);
+      const b = buildingAt(px, pz);
+      if (!b) return { ok: false, reason: 'no-building', x: px, z: pz };
+      if (!b._pieces) return { ok: false, reason: 'not-piece-building', rid: b.rid };
+      const liveBefore = pieceInfo(px, pz, 1).find((it) => it.rid === b.rid);
+      const res = Number.isFinite(o.level)
+        ? collapseFrom(b, Math.max(0, Math.min(b._floors - 1, o.level | 0)))
+        : pieceDamage(b, px, Number.isFinite(o.y) ? o.y : groundH(px, pz) + 2.5, pz, clamp(o.r || 3.6, 0.5, 12), o.pow || 46);
+      const after = pieceInfo(px, pz, 1).find((it) => it.rid === b.rid);
+      return {
+        ok: true, rid: b.rid, floors: b._floors,
+        piecesRemoved: res.removed, levelsLost: res.levels,
+        piecesBefore: liveBefore ? liveBefore.live : 0, piecesAfter: after ? after.live : 0,
+        damaged: !!(b._base && b._base.dirty), alive: b.alive, stage: b.stage, errs: [],
+      };
+    },
+    restorePieces: (x, z) => {
+      const px = Number.isFinite(x) ? x : (player ? player.pos.x : 0);
+      const pz = Number.isFinite(z) ? z : (player ? player.pos.z : 0);
+      const b = buildingAt(px, pz);
+      if (!b) return { ok: false, reason: 'no-building' };
+      b.alive = true; b.hp = b.hpMax; b.stage = 0;
+      restoreBuilding(b);
+      markClusterDirty(b);
+      flushDirtyClusters(8);
+      const it = pieceInfo(px, pz, 1).find((s) => s.rid === b.rid);
+      return { ok: true, rid: b.rid, live: it ? it.live : 0 };
+    },
     buildingLod: () => buildingLodStats(),
     landmarkChunk: () => window.__zgLandmarkChunkStat || null,
     landmarkLod: () => window.__zgLandmarkLodStat || null,

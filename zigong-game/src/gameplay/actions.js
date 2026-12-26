@@ -1,5 +1,5 @@
 // 玩法动作：武器/视角/骑乘/破坏/波及/守城挑战/提示横幅：createActions({...})
-export function createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera, clamp, getClock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, monsters, nearestCar, getPlayer, rand, getRideableDinos, getScene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos, setCamPos, getCamClipT, setCamClipT, getCamDist, setCamDist, getCamShake, setCamShake }) {
+export function createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera, clamp, getClock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, pieceDamage, monsters, nearestCar, getPlayer, rand, getRideableDinos, getScene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos, setCamPos, getCamClipT, setCamClipT, getCamDist, setCamDist, getCamShake, setCamShake }) {
 // =====================================================================
 //  ACTIONS
 // =====================================================================
@@ -83,6 +83,29 @@ function addScore(pts, pos) {
 }
 function resetCombo() { state.combo = 1; state.hitStreak = 0; }
 
+function spawnPieceDebris(b, res) {
+  if (!res || !res.removed) return;
+  const c = b.color;
+  const n = Math.min(20, Math.max(4, res.removed));
+  for (let i = 0; i < n; i++) {
+    const s = res.centers[i % res.centers.length];
+    if (!s) break;
+    const sz = clamp(s[3] * 0.16, 0.35, 1.4);
+    const col = s[5] === 1 ? [168, 166, 160] : c;
+    spawnDebris(s[0], s[1], s[2], rand(-3.4, 3.4), rand(0.6, 3.4), rand(-3.4, 3.4), sz * rand(0.8, 1.4), sz, sz * rand(0.8, 1.4), col, rand(2.4, 4.2));
+  }
+  const s0 = res.centers[0];
+  spawnDust(s0[0], s0[1], s0[2], clamp(Math.max(3.5, res.removed * 0.9), 3.5, 11));
+  if (res.levels > 0) {
+    sfx('collapse');
+    const dCam = Math.hypot(s0[0] - getCamera().position.x, s0[2] - getCamera().position.z);
+    setCamShake(Math.max(getCamShake(), clamp(1 - dCam / 160, 0, 1) * 0.55));
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU + Math.random() * 0.6, rr = b.radius * rand(0.6, 1.05);
+      spawnPuff('dust', b.cx + Math.cos(a) * rr, rand(1.2, 3.4), b.cz + Math.sin(a) * rr, Math.max(6, b.radius * rand(0.9, 1.4)), rand(1.4, 2.6), { vx: Math.cos(a) * rand(4, 9), vy: rand(0.6, 2.0), vz: Math.sin(a) * rand(4, 9), op: 0.45, s1: Math.max(12, b.radius * 2.2), drag: 0.92 });
+    }
+  }
+}
 function damageBuilding(b, dmg, hitPos) {
   if (!b.alive) return;
   dmg = Math.round(dmg);
@@ -91,6 +114,12 @@ function damageBuilding(b, dmg, hitPos) {
   const frac = b.hp / b.hpMax;
   if (frac <= 0) {
     destroyBuilding(b, hitPos);
+  } else if (b._pieces && hitPos && pieceDamage) {
+    // C8：MODEL_DISTRICT 内建筑走件级破坏（球命中 → 件清零 → 支撑不足则逐层坍塌），不做整栋 stage 降高
+    const res = pieceDamage(b, hitPos.x, hitPos.y, hitPos.z, clamp(1.5 + dmg * 0.045, 2.0, 6.0), dmg);
+    spawnPieceDebris(b, res);
+    // 件已全空 = 整栋塌完：转入既有全毁路径（隐藏 index 区间 / 计分 / 提示），重建仍可恢复
+    if (res.removed && res.live === 0) destroyBuilding(b, hitPos);
   } else {
     const stage = frac < 0.25 ? 3 : frac < 0.5 ? 2 : frac < 0.78 ? 1 : 0;
     if (stage > b.stage) {
