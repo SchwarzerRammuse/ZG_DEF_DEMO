@@ -162,12 +162,12 @@ const writeCSV = (name, header, data) => {
 // 删除核实清单
 writeCSV('C3-B_R41_删除核实清单.csv',
   ['序号', 'r', 'x', 'z', '面积m2', '现状h', 'hsrc', 'conf', '基底来源', '卫星屋顶类别', '绿%', '临路m', '最近道路', 'R41处置', '依据', '证据图', '备注'],
-  rawSuspects.map((r) => ({ 序号: r.idx, r: r.r, x: r.x, z: r.z, 面积m2: r.area, 现状h: r.h, hsrc: r.hsrc, conf: r.conf, 基底来源: r.base, 卫星屋顶类别: r.roof, 绿: r.greenPct, 临路m: r.roadDist, 最近道路: nearestRoad(r.x, r.z).n, R41处置: r.finalAction, 依据: r.finalNote, 证据图: `R41-SAT-#${r.idx}`, 备注: r.action })));
+  rawSuspects.map((r) => ({ 序号: r.idx, r: r.r, x: r.x, z: r.z, 面积m2: r.area, 现状h: r.h, hsrc: r.hsrc, conf: r.conf, 基底来源: r.base, 卫星屋顶类别: r.roof, '绿%': r.greenPct, 临路m: r.roadDist, 最近道路: nearestRoad(r.x, r.z).n, R41处置: r.finalAction, 依据: r.finalNote, 证据图: `R41-SAT-#${r.idx}`, 备注: r.action })));
 
 // 新增基底清单
 writeCSV('C3-B_R41_新增基底清单.csv',
   ['Overture序号', 'OvertureID', 'x', 'z', '面积m2', '绿%', '亮度', '最近道路', '临路m', '位置分类', 'R41判定', '建议h', '建议层数', '依据', '证据图'],
-  newCandidates.map((c) => ({ Overture序号: c.i, OvertureID: c.id, x: c.x, z: c.z, 面积m2: c.area, 绿: c.greenPct, 亮度: c.luma, 最近道路: c.road, 临路m: c.roadDist, 位置分类: c.inPark ? '公园内' : c.lm ? '地标保护带' : '开敞街区', R41判定: c.decision, 建议h: c.h, 建议层数: c.fl, 依据: c.reason, 证据图: `R41-CAND-${c.i}` })));
+  newCandidates.map((c) => ({ Overture序号: c.i, OvertureID: c.id, x: c.x, z: c.z, 面积m2: c.area, '绿%': c.greenPct, 亮度: c.luma, 最近道路: c.road, 临路m: c.roadDist, 位置分类: c.inPark ? '公园内' : c.lm ? '地标保护带' : '开敞街区', R41判定: c.decision, 建议h: c.h, 建议层数: c.fl, 依据: c.reason, 证据图: `R41-CAND-${c.i}` }))); // header 绿% 与键一致
 
 // 逐栋定高表
 writeCSV('C3-B_R41_逐栋定高表.csv',
@@ -216,7 +216,7 @@ writeCSV('C3-B_R41_类型定稿表.csv',
   fs.writeFileSync(path.join(repo, 'C3-B_建筑逐栋分类表_2026-12-26.md'), md.join('\n'), 'utf8');
   writeCSV('C3-B_建筑逐栋分类表_2026-12-26.csv',
     ['序号', 'r', 'x', 'z', '面积m2', '现状h', 'hsrc', 'conf', 'hsrc2', 'conf2', '基底来源', '卫星屋顶类别', '屋顶RGB', '绿%', '蓝%', '红%', '临路m', '路c', '坡度%', '名称', '初筛建议类型', '初筛建议定高', '初筛建议', 'R41终判', '定稿类型', '类型置信度', '依据'],
-    rows.map((r) => ({ 序号: r.idx, r: r.r, x: r.x, z: r.z, 面积m2: r.area, 现状h: r.h, hsrc: r.hsrc, conf: r.conf, hsrc2: r.hsrc2, conf2: r.conf2, 基底来源: r.base, 卫星屋顶类别: r.roof, 屋顶RGB: r.rgb, 绿: r.greenPct, 蓝: r.bluePct, 红: r.redPct, 临路m: r.roadDist, 路c: r.roadC, 坡度: r.slopePct, 名称: r.name, 初筛建议类型: r.type, 初筛建议定高: r.sugH, 初筛建议: r.action, R41终判: r.finalAction || (r.h >= 30 ? '保留' : '保留'), 定稿类型: r.finalType, 类型置信度: r.typeConf, 依据: r.finalNote || r.typeBasis })));
+    rows.map((r) => ({ 序号: r.idx, r: r.r, x: r.x, z: r.z, 面积m2: r.area, 现状h: r.h, hsrc: r.hsrc, conf: r.conf, hsrc2: r.hsrc2, conf2: r.conf2, 基底来源: r.base, 卫星屋顶类别: r.roof, 屋顶RGB: r.rgb, '绿%': r.greenPct, '蓝%': r.bluePct, '红%': r.redPct, 临路m: r.roadDist, 路c: r.roadC, 坡度: r.slopePct, 名称: r.name, 初筛建议类型: r.type, 初筛建议定高: r.sugH, 初筛建议: r.action, R41终判: r.finalAction || (r.h >= 30 ? '保留' : '保留'), 定稿类型: r.finalType, 类型置信度: r.typeConf, 依据: r.finalNote || r.typeBasis })));
 }
 
 // ---------- 6) 分类叠图 PNG（1536×1536，R41 修正配准）----------

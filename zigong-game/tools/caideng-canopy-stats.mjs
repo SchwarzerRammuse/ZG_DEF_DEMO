@@ -4,6 +4,7 @@
 //   全绿像素 = G > R+6 且 G > B+6 且 G ≥ 30
 //   暗冠子集 = 全绿像素中 G < 115
 // 输出均值 R/G/B 与平均亮度 L = 0.299R + 0.587G + 0.114B；验收阈值：全绿像素 G ≤ 95 且 L ≤ 75。
+// R42 P3-R41-4 追加：WB 宽口径（G>R+18 & G>B+28 & G>60）作为 01/02b 验收机位的第二阈值（G≤95 & L≤75）。
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import path from 'node:path';
@@ -37,16 +38,20 @@ if (!files.length) { console.error('用法: node tools/caideng-canopy-stats.mjs 
 let fail = false;
 for (const f of files) {
   const im = readPNG(f);
-  const acc = { all: { n: 0, R: 0, G: 0, B: 0, L: 0 }, dark: { n: 0, R: 0, G: 0, B: 0, L: 0 } };
+  const acc = { all: { n: 0, R: 0, G: 0, B: 0, L: 0 }, dark: { n: 0, R: 0, G: 0, B: 0, L: 0 }, wide: { n: 0, R: 0, G: 0, B: 0, L: 0 } };
   for (let i = 0; i < im.W * im.H; i++) {
     const o = i * im.bpp, r = im.data[o], g = im.data[o + 1], b = im.data[o + 2];
+    if (g > r + 18 && g > b + 28 && g > 60) { const l = 0.299 * r + 0.587 * g + 0.114 * b; const s = acc.wide; s.n++; s.R += r; s.G += g; s.B += b; s.L += l; }
     if (!(g > r + 6 && g > b + 6 && g >= 30)) continue;
     const l = 0.299 * r + 0.587 * g + 0.114 * b;
     for (const key of (g < 115 ? ['all', 'dark'] : ['all'])) { const s = acc[key]; s.n++; s.R += r; s.G += g; s.B += b; s.L += l; }
   }
   const fmt = (s) => ({ n: s.n, R: +(s.R / s.n).toFixed(1), G: +(s.G / s.n).toFixed(1), B: +(s.B / s.n).toFixed(1), L: +(s.L / s.n).toFixed(1) });
-  const a = fmt(acc.all), d = fmt(acc.dark);
-  const ok = a.G <= 95 && a.L <= 75; if (!ok) fail = true;
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${path.basename(f)} | 全绿像素 n=${a.n} R=${a.R} G=${a.G} B=${a.B} L=${a.L} (阈值 G≤95 L≤75) | 暗冠子集G<115 n=${d.n} R=${d.R} G=${d.G} B=${d.B} L=${d.L}`);
+  const a = fmt(acc.all), d = fmt(acc.dark), w = fmt(acc.wide);
+  // R42 P3-R41-4：验收机位 01_全园俯瞰 / 02b_湖面廊桥_俯视 同时加严 WB 宽口径阈值（G≤95 & L≤75）；
+  // 其余机位（如 02 平视，天空/远景占比不同）宽口径只作参考，不作失败条件。
+  const strictWide = /^(01_|02b_)/.test(path.basename(f));
+  const ok = a.G <= 95 && a.L <= 75 && (!strictWide || (w.G <= 95 && w.L <= 75)); if (!ok) fail = true;
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${path.basename(f)} | 全绿像素 n=${a.n} R=${a.R} G=${a.G} B=${a.B} L=${a.L} | 暗冠子集G<115 n=${d.n} R=${d.R} G=${d.G} B=${d.B} L=${d.L} | WB宽口径(G>R+18&G>B+28&G>60) n=${w.n} R=${w.R} G=${w.G} B=${w.B} L=${w.L}${strictWide ? ' (验收机位：两口径阈值均 G≤95 L≤75)' : ' (参考，不参与判失败)'}`);
 }
 process.exit(fail ? 1 : 0);

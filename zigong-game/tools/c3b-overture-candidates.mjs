@@ -90,8 +90,10 @@ export function computeOvertureCandidates() {
     for (const b of bcent) { if (b.bx1 < x0 || b.bx0 > x1 || b.bz1 < z0 || b.bz0 > z1) continue; if (polyOverlap(p, b.p)) return true; }
     return false;
   };
+  const existingR = new Set(D.buildings.map((b) => b.r));
   const out = [];
   for (let i = 0; i < raw.length; i++) {
+    if (existingR.has(1700000000 + i)) continue; // R42 修正：同 r 已在库（同形轮廓 polyOverlap 边界点不判交叉会漏）
     const o = raw[i]; const [x, z] = centroid(o.p);
     if (Math.hypot(x - CX, z - CZ) > R) continue;
     const a = area(o.p); if (a < 16) continue;

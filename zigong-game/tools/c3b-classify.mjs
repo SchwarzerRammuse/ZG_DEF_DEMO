@@ -48,7 +48,8 @@ function readPNG(file) {
 }
 // R41 修正：R40 误用 C3-A 公园小图的 0.375/0.3516 m/px 线性比例套 12×12 z18 拼接图（实际约 0.52 m/px），
 // 导致远离公园采样点整体偏移（最远 ~160 m）；改按 build-data 同一投影（LAT0/LON0 + M_PER_LAT/M_PER_LON）→ Web Mercator z18
-// 像素（tileRange tx0=207356 / ty0=108692，与 refs/C3_L1_模范街区/卫星_EsriWorldImagery_z18_模范街区.json 一致）。
+// 像素（tileRange tx0=207356 / ty0=108692，与 refs/C3_L1_模范街区/卫星_EsriWorldImagery_z18_模范街区.json 的 mapping 一致；
+// R42 已把该 refs JSON 的 mapping 同步改为本 Web Mercator z18 公式，废弃旧 0.375/0.3516 线性/bbox 映射）。
 const LAT0 = 29.36, LON0 = 104.805, M_PER_LAT = 110540, M_PER_LON = 111320 * Math.cos((LAT0 * Math.PI) / 180);
 const TILE_Z = 18, TX0 = 207356, TY0 = 108692;
 function worldToPx(x, z) {

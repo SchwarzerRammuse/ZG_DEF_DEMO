@@ -1,0 +1,20 @@
+[
+ {
+  "file": "01_全园俯瞰.png",
+  "cam": "-3615,135,655",
+  "target": "-3748,45,505",
+  "q": "time=1&q=high&clean=1&nolock=1"
+ },
+ {
+  "file": "02_湖面廊桥.png",
+  "cam": "-3764,56,540",
+  "target": "-3710,43,543",
+  "q": "time=1&q=high&clean=1&nolock=1"
+ },
+ {
+  "file": "02b_湖面廊桥_俯视.png",
+  "cam": "-3710.5,155,542.8",
+  "target": "-3710.5,42,543.8",
+  "q": "time=1&q=high&clean=1&nolock=1"
+ }
+]

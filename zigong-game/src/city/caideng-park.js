@@ -186,8 +186,9 @@ export function createCaidengPark(ctx) {
     const whiteWall = lambert(0xeeeae0), grayStone = lambert(0x8f9394), darkGranite = lambert(0x565c60), bronze = lambert(0x7a6a4a);
     const blueFence = lambert(0x2f5f9c), hedge = lambert(0x3f6a3c);
     // R41 P3-R40-4：树冠再压（相对 R40 叶色 0x223d24/0x2a4a28/0x19301c 约 −12.5% → 0x1e3520/0x254123/0x162a19），
-    // 使「01 全绿像素（G>R+6 且 G>B+6 且 G≥30）」整图均值相对 R40 再降约 5–6%，为 G≤95 / 亮度≤75 留出余量；验收口径见 R41 报告。
-    const leafBase = [0x1e3520, 0x254123, 0x162a19];
+    // R42 P3-R41-4：WB 宽阈值 R41 仍达 G96.7/L75.9（仅低于 95 阈值 1 个点），本轮按 0.95 逐通道再压约 5% → 0x1d321e/0x233e21/0x152818；
+    // 验收口径见 tools/caideng-canopy-stats.mjs（窄 G≤95/L≤75 + 宽口径参考）。
+    const leafBase = [0x1d321e, 0x233e21, 0x152818];
     const leafA = lambert(leafBase[0]), leafB = lambert(leafBase[1]), leafC = lambert(leafBase[2]);
     const leafPal = [];
     for (const base of leafBase) for (let k = 0; k < 8; k++) {
@@ -197,7 +198,7 @@ export function createCaidengPark(ctx) {
       const b = Math.min(255, Math.max(0, Math.round((base & 255) * f + ((k * 5) % 5 - 2))));
       leafPal.push(lambert((r << 16) | (gg << 8) | b));
     }
-    const willowA = lambert(0x334f2a), willowB = lambert(0x294123), trunkCol = lambert(0x5a4632), redBandSolid = lambert(0xa85743), concrete = lambert(0xb9b2a2), stepStone = lambert(0x6f6a5f);
+    const willowA = lambert(0x304b28), willowB = lambert(0x273e21), trunkCol = lambert(0x5a4632), redBandSolid = lambert(0xa85743), concrete = lambert(0xb9b2a2), stepStone = lambert(0x6f6a5f);
     const flowerRed = lambert(0xc8423b), flowerYel = lambert(0xe0c24a), flowerPink = lambert(0xd58ab0), flowerWhite = lambert(0xeee8dd);
     const waterBlue = lambert(0x3f7e8a), blueRoof = lambert(0x4d6570), ticketRed = lambert(0xc2362d), ticketYellow = lambert(0xe6c55a);
     const darkIron = lambert(0x2e3235), glowWarm = basicGlow(0xffd9a0);
