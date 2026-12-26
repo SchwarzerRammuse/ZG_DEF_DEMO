@@ -33,6 +33,7 @@ const bAreaM2 = foot.reduce((s, v) => s + v, 0);
 
 // 道路缓冲（w/2+1.5 m）：3 m 采样点 + 20 m 分桶
 const roadPts = [];
+let roadInsideM = 0, roadWidthSumM = 0;
 for (const r of D.roads || []) {
   if (r.w < 4 || r.tn) continue;
   const rad = r.w / 2 + 1.5;
@@ -41,6 +42,10 @@ for (const r of D.roads || []) {
     if (L < 0.5) continue;
     const n = Math.max(1, Math.ceil(L / 3));
     for (let k = 0; k <= n; k++) { const t = k / n; roadPts.push([x1 + (x2 - x1) * t, z1 + (z2 - z1) * t, rad]); }
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n, mx = x1 + (x2 - x1) * t, mz = z1 + (z2 - z1) * t;
+      if (Math.hypot(mx - CX, mz - CZ) <= R) { roadInsideM += L / n; roadWidthSumM += (L / n) * r.w; }
+    }
   }
 }
 const BIN = 20, rb = new Map();
@@ -88,6 +93,7 @@ const out = {
   },
   land: {
     totalKm2: +(tot * cellKm2).toFixed(3), waterKm2: +(water * cellKm2).toFixed(3), parkKm2: +(park * cellKm2).toFixed(3), roadBufferKm2: +(road * cellKm2).toFixed(3),
+    roadInsideKm: +(roadInsideM / 1000).toFixed(1), roadMeanWidthM: +(roadInsideM > 0 ? roadWidthSumM / roadInsideM : 0).toFixed(1),
     buildableKm2: +bKm2.toFixed(3), gentleLt20Km2: +gentleKm2.toFixed(3),
     buildableSlopeP50Pct: +(pct(slopes, 0.5) * 100).toFixed(1), buildableSlopeP90Pct: +(pct(slopes, 0.9) * 100).toFixed(1),
     buildableSlopeLt10Pct: +(slopes.filter((v) => v < 0.10).length / Math.max(1, slopes.length) * 100).toFixed(1),
@@ -107,7 +113,7 @@ else {
   console.log(`== A7-1 复评（模范街区 R=${R} m）==`);
   console.log(`建筑 ${out.buildings.count} 栋 / 基底 ${out.buildings.footprintKm2} km² / 区块覆盖 ${out.buildings.districtCoveragePct}%（可建用地 ${out.buildings.buildableCoveragePct}%、缓坡<20% ${out.buildings.gentleCoveragePct}%）`);
   console.log(`高度均 ${out.buildings.heightAvgM} / P10 ${out.buildings.heightP10} / P50 ${out.buildings.heightP50} / P90 ${out.buildings.heightP90} / max ${out.buildings.heightMax} m；<9m ${out.buildings.heightBuckets.lt9} / 9-18m ${out.buildings.heightBuckets.h9to18} / 18-30m ${out.buildings.heightBuckets.h18to30} / ≥30m ${out.buildings.heightBuckets.ge30} / ≥50m ${out.buildings.heightBuckets.ge50}`);
-  console.log(`土地 ${out.land.totalKm2} km² = 水域 ${out.land.waterKm2} + 公园 ${out.land.parkKm2} + 道路缓冲 ${out.land.roadBufferKm2} + 可建 ${out.land.buildableKm2}（缓坡<20% ${out.land.gentleLt20Km2}）`);
+  console.log(`土地 ${out.land.totalKm2} km² = 水域 ${out.land.waterKm2} + 公园 ${out.land.parkKm2} + 道路缓冲 ${out.land.roadBufferKm2} + 可建 ${out.land.buildableKm2}（缓坡<20% ${out.land.gentleLt20Km2}；圆内道路 ${out.land.roadInsideKm} km，均宽 ${out.land.roadMeanWidthM} m）`);
   console.log(`可建用地坡度 P50 ${out.land.buildableSlopeP50Pct}% / P90 ${out.land.buildableSlopeP90Pct}% / <10% ${out.land.buildableSlopeLt10Pct}% / <20% ${out.land.buildableSlopeLt20Pct}% / ≥30% ${out.land.buildableSlopeGE30Pct}%`);
   console.log(`旧 20% 区块覆盖 = ${out.targets.oldTarget20Pct.districtFootprintKm2} km² = 可建 ${out.targets.oldTarget20Pct.asBuildablePct}% / 缓坡 ${out.targets.oldTarget20Pct.asGentlePct}%`);
   console.log(`建议 C3-B 目标：区块覆盖 ${out.targets.districtCoveragePct[0]}–${out.targets.districtCoveragePct[1]}% / 均高 ${out.targets.avgHeightM[0]}–${out.targets.avgHeightM[1]} m / ≥30m ${out.targets.tall30[0]}–${out.targets.tall30[1]} 栋`);

@@ -98,6 +98,17 @@ const spatialIndex = createSpatialIndex();   // V4.0 A4：72 m cell 建筑统计
 // V3.7 起高程序列以 Int16(0.1 m) 小端 base64 存于 terrain.hb（省体积）；兼容旧版 terrain.h 数组
 const TERR = decodeTerrain(DATA.terrain, new URLSearchParams(location.search).get('hi') === '0' ? null : DATA.terrainHi);   // C5a 调试：?hi=0 关闭高密覆盖层做旧地形 A/B
 function terrSample(x, z) { return sampleTerrain(TERR, x, z); }
+// C3-A：高密 10 m 地形网格按 (a,b,c)/(b,d,c) 两三角面插值，供贴地园路/台基与可见网格严格贴合
+function terrainMeshY(x, z) {
+  const hi = TERR && TERR.hi;
+  if (!hi) return terrSample(x, z);
+  const fx = (x - hi.x0) / hi.dx, fz = (z - hi.z0) / hi.dz;
+  if (fx < 0 || fz < 0 || fx > hi.nx - 1 || fz > hi.nz - 1) return terrSample(x, z);
+  const i = Math.min(hi.nx - 2, Math.floor(fx)), j = Math.min(hi.nz - 2, Math.floor(fz));
+  const u = fx - i, v = fz - j, x0 = hi.x0 + i * hi.dx, z0 = hi.z0 + j * hi.dz;
+  const ha = terrSample(x0, z0), hb = terrSample(x0, z0 + hi.dz), hc = terrSample(x0 + hi.dx, z0), hd = terrSample(x0 + hi.dx, z0 + hi.dz);
+  return u + v < 1 ? ha + v * (hb - ha) + u * (hc - ha) : hd + (1 - u) * (hb - hd) + (1 - v) * (hc - hd);
+}
 // ---- 桥梁：桥面段登记表 + 行走/行驶用地面高度（地形与桥面取较高者）----
 // 桥面段按 64 m 网格分桶，查询时只看 3×3 格，避免每帧全量扫描（实现见 core/bridge.js）
 const BR = createBridgeIndex(64);
@@ -461,7 +472,7 @@ const glowRefs = []; // emissive-ish materials adjusted at night
 // 已迁至 city/landmark-helpers.js：createLandmarkHelpers({...})
 let ferrisWheel = null, bigLanterns = [], landmarkGroups = [], pickups = [], rideableDinos = [];
 
-const { basicGlow, lambert, box, cyl, groundNear, mergeStaticGroup, addLandmarkBase } = createLandmarkHelpers({
+const { basicGlow, lambert, box, cyl, groundNear, mergeStaticGroup, mergeColorLambert, addLandmarkBase } = createLandmarkHelpers({
   THREE, glowRefs, buildingAt, TAU, terrSample, PAD_INFO, LM_R, getScene: () => scene, getLandmarkGroups: () => landmarkGroups, window,
 });
 const { beamBetween, cylBetween, signPlane, makeChineseRoof, archShellGeo, doubleLambert, nearestRiverAt, riverBankSegs, lmTexMat, PLANK_M, LATTICE_M, WOODWALL_M, STONE_TEX_M } = createLandmarkUtils({
@@ -471,11 +482,12 @@ const { beamBetween, cylBetween, signPlane, makeChineseRoof, archShellGeo, doubl
 // 15 处地标生成已迁至 city/landmarks.js：createLandmarks({...})（buildLandmarkCaideng … buildLandmarkAiye）
 // 恐龙/玩家模型构建已迁至 actors/models.js：createActorModels({...})
 const { makeDinoModel, spawnRideableDino, makePlayerModel } = createActorModels({ THREE, box, findSpawnNear, groundNear, buildingAt, groundH, TAU, getScene: () => scene, getRideableDinos: () => rideableDinos });
-const { buildLandmarkCaideng, buildLandmarkSalt, buildLandmarkShenhai, buildLandmarkDinoMuseum, buildLandmarkFangte, buildLandmarkLanternWorld, buildLandmarkNanhu, buildLandmarkLaoyan, buildLandmarkGov, buildLandmarkWangyemiao, buildLandmarkCldMuseum, buildLandmarkZiliujingOldStreet, buildLandmarkGongjing, buildLandmarkZhangGarden, buildLandmarkAiye } = createLandmarks({
+const { buildLandmarkCaideng, buildCaidengPark, buildLandmarkSalt, buildLandmarkShenhai, buildLandmarkDinoMuseum, buildLandmarkFangte, buildLandmarkLanternWorld, buildLandmarkNanhu, buildLandmarkLaoyan, buildLandmarkGov, buildLandmarkWangyemiao, buildLandmarkCldMuseum, buildLandmarkZiliujingOldStreet, buildLandmarkGongjing, buildLandmarkZhangGarden, buildLandmarkAiye } = createLandmarks({
   THREE, DATA, LM, TAU, lerp, terrSample, window, setFerrisWheel: (v) => { ferrisWheel = v; },
   makeSign, makeCanvas, makeChineseRoof, signPlane, beamBetween, archShellGeo, doubleLambert,
   basicGlow, lambert, box, cyl, cylBetween, lmTexMat, PLANK_M, LATTICE_M, WOODWALL_M, STONE_TEX_M,
   nearestRiverAt, riverBankSegs, addLandmarkBase, makeDinoModel,
+  getScene: () => scene, getLandmarkGroups: () => landmarkGroups, mergeStaticGroup, mergeColorLambert, waterYFor, terrainMeshY,
 });
 
 
@@ -1213,6 +1225,7 @@ async function boot() {
   setLoad(82, '正在点亮彩灯与地标');
   await tick();
   buildLandmarkCaideng(LM[0]);
+  buildCaidengPark(LM[0]);
   buildLandmarkSalt(LM[1]);
   buildLandmarkShenhai(LM[2]);
   buildLandmarkDinoMuseum(LM[3]);

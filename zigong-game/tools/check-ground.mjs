@@ -158,6 +158,7 @@ const res = await page.evaluate(() => {
     if (selfBase) {
       // C2 R36（P2-R35-1）：独立审计——不信 selfBase 的自报数字，直接拿运行时 terrainHi 对每栋
       // 轮廓按 0.4 m 网格重新采样（与 WB 复算同分辨率），真实统计「地形穿刺楼面」与「基脚悬空」。
+      // 口径说明（P3-R36-1）：「穿刺 0」是 0.4 m 网格口径；builder 楼面余量已调至 +0.05 m，WB 0.1 m 超密抽检 ≤0.03 m。
       const houses = g.userData.zgOldStreetHouses || [];
       const HOUSES = houses.length;
       let indPenMax = 0, indFloatMax = 0, indGapMax = 0, indPenBad = 0, indFloatBad = 0, indBad = 0, indSamples = 0;

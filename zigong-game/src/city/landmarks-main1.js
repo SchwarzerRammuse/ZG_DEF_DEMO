@@ -2,84 +2,41 @@
 export function createMain1(ctx) {
   const { THREE, DATA, LM, TAU, lerp, terrSample, window, setFerrisWheel, makeSign, makeCanvas, makeChineseRoof, signPlane, beamBetween, archShellGeo, doubleLambert, basicGlow, lambert, box, cyl, cylBetween, lmTexMat, PLANK_M, LATTICE_M, WOODWALL_M, STONE_TEX_M, nearestRiverAt, riverBankSegs, addLandmarkBase, makeDinoModel } = ctx;
   function buildLandmarkCaideng(lm) {
+    // C3-A 彩灯公园：本地标组只保留园心集散广场（r20）+ 中心花坛 + 八角蓝瓦彩灯塔（湖东北·灯塔）；
+    // 原摩天轮 / 红门牌楼 / 10 棵灯树移除，整园湖岸、两桥、纪念塔、山体、游乐等见 city/caideng-park.js。
     const g = new THREE.Group();
-    // plaza
     const pc = makeCanvas(256, 256), px = pc.getContext('2d');
-    px.fillStyle = '#74777c'; px.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 2200; i++) {
-      const g = 96 + Math.floor(Math.random() * 44);
-      px.fillStyle = `rgba(${g},${g + 2},${g + 6},${0.18 + Math.random() * 0.2})`;
+    px.fillStyle = '#7a7d81'; px.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 1600; i++) {
+      const gv = 104 + Math.floor(Math.random() * 40);
+      px.fillStyle = `rgba(${gv},${gv + 2},${gv + 5},${0.16 + Math.random() * 0.18})`;
       const sz = 2 + Math.random() * 5;
       px.fillRect(Math.random() * 256, Math.random() * 256, sz, sz);
     }
-    for (let r = 46; r < 128; r += 40) { px.strokeStyle = 'rgba(40,42,46,.28)'; px.lineWidth = 2; px.beginPath(); px.arc(128, 128, r, 0, Math.PI * 2); px.stroke(); }
+    for (let r = 44; r < 128; r += 38) { px.strokeStyle = 'rgba(46,48,52,.26)'; px.lineWidth = 2; px.beginPath(); px.arc(128, 128, r, 0, Math.PI * 2); px.stroke(); }
     const ptex = new THREE.CanvasTexture(pc);
     const plazaMat = new THREE.MeshLambertMaterial({ map: ptex });
-    const plaza = new THREE.Mesh(new THREE.CylinderGeometry(52, 52, 0.3, 40), plazaMat);
-    plaza.position.y = 0.25; plaza.receiveShadow = true; g.add(plaza);
-    // Ferris wheel
-    const wheel = new THREE.Group();
-    wheel.position.y = 36;
-    const ringMat = lambert(0xffd166, 0xffb020, 1.2);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(30, 0.9, 8, 48), ringMat); wheel.add(ring);
-    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(22, 0.5, 6, 40), basicGlow(0x7ff0ff)); wheel.add(ring2);
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * TAU;
-      const spoke = box(0.35, 30, 0.35, new THREE.MeshLambertMaterial({ color: 0xf0f3f6 }), 0, 0, 0);
-      spoke.position.set(Math.cos(a) * 15, Math.sin(a) * 15, 0);
-      spoke.rotation.z = a - Math.PI / 2;
-      wheel.add(spoke);
-      const cols = [0xff6b6b, 0xffd166, 0x6bf0c8, 0x7aa8ff, 0xff8ad6];
-      const cab = box(3.4, 3, 3.4, lambert(cols[i % cols.length], cols[i % cols.length], 0.9), Math.cos(a) * 31, Math.sin(a) * 31, 0);
-      wheel.add(cab);
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 8), basicGlow(cols[(i + 2) % cols.length]));
-      bulb.position.set(Math.cos(a) * 22, Math.sin(a) * 22, 0.5); wheel.add(bulb);
+    const plaza = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 0.24, 36), plazaMat);
+    plaza.position.y = 0.14; plaza.receiveShadow = true; g.add(plaza);
+    // 中心花坛（石沿 + 灌木 + 时花）
+    const rim = lambert(0xb8b2a5), soil = lambert(0x5b4b36), shrub = lambert(0x4c7a3e), wood = lambert(0x6b5136);
+    g.add(cyl(4.6, 4.8, 0.52, 20, rim, 0, 0.52, 0));
+    g.add(cyl(4.1, 4.1, 0.2, 20, soil, 0, 0.82, 0));
+    const bush = new THREE.Mesh(new THREE.SphereGeometry(3.6, 14, 9), shrub); bush.scale.y = 0.42; bush.position.y = 1.42; g.add(bush);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * TAU;
+      g.add(cyl(0.06, 0.1, 0.9, 5, wood, Math.cos(a) * 3.1, 1.55, Math.sin(a) * 3.1));
+      const fl = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 6), lambert(i % 2 ? 0xd94b3f : 0xe8b84a));
+      fl.scale.y = 0.55; fl.position.set(Math.cos(a) * 3.1, 2.06, Math.sin(a) * 3.1); g.add(fl);
     }
-    wheel.rotation.y = 0.35;
-    wheel.userData.dynamic = true;
-    setFerrisWheel(wheel);
-    g.add(wheel);
-    // support A-frame：从轮毂 (0,36,0) 斜落到地面 (±19, 0, ±2.2)
-    const steel = new THREE.MeshLambertMaterial({ color: 0xd9dee4 });
-    for (const s of [-1, 1]) {
-      for (const zs of [-1.6, 1.6]) {
-        const foot = new THREE.Vector3(s * 18, 0, zs);
-        const hub = new THREE.Vector3(0, 36, 0);
-        const mid = foot.clone().add(hub).multiplyScalar(0.5);
-        const dir = hub.clone().sub(foot);
-        const len = dir.length();
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(1.3, len, 1.3), steel);
-        leg.position.copy(mid);
-        leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-        g.add(leg);
-      }
-    }
-    // gate arch
-    const red = lambert(0xd8352c, 0xff3b2a, 0.8), gold = lambert(0xffc94d, 0xffb020, 1.1);
-    for (const s of [-1, 1]) {
-      g.add(cyl(2.2, 2.6, 19, 10, red, s * 17, 9.5, 34));
-      g.add(cyl(3.1, 3.1, 1.4, 12, gold, s * 17, 19.5, 34));
-      const lantern = new THREE.Mesh(new THREE.SphereGeometry(3, 14, 12), lambert(0xff4b3a, 0xff3a22, 1.6));
-      lantern.scale.y = 0.82; lantern.position.set(s * 17, 23.5, 34); g.add(lantern);
-      g.add(cyl(1, 1, 1.4, 8, gold, s * 17, 27.2, 34)); g.add(cyl(1, 1, 1.4, 8, gold, s * 17, 20.2, 34));
-    }
-    g.add(box(40, 3.2, 3.2, red, 0, 20.5, 34));
-    const sign = makeSign('彩灯公园', '自贡灯会 · ZIGONG LANTERN PARK', 44, 11);
-    sign.position.set(0, 29.5, 34); g.add(sign);
-    // colourful lantern trees around
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * TAU, r = 44;
-      const px = Math.cos(a) * r, pz = Math.sin(a) * r * 0.6 + 14;
-      const cols = [0xff5a4a, 0xffd166, 0x66e6c2, 0xff86c8];
-      g.add(cyl(0.4, 0.5, 7, 6, lambert(0x6b4a34), px, 3.5, pz));
-      const lan = new THREE.Mesh(new THREE.SphereGeometry(2.1, 12, 10), lambert(cols[i % 4], cols[i % 4], 1.5));
-      lan.scale.y = 0.85; lan.position.set(px, 8.2, pz); g.add(lan);
-    }
-    // 八角蓝瓦彩灯塔（对应彩灯公园/彩灯博物馆的塔式建筑）
+    // 八角蓝瓦彩灯塔（对应官方导览图湖东北「灯塔」，保留并加石台基）
     const pagoda = new THREE.Group(); pagoda.position.set(36, 0, -22);
+    const pgStone = lambert(0xa9a59b);
+    pagoda.add(cyl(8.0, 8.3, 0.34, 8, pgStone, 0, 0.17, 0));
+    pagoda.add(cyl(7.0, 7.2, 0.38, 8, pgStone, 0, 0.53, 0));
     const pgWall = lambert(0xe6ddc8), pgRed = lambert(0xa63a2c), pgBlue = lambert(0x2c62a8, 0x143c74, 0.55), pgGold = lambert(0xe0aa3e, 0x7a5310, 0.55);
-    pagoda.add(new THREE.Mesh(new THREE.CylinderGeometry(5.6, 6.2, 2.4, 8), lambert(0x9d9a92))); pagoda.children[0].position.y = 1.2;
-    let py = 2.4, pr = 4.6;
+    const pgBase = new THREE.Mesh(new THREE.CylinderGeometry(5.8, 6.3, 2.4, 8), lambert(0x9d9a92)); pgBase.position.y = 1.9; pagoda.add(pgBase);
+    let py = 3.1, pr = 4.6;
     for (let t = 0; t < 6; t++) {
       const bh = 4.4 - t * 0.28;
       const body = cyl(pr * 0.82, pr * 0.86, bh, 8, pgWall, 0, py + bh / 2, 0); body.rotation.y = Math.PI / 8; pagoda.add(body);

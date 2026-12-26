@@ -200,7 +200,7 @@ export function createMain2(ctx, parts) {
     const stoneBaseM = STONE_TEX_M(), stiltTimberM = lambert(0x4c3323);
     const HW = 7.6, HD = 10.4;
     // C2 R36（P2-R35-1）：逐栋 0.4 m 加密网格采样（不再用角点+中心 13 点）——WB 0.4 m 复算曾发现 16/301 栋
-    // 在 13 点之间漏掉局部高点、地形穿出楼面 0.05..0.36 m；楼面仍落加密最高点 +0.02 m，低侧做台基/吊脚。
+    // 在 13 点之间漏掉局部高点、地形穿出楼面 0.05..0.36 m；楼面落加密最高点 +0.05 m（P3-R36-1：+0.02 改 +0.05，覆盖 0.1 m 超密采样亚网格穿刺），低侧做台基/吊脚。
     const FOOT_STEP = 0.4;
     const FNX = Math.ceil(HW / FOOT_STEP) + 1, FNZ = Math.ceil(HD / FOOT_STEP) + 1;
     const footPts = [];
@@ -234,7 +234,7 @@ export function createMain2(ctx, parts) {
               if (tv < tMin) tMin = tv; if (tv > tMax) tMax = tv;
             }
             const relief = tMax - tMin;
-            const y0 = tMax - by + 0.02;                 // 楼面落在最高采样点上方 0.02 m
+            const y0 = tMax - by + 0.05;                 // 楼面落在最高采样点上方 0.05 m（P3-R36-1）
             const yBot = tMin - by - 0.5;                // 台基/吊脚柱脚落到最低点以下 0.5 m
             const topLocal = y0 + 0.04;
             const hPlinth = topLocal - yBot;
