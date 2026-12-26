@@ -184,8 +184,19 @@ export function createCaidengPark(ctx) {
     }
     const redWood = lambert(0xb13a2d), darkRed = lambert(0x8e2f26), trimGreen = lambert(0x2a6459), paleStone = lambert(0xd2cbbb);
     const whiteWall = lambert(0xeeeae0), grayStone = lambert(0x8f9394), darkGranite = lambert(0x565c60), bronze = lambert(0x7a6a4a);
-    const blueFence = lambert(0x2f5f9c), hedge = lambert(0x3f6a3c), leafA = lambert(0x3c6538), leafB = lambert(0x4c7841), leafC = lambert(0x2f5631);
-    const willowA = lambert(0x5e8c4c), willowB = lambert(0x4d7740), trunkCol = lambert(0x5a4632), redBandSolid = lambert(0xa85743), concrete = lambert(0xb9b2a2);
+    const blueFence = lambert(0x2f5f9c), hedge = lambert(0x3f6a3c);
+    // R40 P2-R39-1：树冠压暗 2×（卫星树冠均值约 RGB 43/61/43），逐株 ±8% 明度/少量色相扰动
+    const leafBase = [0x223d24, 0x2a4a28, 0x19301c];
+    const leafA = lambert(leafBase[0]), leafB = lambert(leafBase[1]), leafC = lambert(leafBase[2]);
+    const leafPal = [];
+    for (const base of leafBase) for (let k = 0; k < 8; k++) {
+      const f = 0.91 + (k % 4) * 0.045;   // 0.91..1.045（约 ±8%）
+      const r = Math.min(255, Math.max(0, Math.round(((base >> 16) & 255) * f + ((k * 7) % 5 - 2))));
+      const gg = Math.min(255, Math.max(0, Math.round(((base >> 8) & 255) * f + ((k * 3) % 5 - 2))));
+      const b = Math.min(255, Math.max(0, Math.round((base & 255) * f + ((k * 5) % 5 - 2))));
+      leafPal.push(lambert((r << 16) | (gg << 8) | b));
+    }
+    const willowA = lambert(0x3a5a30), willowB = lambert(0x2f4a28), trunkCol = lambert(0x5a4632), redBandSolid = lambert(0xa85743), concrete = lambert(0xb9b2a2), stepStone = lambert(0x6f6a5f);
     const flowerRed = lambert(0xc8423b), flowerYel = lambert(0xe0c24a), flowerPink = lambert(0xd58ab0), flowerWhite = lambert(0xeee8dd);
     const waterBlue = lambert(0x3f7e8a), blueRoof = lambert(0x4d6570), ticketRed = lambert(0xc2362d), ticketYellow = lambert(0xe6c55a);
     const darkIron = lambert(0x2e3235), glowWarm = basicGlow(0xffd9a0);
@@ -473,7 +484,8 @@ export function createCaidengPark(ctx) {
 
     // ---------- 3. 西北汊口石板便桥（卫星可见青色便桥跨越湖汊） ----------
     (function buildNWFootbridge() {
-      const a = [-3783.4, 504.8], b = [-3771.0, 493.5];
+      // R40 P2-R39-3：按卫星青色桥体（px≈576,882→622,840）重新落位，两端距湖岸 ≤1 m（湖面 38 点收口）
+      const a = [-3783.0, 517.4], b = [-3766.5, 500.2];
       const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
       const fr = frameFromX(g, mx, mz, dx / L, dz / L, 0);
       const deckY = TOPY + 0.12;
@@ -511,13 +523,16 @@ export function createCaidengPark(ctx) {
         addCyl(fr, 0.16, 0.16, deckY - (WATER - 0.5), 6, trunkCol, px, (deckY + WATER - 0.5) / 2 - 0.1, 0, true);
       }
       const eaveY = deckY + 2.35;
-      const roof = gableRoof(L + 1.0, W + 2.0, 1.15, matGlazed);
+      // R40 P2-R39-2：去掉与通长坡顶穿插的 makeChineseRoof 叠层；改为通长低坡 + 两座同向干净的起坡亭顶（脊线连续、无竖立翘角板）
+      const roof = gableRoof(L + 1.0, W + 2.0, 1.05, matGlazed);
       roof.position.set(0, eaveY, 0); fr.add(roof);
       for (const zSide of [-1, 1]) addBox(fr, L + 1.0, 0.16, 0.2, trimGreen, 0, eaveY - 0.02, zSide * (W / 2 + 1.0), 0, true);
-      addBox(fr, L + 0.6, 0.24, 0.32, trimGreen, 0, eaveY + 1.15 + 0.08, 0, 0, true);
-      for (const px of [-L * 0.28, L * 0.02, L * 0.30]) {
-        const pr = makeChineseRoof(4.2, 5.3, 1.15, matGlazed, trimGreen, { corner: 0.16, ridge: 0.36 });
-        pr.position.set(px, eaveY + 0.28, 0); castAll(pr); fr.add(pr);
+      addBox(fr, L + 0.6, 0.24, 0.32, trimGreen, 0, eaveY + 1.05 + 0.08, 0, 0, true);
+      for (const px of [-L * 0.26, L * 0.26]) {
+        const pr = gableRoof(7.4, W + 2.8, 1.42, matGlazed);
+        pr.position.set(px, eaveY + 0.04, 0); castAll(pr); fr.add(pr);
+        addBox(fr, 7.4, 0.22, 0.30, trimGreen, px, eaveY + 0.04 + 1.42 + 0.07, 0, 0, true);
+        for (const zSide of [-1, 1]) addBox(fr, 7.5, 0.14, 0.20, trimGreen, px, eaveY + 0.02, zSide * (W / 2 + 1.4), 0, true);
       }
     })();
 
@@ -621,9 +636,7 @@ export function createCaidengPark(ctx) {
       addCyl(g, 2.78, 2.85, 0.14, 16, redBandSolid, cx, by + 0.62, cz, false);
       addCyl(g, 2.3, 2.3, 0.08, 16, waterBlue, cx, by + 0.71, cz, false);
       addCyl(g, 0.42, 0.6, 0.95, 8, paleStone, cx, by + 0.88, cz, true);
-      // 四向连接小路（红褐铺装）
-      const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-      for (const [dx, dz] of dirs) addPath([[cx + dx * R - dx * 0.4, cz + dz * R - dz * 0.4], [cx + dx * (R + 5.2), cz + dz * (R + 5.2)]], 2.2, matRedPath, 0.09);
+      // R40 P2-R39-4：不再画固定四向连接路（原 N/S/W 断头 5.6 m 红砖块）；改为 PATHS[0] 东端 / PATHS[1] 西南端直接接到圆环边
     })();
 
     // ---------- 8. 北侧方形花坛园（卫星：规整方形绿篱园，约 34×28 m） ----------
@@ -731,19 +744,43 @@ export function createCaidengPark(ctx) {
 
     // ---------- 10. 园路网络（卫星可见红褐色铺装路网，贴地形） ----------
     const PATHS = [
-      { pts: [[-3738, 369], [-3750, 372], [-3762, 380], [-3778, 395], [-3800, 414], [-3814, 436], [-3818, 452], [-3825, 465], [-3827.5, 470]], w: 2.8 },
-      { pts: [[-3856, 481], [-3848, 498], [-3838, 520], [-3829, 536]], w: 3.2 },
+      { pts: [[-3738, 369], [-3750, 372], [-3762, 380], [-3778, 395], [-3800, 414], [-3814, 436], [-3818, 452], [-3825, 465], [-3829.0, 470]], w: 2.8 },
+      { pts: [[-3853.8, 479.2], [-3848, 498], [-3838, 520], [-3829, 536]], w: 3.2 },
       { pts: [[-3760, 352], [-3746, 366], [-3732, 388], [-3715, 415], [-3696, 447], [-3678, 480], [-3664, 505], [-3660, 524]], w: 3.0 },
       { pts: [[-3808, 553], [-3795, 551], [-3782, 549], [-3768, 546], [-3756, 540]], w: 2.8 },
       { pts: [[-3716, 566], [-3710, 581], [-3688, 582], [-3658, 577], [-3645, 568]], w: 2.8 },
       { pts: [[-3650, 566], [-3640, 582], [-3650, 602], [-3675, 620], [-3710, 632]], w: 2.8 },
       { pts: [[-3726, 350], [-3748, 336], [-3762, 326]], w: 2.4 },
     ];
-    for (const p of PATHS) addPath(p.pts, p.w, matRedPath, 0.09);
+    // R40 P2-R39-4：已绘红路的中心线段表，供园内 OSM 路去重（间距 <3 m 视为重复/平行合并）与台阶避让
+    const redSegs = [];
+    const pushRedSegs = (pts, w) => { for (let i = 0; i + 1 < pts.length; i++) redSegs.push({ a: pts[i], b: pts[i + 1], w }); };
+    const nearRedRoad = (x, z) => { for (const s of redSegs) if (segDist(x, z, s.a, s.b) < 3.0) return true; return false; };
+    const pathLen = (pts) => { let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return L; };
+    const drawParkPath = (pp) => {
+      const samples = resampleLine(pp.pts, 3.0, 1.5);
+      let cur = [], curLen = 0, steep = [], steepLen = 0;
+      const fl = () => { if (cur.length >= 2 && curLen >= 4.5) { addPath(cur, pp.w, matRedPath, 0.09); pushRedSegs(cur, pp.w); } cur = []; curLen = 0; };
+      const flS = () => { if (steep.length >= 2 && steepLen >= 4.0) { addStoneSteps(steep, pp.w); pushRedSegs(steep, pp.w); } steep = []; steepLen = 0; };
+      for (const s of samples) {
+        const slope = Math.max(Math.abs(terrain(s[0] + 1.5, s[1]) - terrain(s[0] - 1.5, s[1])), Math.abs(terrain(s[0], s[1] + 1.5) - terrain(s[0], s[1] - 1.5))) / 3;
+        if (slope > 0.30) {
+          fl();
+          if (steep.length) steepLen += Math.hypot(s[0] - steep[steep.length - 1][0], s[1] - steep[steep.length - 1][1]);
+          steep.push(s);
+        } else {
+          flS();
+          if (cur.length) curLen += Math.hypot(s[0] - cur[cur.length - 1][0], s[1] - cur[cur.length - 1][1]);
+          cur.push(s);
+        }
+      }
+      fl(); flS();
+    };
+    for (const p of PATHS) drawParkPath(p);
     // 环湖外圈红褐园路（沿新湖岸外扩 4.3 m，绕过跨湖桥/东岸长廊/南岸水榭）
     const loopRing = resampleRing(offsetRingClosed(lakeRing, 4.3), 4.0, 3);
     let seg = [];
-    const flushLoop = () => { if (seg.length >= 2) addPath(seg, 2.4, matRedPath, 0.08); seg = []; };
+    const flushLoop = () => { if (seg.length >= 2) { addPath(seg, 2.4, matRedPath, 0.08); pushRedSegs(seg, 2.4); } seg = []; };
     for (const p of loopRing) {
       const nearBridge = segDist(p[0], p[1], [bridge.x, bridge.z - 15], [bridge.x, bridge.z + 15]) < 5.4;
       const nearHall = Math.abs(p[0] + 3694) < 13 && Math.abs(p[1] - 568.5) < 8.5;
@@ -752,10 +789,28 @@ export function createCaidengPark(ctx) {
       if (bad) { flushLoop(); } else seg.push(p);
     }
     flushLoop();
-    // R39 P2-R38-1：公园多边形内 OSM 道路（占比≥50%）改绘红褐园路，不再由城市道路系统渲染灰色车行道/人行道
+    // R39 P2-R38-1 / R40：公园多边形内 OSM 道路（占比≥50%）改绘红褐园路，不再走城市道路；桥路仅由城市桥系统绘制一次
     const parkRoadSet = new Set(), parkRoads = [], parkRoadSegs = [];
+    let steepRuns = 0;
+    function addStoneSteps(wps, roadW) {
+      // 3 m 宽石阶：0.9 m 踏面，顶面压在本级踏面最高地形之上，侧壁落到本级最低地形以下，避免被坡面掩成三角片
+      const dense = resampleLine(wps, 0.9, 0.45);
+      for (let i = 0; i < dense.length; i++) {
+        const p = dense[i];
+        const q = dense[Math.min(dense.length - 1, i + 1)];
+        let dx = q[0] - p[0], dz = q[1] - p[1]; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+        const nx = -dz, nz = dx, hw = roadW / 2, hl = 0.55;
+        let tmax = -1e9, tmin = 1e9;
+        for (const a of [-hl, 0, hl]) for (const b of [-hw, 0, hw]) {
+          const y = terrain(p[0] + dx * a + nx * b, p[1] + dz * a + nz * b);
+          if (y > tmax) tmax = y; if (y < tmin) tmin = y;
+        }
+        const top = tmax + 0.06, bot = tmin - 0.22, h = top - bot;
+        addBox(g, roadW, h, Math.min(1.25, dl + 0.30), stepStone, p[0], (top + bot) / 2, p[1], Math.atan2(dx, dz), true);
+      }
+    }
     for (const r of DATA.roads || []) {
-      if ((r.c ?? 0) < 2) continue;
+      if ((r.c ?? 0) < 2 || r.b) continue;
       const flat = r.p || []; if (flat.length < 4) continue;
       const pts = []; for (let i = 0; i + 1 < flat.length; i += 2) pts.push([flat[i], flat[i + 1]]);
       let ins = 0; for (const q of pts) if (pointInRing(q[0], q[1], parkRing)) ins++;
@@ -763,15 +818,26 @@ export function createCaidengPark(ctx) {
       const samples = resampleLine(pts, 3.4, 2);
       parkRoadSet.add(r); parkRoads.push({ c: r.c, w: r.w || 0 });
       const ww = clamp((r.w || 0) <= 3 ? 2.4 : (r.w || 0) <= 5 ? 2.6 : 2.8, 2.2, 3.0);
-      let cur = [];
-      const fl = () => { if (cur.length >= 3) { addPath(cur, ww, matRedPath, 0.10); parkRoadSegs.push({ pts: cur.slice(), w: ww }); } cur = []; };
+      let cur = [], curLen = 0, steep = [], steepLen = 0;
+      const fl = () => { if (cur.length >= 3 && curLen >= 9.0) { addPath(cur, ww, matRedPath, 0.10); parkRoadSegs.push({ pts: cur.slice(), w: ww }); pushRedSegs(cur, ww); } cur = []; curLen = 0; };
+      const flSteep = () => { if (steep.length >= 3 && steepLen >= 6.0) { addStoneSteps(steep, ww); pushRedSegs(steep, ww); steepRuns++; } steep = []; steepLen = 0; };
       for (const s of samples) {
         const inPark = pointInRing(s[0], s[1], parkRing);
         const slope = Math.max(Math.abs(terrain(s[0] + 1.5, s[1]) - terrain(s[0] - 1.5, s[1])), Math.abs(terrain(s[0], s[1] + 1.5) - terrain(s[0], s[1] - 1.5))) / 3;
-        const clearOfPlaza = Math.hypot(s[0] + 3843, s[1] - 470) >= 28.0 && Math.hypot(s[0] - MON.x, s[1] - MON.z) >= 23.0 && !(s[0] > -3760 && s[0] < -3706 && s[1] > 329 && s[1] < 360) && slope <= 0.30;
-        if (inPark && clearOfPlaza) cur.push(s); else fl();
+        const clearOfPlaza = Math.hypot(s[0] + 3843, s[1] - 470) >= 28.0 && Math.hypot(s[0] - MON.x, s[1] - MON.z) >= 23.0 && !(s[0] > -3760 && s[0] < -3706 && s[1] > 329 && s[1] < 360);
+        const valid = inPark && clearOfPlaza && !nearRedRoad(s[0], s[1]);
+        if (valid && slope > 0.30) {
+          fl();
+          if (steep.length) steepLen += Math.hypot(s[0] - steep[steep.length - 1][0], s[1] - steep[steep.length - 1][1]);
+          steep.push(s); continue;
+        }
+        flSteep();
+        if (valid) {
+          if (cur.length) curLen += Math.hypot(s[0] - cur[cur.length - 1][0], s[1] - cur[cur.length - 1][1]);
+          cur.push(s);
+        } else fl();
       }
-      fl();
+      fl(); flSteep();
     }
     // 园路作为乔木/路灯避让
     const allPathPts = []; for (const p of PATHS) allPathPts.push({ pts: p.pts, w: p.w });
@@ -853,13 +919,14 @@ export function createCaidengPark(ctx) {
     function addTree(x, z, rnd) {
       const y = terrain(x, z), h = 8.0 + rnd() * 5.0, s = 4.2 + rnd() * 1.6;
       const tr = new THREE.Mesh(trunkGeo, trunkCol); tr.scale.set(1, h, 1); tr.position.set(x, y + h / 2, z); tr.castShadow = true; g.add(tr);
-      const m1 = [leafA, leafB, leafC][Math.floor(rnd() * 3)];
+      const m1 = leafPal[Math.floor(rnd() * leafPal.length)];
       const c1 = new THREE.Mesh(blobGeoA, m1);
       c1.scale.set(s, s * 0.72, s); c1.position.set(x, y + h + s * 0.25, z); c1.castShadow = true; g.add(c1);
-      const c2 = new THREE.Mesh(blobGeoB, rnd() > 0.5 ? leafB : leafC);
+      const c2 = new THREE.Mesh(blobGeoB, leafPal[Math.floor(rnd() * leafPal.length)]);
       c2.scale.set(s * 0.68, s * 0.55, s * 0.68); c2.position.set(x + (rnd() - 0.5) * s * 1.05, y + h + s * 0.55, z + (rnd() - 0.5) * s * 1.05); c2.castShadow = true; g.add(c2);
-      if (rnd() > 0.45) { const c3 = new THREE.Mesh(blobGeoB, leafC); c3.scale.set(s * 0.58, s * 0.48, s * 0.58); c3.position.set(x + (rnd() - 0.5) * s * 1.15, y + h + s * 0.18, z + (rnd() - 0.5) * s * 1.15); c3.castShadow = true; g.add(c3); }
-      canopyArea += Math.PI * s * s;   // 按主冠幅投影计林冠面积
+      if (rnd() > 0.45) { const c3 = new THREE.Mesh(blobGeoB, leafPal[Math.floor(rnd() * leafPal.length)]); c3.scale.set(s * 0.58, s * 0.48, s * 0.58); c3.position.set(x + (rnd() - 0.5) * s * 1.15, y + h + s * 0.18, z + (rnd() - 0.5) * s * 1.15); c3.castShadow = true; g.add(c3); }
+      canopyArea += Math.PI * s * s;   // Σπs²（逐株冠幅投影累加，未去重叠；另给栅格并集 canopyUnionPct）
+      return s;
     }
     const rndTree = rng(20261226);
     let tries = 0;
@@ -868,7 +935,7 @@ export function createCaidengPark(ctx) {
       const x = -3940 + rndTree() * 320, z = 330 + rndTree() * 330;
       if (!clearForTree(x, z, false)) continue;
       if (treePts.some((q) => Math.hypot(q[0] - x, q[1] - z) < 4.55)) continue;
-      addTree(x, z, rndTree); treePts.push([x, z]); trees++;
+      const s = addTree(x, z, rndTree); treePts.push([x, z, s]); trees++;
     }
     // 林下灌木 / 棕榈 / 竹丛 340+（优先绕树根分布，避湖/铺装/建筑/道路）
     let shrubs = 0; const rndShrub = rng(7712);
@@ -959,6 +1026,18 @@ export function createCaidengPark(ctx) {
       addBench(p[0], p[1], TOPY, yaw); benches++;
     }
 
+    // R40 P2-R39-1：2 m 栅格并集林冠覆盖率（树冠投影去重叠后占公园面积比例）
+    let gridIn = 0, gridCov = 0;
+    {
+      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+      for (const [x, z] of parkRing) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      for (let x = x0 + 1; x < x1; x += 2) for (let z = z0 + 1; z < z1; z += 2) {
+        if (!pointInRing(x, z, parkRing)) continue; gridIn++;
+        for (const t of treePts) { if (Math.hypot(t[0] - x, t[1] - z) <= t[2]) { gridCov++; break; } }
+      }
+    }
+    const canopyUnionPct = gridIn ? +(gridCov / gridIn * 100).toFixed(1) : 0;
+
     // ---------- 合批入场景 ----------
     const st0 = mergeStaticGroup(g);
     const st1 = mergeColorLambert(g);
@@ -974,8 +1053,8 @@ export function createCaidengPark(ctx) {
       monument: { x: MON.x, z: MON.z, height: MON.height, base: MON.base },
       gate: { x: GATE.x, z: GATE.z, y: +gateY.toFixed(2), totalH: GATE.totalH },
       parterre: { x: -3778, z: 348 }, circleGarden: { x: -3843, z: 470, r: 14.5 },
-      parkArea: +parkArea.toFixed(0), trees, willows, shrubs, canopyArea: Math.round(canopyArea), canopyPct: +(canopyArea / parkArea * 100).toFixed(1),
-      parkRoadsReplaced: parkRoads.length, lamps, benches, removed: ['三孔石拱桥', '50.8m木构风雨长廊', '白色方尖碑', '北山百级石阶', '转马/海盗船/大象梭梭板', '芙蓉亭', '四门牌楼', '游船码头'],
+      parkArea: +parkArea.toFixed(0), trees, willows, shrubs, canopyArea: Math.round(canopyArea), canopyPct: +(canopyArea / parkArea * 100).toFixed(1), canopyUnionPct, canopyPctNote: 'canopyPct=Σπs²未去重叠；canopyUnionPct=2m栅格并集',
+      parkRoadsReplaced: parkRoads.length, steepStepsRuns: steepRuns, lamps, benches, removed: ['三孔石拱桥', '50.8m木构风雨长廊', '白色方尖碑', '北山百级石阶', '转马/海盗船/大象梭梭板', '芙蓉亭', '四门牌楼', '游船码头'],
       merged: { static: st0.merged, color: st1.merged },
     };
     if (typeof window !== 'undefined') window.__zgCaidengPark = g.userData.zgCaidengPark;

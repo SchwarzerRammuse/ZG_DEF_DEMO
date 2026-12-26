@@ -30,14 +30,15 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
   }
   function cdParkColor(poly, x, z) {
     // 卫星色块：草坪仅限花坛园周边/圆花园外环/东岸局部/南草坪，其余为林下暗绿-褐土
-    if (x > -3800 && x < -3756 && z > 330 && z < 366) return [98, 126, 68];
-    if (Math.hypot(x + 3843, z - 470) < 18) return [100, 128, 70];
-    if (x > -3672 && x < -3638 && z > 535 && z < 588) return [94, 122, 66];
-    if (x > -3732 && x < -3688 && z > 584 && z < 628) return [92, 120, 64];
+    if (x > -3800 && x < -3756 && z > 330 && z < 366) return [86, 112, 60];
+    if (Math.hypot(x + 3843, z - 470) < 18) return [88, 114, 62];
+    if (x > -3672 && x < -3638 && z > 535 && z < 588) return [84, 108, 58];
+    if (x > -3732 && x < -3688 && z > 584 && z < 628) return [82, 106, 56];
     const gx = Math.floor((x + 3910) / 7), gz = Math.floor((z - 330) / 7);
     const n = hash01 ? hash01((gx * 73856093) ^ (gz * 19349663)) : 0.5;
     const n2 = hash01 ? hash01((gx * 83492791) ^ (gz * 2971215073)) : 0.3;
-    if (n2 > 0.66) return [Math.round(60 + n * 16), Math.round(52 + n * 14), Math.round(38 + n * 10)];   // 林下枯叶褐土斑块
+    // R40 P2-R39-1：褐土阈值 0.66→0.79（约 34%→21%），亮草坪整体压暗约 12%
+    if (n2 > 0.79) return [Math.round(58 + n * 15), Math.round(50 + n * 13), Math.round(37 + n * 10)];   // 林下枯叶褐土斑块
     return [Math.round(34 + n * 16), Math.round(50 + n * 16), Math.round(26 + n * 10)];
   }
   // V3.8.2 S1：地表分层深度策略（polygonOffset + renderOrder），消除多层贴地贴图的 z-fighting。
