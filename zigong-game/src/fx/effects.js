@@ -56,8 +56,9 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
         d.pos.addScaledVector(d.vel, dt);
         d.rot.x += d.rv.x * dt; d.rot.y += d.rv.y * dt; d.rot.z += d.rv.z * dt;
         const half = Math.min(d.sx, d.sy, d.sz) * 0.5;
-        if (d.pos.y < half) {
-          d.pos.y = half;
+        const gy = groundH(d.pos.x, d.pos.z);
+        if (d.pos.y < gy + half) {
+          d.pos.y = gy + half;
           if (Math.abs(d.vel.y) < 2.2) { d.vel.set(0, 0, 0); d.rest = true; }
           else { d.vel.y *= -0.32; d.vel.x *= 0.62; d.vel.z *= 0.62; d.rv.multiplyScalar(0.5); }
         }
@@ -82,12 +83,12 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
     }
   }
   function spawnBuildingCollapse(b) {
-    const h = effH(b), p = b.pts, n = p.length / 2;
+    const h = effH(b), p = b.pts, n = p.length / 2, by = b._baseY || 0;
     let minX2 = 1e9, maxX2 = -1e9, minZ2 = 1e9, maxZ2 = -1e9;
     for (let i = 0; i < p.length; i += 2) { minX2 = Math.min(minX2, p[i]); maxX2 = Math.max(maxX2, p[i]); minZ2 = Math.min(minZ2, p[i + 1]); maxZ2 = Math.max(maxZ2, p[i + 1]); }
     const count = clamp(Math.round(b.area / 55 + h * 0.9), 14, 46);
     for (let i = 0; i < count; i++) {
-      const x = rand(minX2, maxX2), z = rand(minZ2, maxZ2), y = rand(0.5, h);
+      const x = rand(minX2, maxX2), z = rand(minZ2, maxZ2), y = by + rand(0.5, h);
       const sz = rand(0.7, 2.2);
       spawnDebris(x, y, z, rand(-4, 4), rand(0, 7), rand(-4, 4), sz * rand(0.8, 1.6), sz, sz, b.color, rand(3, 6));
     }
@@ -197,7 +198,7 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
     }
     for (let i = 0; i < nd; i++) {
       const a = (i / nd) * TAU + Math.random() * 0.6, sp = rand(5, 9) * (r / 14);
-      spawnPuff('dust', x + Math.cos(a) * r * 0.35, 1.2 + Math.random() * 1.4, z + Math.sin(a) * r * 0.35, r * rand(0.8, 1.3), rand(1.5, 2.6), { vx: Math.cos(a) * sp, vy: rand(0.4, 1.2), vz: Math.sin(a) * sp, s1: r * rand(1.5, 2.2), op: 0.3, drag: 0.9 });
+      spawnPuff('dust', x + Math.cos(a) * r * 0.35, y + rand(-0.4, 1.2), z + Math.sin(a) * r * 0.35, r * rand(0.8, 1.3), rand(1.5, 2.6), { vx: Math.cos(a) * sp, vy: rand(0.4, 1.2), vz: Math.sin(a) * sp, s1: r * rand(1.5, 2.2), op: 0.3, drag: 0.9 });
     }
     spawnFlashLight(x, y + 4, z, 3.6);
   }
@@ -206,7 +207,7 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
       if (f.life > 0 || f.kind !== kind) continue;
       f.life = life || f.maxLife; f.maxLife = f.life; f.r = r;
       f.mesh.position.set(x, y, z); f.mesh.visible = true;
-      if (kind === 'ring') { f.mesh.position.y = 0.5; f.mesh.scale.setScalar(1); }
+      if (kind === 'ring') { f.mesh.position.y = y; f.mesh.scale.setScalar(1); }
       return;
     }
   }
@@ -324,7 +325,7 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
       if (hit) { removeProjectile(i); continue; }
       // collision: buildings
       const b = buildingAt(p.pos.x, p.pos.z);
-      if (b && p.pos.y < effH(b) + 1.5) {
+      if (b && p.pos.y < (b._baseY || 0) + effH(b) + 1.5) {
         if (p.type === 1) explode(p.pos.x, p.pos.y, p.pos.z, 15, 420);
         else {
           damageBuilding(b, 46, p.pos);
@@ -367,8 +368,8 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
         const reach = radius + b.radius * 0.6;
         if (d > reach) continue;
         const fall = clamp(1 - (d - radius * 0.3) / (reach - radius * 0.3 + 1), 0.22, 1);
-        // C8：命中点用真实爆点（件级破坏的球心 = 爆点），不再取楼体中心
-        damageBuilding(b, dmg * fall, new THREE.Vector3(x, Math.min(y + 2, effH(b)), z));
+        // C8：命中点用真实爆点（件级破坏的球心 = 爆点，世界坐标），不再取楼体中心
+        damageBuilding(b, dmg * fall, new THREE.Vector3(x, y, z));
       }
     }
     // monsters

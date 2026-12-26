@@ -208,9 +208,10 @@ function updateCar(dt) {
   if (b) {
     const spd = Math.hypot(car.vx, car.vz);
     if (spd > 7) {
-      damageBuilding(b, 30 + spd * 9, new THREE.Vector3(nx, 1.2, nz));
-      spawnDebrisBurst(nx, 1.4, nz, 8, b.color, 3 + spd * 0.25);
-      if (spd > 14) { spawnPuff('dust', nx, 1.6, nz, 5, 1.1, { op: 0.45 }); spawnPuff('dust', nx + rand(-2, 2), 1.2, nz + rand(-2, 2), 4, 0.9, { op: 0.4 }); }
+      const cgy = groundH(nx, nz);
+      damageBuilding(b, 30 + spd * 9, new THREE.Vector3(nx, cgy + 1.2, nz));
+      spawnDebrisBurst(nx, cgy + 1.4, nz, 8, b.color, 3 + spd * 0.25);
+      if (spd > 14) { spawnPuff('dust', nx, cgy + 1.6, nz, 5, 1.1, { op: 0.45 }); spawnPuff('dust', nx + rand(-2, 2), cgy + 1.2, nz + rand(-2, 2), 4, 0.9, { op: 0.4 }); }
       sfx('boom');
       setCamShake(Math.max(getCamShake(), 0.55));
     } else if (spd > 3.5) { sfx('thud'); }

@@ -643,6 +643,7 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
           const fStart = A.idx.length, rStart = A.R.idx.length;
           const rec = emitBuilding(b, A, { pieces: true });
           if (!rec) continue;
+          b._baseY = rec.baseY;   // 楼体基底世界高程（几何已抬升 by；玩法侧弹道/冲击波/特效的 y 都以此为准）
           b._base = {
             tile, fStart, fCount: rec.facadeIdx, rStart, rCount: rec.roofIdx,
             fBackup: A.idx.slice(fStart, fStart + rec.facadeIdx),
@@ -657,7 +658,6 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
             b._pieces = rec.pieces;
             b._lvl = { counts, left, hit, down };
             b._floors = nf;
-            b._pieceBaseY = rec.baseY;
             pieceBldCount++;
             pieceTotal += rec.pieces.length;
             pieceTris += (rec.facadeIdx + rec.roofIdx) / 3;
@@ -876,7 +876,7 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
       for (const pc of b._pieces) if (pc.on) live++;
       out.push({
         rid: b.rid, cx: +b.cx.toFixed(1), cz: +b.cz.toFixed(1), h: b.h, dist: +d.toFixed(1),
-        floors: b._floors, baseY: +(b._pieceBaseY || 0).toFixed(2), pieces: b._pieces.length, live, byLevel,
+        floors: b._floors, baseY: +(b._baseY || 0).toFixed(2), pieces: b._pieces.length, live, byLevel,
         damaged: !!(b._base && b._base.dirty), stage: b.stage, alive: b.alive,
       });
     }
