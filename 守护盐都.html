@@ -9317,7 +9317,7 @@ vec3 winGlow = vec3(0.0);
         if (!b) continue;
         const pristine = b.alive && b.stage === 0;
         if (pristine) {
-          if (b._base && (b._base.hidden || b._base.dirty)) restoreBuilding(b);
+          if (b._base && b._base.hidden) restoreBuilding(b);
         } else {
           if (b._base && !b._base.hidden) hideBuilding(b);
         }

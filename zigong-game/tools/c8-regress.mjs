@@ -130,29 +130,65 @@ let roofPx = null;
     const ol = Math.hypot(ox, oz) || 1; ox /= ol; oz /= ol;
     c.state.view = 'fps';
     c.state.debugOrbit = { x: info.cx + ox * 20, y: info.baseY + info.h * 0.45, z: info.cz + oz * 20, tx: info.cx, ty: info.baseY + info.h * 0.45, tz: info.cz };
-    return { live: info.live, rid: info.rid, alive: info.alive };
+    const near = c.pieces(tx, tz, 30).filter((b) => b.rid !== info.rid).map((b) => ({ rid: b.rid, cx: b.cx, cz: b.cz, pieces: b.pieces, live: b.live, dist: b.dist }));
+    return { live: info.live, rid: info.rid, alive: info.alive, near, stats: c.pieceStats() };
   }, TX, TZ);
   await sleep(800);
   await page.evaluate(() => { const c = window.__zgCtl; c.state.weapon = 1; c.state.fireCd = 0; c.keys.fire = true; });
   await sleep(90);
   await page.evaluate(() => { window.__zgCtl.keys.fire = false; });
   await sleep(650);
-  const hit = await page.evaluate((tx, tz) => ({ piece: window.__zgCtl.pieces(tx, tz, 2)[0], fx: window.__zgCtl.pieceFx() }), TX, TZ);
+  const hit = await page.evaluate((tx, tz, rid) => {
+    const c = window.__zgCtl;
+    const near = c.pieces(tx, tz, 30).filter((b) => b.rid !== rid).map((b) => {
+      const fx = c.pieceFx(b.rid);
+      return { rid: b.rid, cx: b.cx, cz: b.cz, pieces: b.pieces, live: b.live, damaged: b.damaged, dist: b.dist, fx };
+    });
+    return { piece: c.pieces(tx, tz, 2)[0], fx: c.pieceFx(), stats: c.pieceStats(), near };
+  }, TX, TZ, setup.rid);
   check('真机火箭：楼体件减少', hit.piece.live < setup.live || !hit.piece.alive, `live ${setup.live}→${hit.piece.live} alive=${hit.piece.alive}`);
   check('真机火箭：生成件级落件', hit.fx.pieces > 0, `pieces=${hit.fx.pieces}`);
+  // P1-R44-1 / P3-R44-1：爆点波及同簇邻楼 → 簇重建不得复活其件级损坏
+  const nbHit = hit.near.find((b) => b.damaged && b.live < b.pieces);
+  const nbInit = nbHit ? setup.near.find((b) => b.rid === nbHit.rid) : null;
+  check('多楼爆点：同簇邻楼被波及（件数减少且 damaged=true）', !!nbHit && !!nbInit && nbHit.fx.pieces > 0,
+    nbHit ? `rid=${nbHit.rid} live ${nbInit ? nbInit.live : '?'}→${nbHit.live}/${nbHit.pieces} piecesFx=${nbHit.fx.pieces} dist=${nbHit.dist}` : 'no damaged neighbor');
+  check('多楼爆点：damagedBuildings 同时计入目标楼与邻楼', hit.stats.damagedBuildings >= 2, `damagedBuildings=${hit.stats.damagedBuildings}`);
+  await sleep(2100);
+  const nbPersist = await page.evaluate((tx, tz, rid, nrid) => {
+    const c = window.__zgCtl;
+    const nb = c.pieces(tx, tz, 30).find((b) => b.rid === nrid) || null;
+    return { nb, stats: c.pieceStats() };
+  }, TX, TZ, setup.rid, nbHit ? nbHit.rid : -1);
+  check('多楼爆点：≥2 s 后邻楼损坏保持（live 不回升、damaged 仍 true）', !!nbPersist.nb && nbPersist.nb.damaged === true && !!nbHit && nbPersist.nb.live === nbHit.live,
+    nbPersist.nb ? `live=${nbPersist.nb.live}/${nbPersist.nb.pieces} damaged=${nbPersist.nb.damaged}` : 'missing');
+  check('多楼爆点：≥2 s 后 pieceStats.live 不回落且 damagedBuildings 仍 ≥2', nbPersist.stats.live === hit.stats.live && nbPersist.stats.live < setup.stats.live && nbPersist.stats.damagedBuildings >= 2,
+    `live ${setup.stats.live}→${hit.stats.live}→${nbPersist.stats.live} damagedBuildings ${hit.stats.damagedBuildings}→${nbPersist.stats.damagedBuildings}`);
   // 等落件全部静止（≤8 s）
   await page.waitForFunction(() => { const f = window.__zgCtl.pieceFx(); return f.pieces > 0 && f.restingPieces === f.pieces; }, { timeout: 10000 }).catch(() => {});
   const rest = await page.evaluate((tx, tz) => ({ piece: window.__zgCtl.pieces(tx, tz, 2)[0], fx: window.__zgCtl.pieceFx() }), TX, TZ);
   check('真机火箭：落件最终全部静止堆积', rest.fx.pieces > 0 && rest.fx.restingPieces === rest.fx.pieces, `restingPieces=${rest.fx.restingPieces}/${rest.fx.pieces}`);
   // 重建恢复：live 复位 + 件级落件/碎屑按 rid 清零
-  const restored = await page.evaluate((tx, tz, rid) => {
+  const restored = await page.evaluate((tx, tz, rid, nrid) => {
     const c = window.__zgCtl;
     const r = c.restorePieces(tx, tz);
     const info = c.pieces(tx, tz, 2)[0];
-    return { r, live: info.live, alive: info.alive, fx: c.pieceFx(rid) };
-  }, TX, TZ, setup.rid);
+    const nb = nrid >= 0 ? c.pieces(tx, tz, 30).find((b) => b.rid === nrid) || null : null;
+    return { r, live: info.live, alive: info.alive, fx: c.pieceFx(rid), nb, stats: c.pieceStats() };
+  }, TX, TZ, setup.rid, nbHit ? nbHit.rid : -1);
   check('重建恢复：live 复位且 alive=true', restored.r.ok && restored.live === setup.live && restored.alive === true, JSON.stringify(restored.r));
   check('重建恢复：本栋件级落件清零（按栋 rid，不受滑落距离影响）', restored.fx.pieces === 0 && restored.fx.restingPieces === 0, JSON.stringify(restored.fx));
+  check('重建目标楼不误修邻楼：邻楼仍 damaged=true 且 live 不变', !!nbHit && !!restored.nb && restored.nb.damaged === true && restored.nb.live === nbHit.live && restored.stats.damagedBuildings >= 1,
+    restored.nb ? `live=${restored.nb.live}/${restored.nb.pieces} damaged=${restored.nb.damaged} damagedBuildings=${restored.stats.damagedBuildings}` : 'missing');
+  // 重建邻楼：其件数复位、按该栋 rid 的孤儿落件清零、damagedBuildings 归零
+  const restoredNb = nbHit ? await page.evaluate((cx, cz, nrid) => {
+    const c = window.__zgCtl;
+    const r = c.restorePieces(cx, cz);
+    const nb = c.pieces(cx, cz, 1).find((b) => b.rid === nrid) || c.pieces(cx, cz, 30).find((b) => b.rid === nrid) || null;
+    return { r, nb, fx: c.pieceFx(nrid), stats: c.pieceStats() };
+  }, nbHit.cx, nbHit.cz, nbHit.rid) : null;
+  check('重建邻楼：rid 落件清零且 live 复位 / damaged=false', !!restoredNb && restoredNb.r.ok && restoredNb.r.rid === nbHit.rid && restoredNb.fx.pieces === 0 && restoredNb.fx.restingPieces === 0 && !!restoredNb.nb && restoredNb.nb.live === restoredNb.nb.pieces && restoredNb.nb.damaged === false && restoredNb.stats.damagedBuildings === 0,
+    restoredNb ? JSON.stringify({ r: restoredNb.r, fx: restoredNb.fx, live: restoredNb.nb && restoredNb.nb.live, pieces: restoredNb.nb && restoredNb.nb.pieces, damaged: restoredNb.nb && restoredNb.nb.damaged, damagedBuildings: restoredNb.stats.damagedBuildings }) : 'n/a');
   // 街具倒伏：站到模范街区内最近路灯旁 6 m 按 Q
   const lamp = await page.evaluate(() => {
     const list = (window.__zgLamps && window.__zgLamps.list) || [];

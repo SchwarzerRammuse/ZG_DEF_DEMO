@@ -904,7 +904,8 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
       const b = buildings[bi];
       if (!b) continue;
       const pristine = b.alive && b.stage === 0;
-      if (pristine) { if (b._base && (b._base.hidden || b._base.dirty)) restoreBuilding(b); }
+      // P1-R44-1：pristine 分支只恢复隐藏楼；dirty 仅由 clearPiece 置位（件级损坏），同簇重建不得自动修复（重开才全量复位）
+      if (pristine) { if (b._base && b._base.hidden) restoreBuilding(b); }
       else { if (b._base && !b._base.hidden) hideBuilding(b); }
     }
     flushBaseUpdates();
