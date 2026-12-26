@@ -9,6 +9,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { LANDMARKS } from './landmarks.mjs';
+import { makeTerrainSampler } from './terrain-hi.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -25,6 +26,10 @@ const N = nx * nz;
 const H = new Float32Array(N);
 { const b = Buffer.from(T.hb, 'base64'); for (let i = 0; i < N; i++) H[i] = b.readInt16LE(i * 2) / 10; }
 const cellKm2 = (dx * dz) / 1e6;
+// 与 game.js terrSample 一致的对角线三角剖分；C2 起接入 terrainHi：街区窗口内按 10 m 高密网格采样
+const terrSampler = makeTerrainSampler(T, D.terrainHi);
+const terr = terrSampler.sample;
+// 保留 55 m 双线性仅作旧口径对照（不用于道路纵坡/桥面净空）
 const bil = (h, x, z) => {
   let fx = (x - x0) / dx, fz = (z - z0) / dz;
   if (fx < 0) fx = 0; else if (fx > nx - 1.001) fx = nx - 1.001;
@@ -32,15 +37,6 @@ const bil = (h, x, z) => {
   const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, i0 = iz * nx + ix;
   return h[i0] * (1 - u) * (1 - v) + h[i0 + 1] * u * (1 - v) + h[i0 + nx] * (1 - u) * v + h[i0 + nx + 1] * u * v;
 };
-// 与 game.js terrSample 一致的对角线三角剖分
-function terr(x, z) {
-  let fx = (x - x0) / dx, fz = (z - z0) / dz;
-  if (fx < 0) fx = 0; else if (fx > nx - 1.001) fx = nx - 1.001;
-  if (fz < 0) fz = 0; else if (fz > nz - 1.001) fz = nz - 1.001;
-  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, i0 = iz * nx + ix;
-  const ha = H[i0], hb = H[i0 + nx], hc = H[i0 + 1], hd = H[i0 + nx + 1];
-  return u + v <= 1 ? ha + (hc - ha) * u + (hb - ha) * v : hd + (hb - hd) * (1 - u) + (hc - hd) * (1 - v);
-}
 const wx = (ix) => x0 + ix * dx, wz = (iz) => z0 + iz * dz;
 
 // ---------- 1. 陡坎边 + 连通聚类（并查集） ----------
@@ -81,9 +77,9 @@ for (const r of D.roads || []) {
     const x1 = r.p[i], z1 = r.p[i + 1], x2 = r.p[i + 2], z2 = r.p[i + 3];
     const L = Math.hypot(x2 - x1, z2 - z1); if (L < 0.5) continue;
     const n = Math.max(1, Math.ceil(L / 10));
-    let prev = bil(H, x1, z1);
+    let prev = terr(x1, z1);
     for (let s = 1; s <= n; s++) {
-      const t = s / n, X = x1 + (x2 - x1) * t, Z = z1 + (z2 - z1) * t, cur = bil(H, X, Z);
+      const t = s / n, X = x1 + (x2 - x1) * t, Z = z1 + (z2 - z1) * t, cur = terr(X, Z);
       const sl = Math.abs(cur - prev) / (L / n); samples++; prev = cur;
       if (sl > 0.08) { steepSteps++; segBad = true; pts.push([X, Z, sl]); if (sl > maxSl) { maxSl = sl; maxAt = [Math.round(X), Math.round(Z)]; } }
     }
@@ -194,7 +190,7 @@ for (const s of sites) if (refSids.has(s.id) && !selSite.includes(s)) selSite.pu
 const siteOut = (s) => ({ id: s.id, cx: s.cx, cz: s.cz, clusters: s.clusters.length, edges: s.n, maxDrop: +s.maxDrop.toFixed(1), steepSamples: s.steepSamples, humps: humps.filter((h) => h.cid && clusterById.get(h.cid)?.site === s.id).map((h) => h.name + '(' + h.x + ',' + h.z + ')'), manual: manual.filter((m) => m.manual && m.cliffCid && clusterById.get(m.cliffCid)?.site === s.id).map((m) => m.id + ' ' + m.worstGapM + 'm') });
 const out = {
   date: new Date().toISOString(),
-  params: { cliffMinM: CLIFF_MIN, cellDx: +dx.toFixed(2), cellDz: +dz.toFixed(2) },
+  params: { cliffMinM: CLIFF_MIN, cellDx: +dx.toFixed(2), cellDz: +dz.toFixed(2), cliffGrid: '55m-底图', terrainSample: terrSampler.hasHi ? 'terrainHi 10m（街区窗口覆盖，窗外 55m 三角剖分）' : '55m 三角剖分' },
   summary: {
     cliffEdges: edges.length, cliffEdgesByDrop,
     cliffClusters: clusters.length,

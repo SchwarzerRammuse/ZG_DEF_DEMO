@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LANDMARKS } from './landmarks.mjs';
+import { makeTerrainSampler } from './terrain-hi.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.resolve(__dirname, '..', 'data');
@@ -68,13 +69,9 @@ if (!roadWay.length) {
 const T = D.terrain, { nx, nz, x0, z0, dx, dz } = T, N = nx * nz;
 const buf = Buffer.from(T.hb, 'base64'), q = new Int16Array(buf.buffer, buf.byteOffset, N), H = new Float64Array(N);
 for (let i = 0; i < N; i++) H[i] = q[i] / 10;
-const terr = (x, z) => {
-  let fx = Math.max(0, Math.min(nx - 1.001, (x - x0) / dx)), fz = Math.max(0, Math.min(nz - 1.001, (z - z0) / dz));
-  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, i0 = iz * nx + ix;
-  const ha = H[i0], hb = H[i0 + nx], hc = H[i0 + 1], hd = H[i0 + nx + 1];
-  if (u + v <= 1) return ha + (hc - ha) * u + (hb - ha) * v;
-  return hd + (hb - hd) * (1 - u) + (hc - hd) * (1 - v);
-};
+// C2：接入 terrainHi——街区窗口内 10 m 高密采样，窗外 55 m 三角剖分（陡坎边仍按 55 m 网格边落差 ≥15 m 定义）
+const terrSampler = makeTerrainSampler(T, D.terrainHi);
+const terr = terrSampler.sample;
 const cliffEdges = [];
 for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
   const k = iz * nx + ix, h0 = H[k];
@@ -160,7 +157,8 @@ const segments = runs.map((s, i) => {
 const out = {
   date: new Date().toISOString(),
   generatedBy: 'tools/cliff-handoff-c5.mjs',
-  sampling: 'diagonal triangulation (src/game.js terrSample, b–c diagonal)',
+  sampling: terrSampler.hasHi ? 'diagonal triangulation + terrainHi 10m overlay in model district window' : 'diagonal triangulation (src/game.js terrSample, b–c diagonal)',
+  terrainHi: terrSampler.hasHi,
   params: { steepPct: 8, cliffMinM: 15, cliffDistM: 120, sampleStepM: 10 },
   note: 'R9 裁决：圈内 38 条跨断崖道路与圈外陡坎陡坡采样一并移交 C5（移交非销账）；nat-eng-gate --gate 保持 FAIL，不因本清单改门槛/白名单。',
   totals: {

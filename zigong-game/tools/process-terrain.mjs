@@ -402,7 +402,7 @@ for (let iz = 0; iz < nz; iz++) {
 // 地标不做 r 圆盘压平（跟随真实台地标高）；水面多边形内河道=0、高处湖=本地湖床；窗口外侧 60 m 与 55 m 底图混合。
 const REF_PATH = process.env.ZG_T_DISTRICT_REF || path.join(__dirname, 'district-dem-ref.json');
 const districtHiOn = process.env.ZG_T_HI !== '0' && fs.existsSync(REF_PATH);
-const KEEP_BLD = districtHiOn || process.env.ZG_T_KEEP_BLD === '1';
+const KEEP_BLD = process.env.ZG_T_KEEP_BLD === '1';
 const q10 = (v) => Math.round(v * 10) / 10;
 const sampleGrid = (arr, gx0, gz0, gdx, gdz, gnx, gnz, x, z) => {
   let fx = (x - gx0) / gdx, fz = (z - gz0) / gdz;
@@ -615,7 +615,7 @@ if (districtHiOn && PAD_ON && !LEGACY) {
     x0: +H0.toFixed(3), z0: +HZ0.toFixed(3), dx: +hdx.toFixed(5), dz: +hdz.toFixed(5), nx: hnx, nz: hnz,
     hb: Buffer.from(qh.buffer).toString('base64'),
   };
-  hiInfo = { x0: H0, z0: HZ0, x1: HX1, z1: HZ1, nx: hnx, nz: hnz, h: hiH, x2: hdx, z2: hdz, count: HN, hiWater, hiLake, hiRoad, hiBld, hiMin, hiMax, waterHi, lakeShore };
+  hiInfo = { x0: H0, z0: HZ0, x1: HX1, z1: HZ1, nx: hnx, nz: hnz, h: hiH, x2: hdx, z2: hdz, count: HN, y0: Y0, refS, hiWater, hiLake, hiRoad, hiBld, hiMin, hiMax, waterHi, lakeShore };
   console.log(`terrainHi[C5a] ${hnx}x${hnz} (${hdx.toFixed(2)} x ${hdz.toFixed(2)} m) 窗口 [${H0.toFixed(1)}, ${HZ0.toFixed(1)}]..[${HX1.toFixed(1)}, ${HZ1.toFixed(1)}] Y0=${Y0} 高密高度 ${hiMin.toFixed(1)}..${hiMax.toFixed(1)} m；水面节点 河道 ${hiWater}/湖 ${hiLake}；受路廊/建筑压平节点 ${hiRoad}/${hiBld}`);
   console.log('  terrainHi 水面: ' + waterHi.filter((w) => w.intersects && (w.river || w.lakeMed != null)).map((w) => `${w.river ? '河道' : '湖'}:${Math.round(w.area)}m²${w.river ? '' : ` ref中位=${w.lakeMed?.toFixed(1)}→bed=${w.bedRel}`}`).join(' | '));
   console.log(`  terrainHi 湖岸环（湖外 25 m、台地圈外）n=${lakeShore.n} min=${lakeShore.min} m @${JSON.stringify(lakeShore.minAt)} 最大削低=${lakeShore.maxDrop} m @${JSON.stringify(lakeShore.maxDropAt)}（参考最低 ${lakeShore.minRef} m；门槛 min>=35 / 削低<=5）`);
@@ -662,8 +662,37 @@ const bilinear = (arr, x, z) => {
   const a = arr[i0] + (arr[i0 + 1] - arr[i0]) * tx, b = arr[i1] + (arr[i1 + 1] - arr[i1]) * tx;
   return a + (b - a) * tz;
 };
-let bAdjusted = 0;
-if (!LEGACY && !KEEP_BLD) for (const b of data.buildings || []) {
+let bAdjusted = 0, bDeleted = 0;
+if (!LEGACY && !KEEP_BLD && districtHiOn && hiInfo) {
+  // C2：街区高密地形下的逐栋 b.y 重算（只改建筑基座高程，不改 terrainHi）：
+  //   旧 b.y 来自 55 m 时代水掩膜前的自然面，套在 C5a 10 m 地形上会悬空/掩埋（实测旧值最大高于新地形 10.2 m）。
+  //   规则同旧口径：实际落位面（建筑压平后的 10 m hi 均值）比参考自然面低 >0.3 m 时，b.y = 参考自然面 footprint 均值；
+  //   否则删除旧 b.y，由运行时按逐栋 tMax 采样落位（cluster-geometry buildingTerrRange）。
+  //   规则同旧口径：仅临水（距 waterHi 多边形 ≤25 m，覆盖河道 20 m 过渡廊与湖岸）且实际落位面（建筑压平后的 10 m hi 均值）
+//   比参考自然面低 >0.3 m 时，b.y = 参考自然面 footprint 均值；窗口边缘与 55 m 底图的 60 m 混合带不写 b.y（否则会凭空抬成 20 m 悬空）；
+//   其余旧 b.y 一律删除，由运行时按逐栋 tMax 采样落位（cluster-geometry buildingTerrRange）。
+  const bldWaterHi = hiInfo.waterHi.filter((wp) => wp && wp.p);
+  for (const b of data.buildings || []) {
+    const p = b.p; let sx = 0, sz = 0; const n = p.length / 2;
+    for (let i = 0; i < p.length; i += 2) { sx += p[i]; sz += p[i + 1]; }
+    const cx = sx / n, cz = sz / n;
+    if (!(cx >= hiInfo.x0 && cx <= hiInfo.x1 && cz >= hiInfo.z0 && cz <= hiInfo.z1)) continue;
+    const nearWater = bldWaterHi.some((wp) => polyDist(cx, cz, wp.p) <= 25);
+    let keep = false;
+    if (nearWater) {
+      let fSum = sampleHiH(cx, cz), nSum = Math.max(P.LAND_FLOOR, hiInfo.refS(cx, cz) - hiInfo.y0), cnt = 1;
+      for (let i = 0; i < p.length; i += 2) {
+        fSum += sampleHiH(p[i], p[i + 1]);
+        nSum += Math.max(P.LAND_FLOOR, hiInfo.refS(p[i], p[i + 1]) - hiInfo.y0);
+        cnt++;
+      }
+      const yFinal = fSum / cnt, yNat = nSum / cnt;
+      if (yFinal - yNat < -0.3) { b.y = Math.round(yNat * 10) / 10; bAdjusted++; keep = true; }
+    }
+    if (!keep && b.y !== undefined) { delete b.y; bDeleted++; }
+  }
+  console.log(`building base y adjusted (plinth, hi): ${bAdjusted} set / ${bDeleted} stale removed`);
+} else if (!LEGACY && !KEEP_BLD && !districtHiOn) for (const b of data.buildings || []) {
   const p = b.p; let sx = 0, sz = 0; const n = p.length / 2;
   for (let i = 0; i < p.length; i += 2) { sx += p[i]; sz += p[i + 1]; }
   const cx = sx / n, cz = sz / n;
@@ -676,7 +705,7 @@ if (!LEGACY && !KEEP_BLD) for (const b of data.buildings || []) {
     b.y = Math.round((ny / nc) * 10) / 10; bAdjusted++;
   } else if (b.y !== undefined) delete b.y;
 }
-console.log('building base y adjusted (plinth):', bAdjusted, KEEP_BLD ? '(C5a 试点保持建筑数据不变)' : '');
+if (!(districtHiOn && hiInfo)) console.log('building base y adjusted (plinth):', bAdjusted, KEEP_BLD ? '(保持建筑数据不变)' : '');
 let slopeMax = 0;
 for (let iz = 0; iz < nz - 1; iz++) for (let ix = 0; ix < nx - 1; ix++) {
   const a = h[iz * nx + ix], b = h[iz * nx + ix + 1];

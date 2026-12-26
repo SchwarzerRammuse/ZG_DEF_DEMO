@@ -170,6 +170,26 @@ export function createLandmarkHelpers({ THREE, glowRefs, buildingAt, TAU, terrSa
     if (mc.removed) { const s = window.__zgMergeColorStat || (window.__zgMergeColorStat = { removed: 0, merged: 0 }); s.removed += mc.removed; s.merged += mc.merged; }
     const pad = PAD_INFO[lm.id] || null;
     const baseY = (pad && pad.pad) ? pad.base : terrSample(lm.x, lm.z);
+    // C2 线性地标（自流井老街等）：若 builder 已按「逐栋地形适应台基/吊脚」自落位，则不建整块大台基、
+    // 也不报 manual；把逐栋采样审计结果写入 zgLandmark.selfBase，check-ground 按逐栋残差核验，不再用中心 0.6r 单点误导。
+    const selfBase = group.userData.zgSelfBase || null;
+    if (selfBase) {
+      const placeY = group.userData.zgBaseY !== undefined ? group.userData.zgBaseY : baseY;
+      group.position.set(lm.x, placeY, lm.z);
+      window.__zgPlinthStat = (window.__zgPlinthStat || []).concat([{
+        id: lm.id, rawW: +rawW.toFixed(1), rawD: +rawD.toFixed(1), cap: +cap.toFixed(1),
+        w: +Math.min(Math.max(4, rawW), cap * 2).toFixed(1), d: +Math.min(Math.max(4, rawD), cap * 2).toFixed(1),
+        bboxOutlier: outlier, terrMin: 0, terrMax: 0, top: 0, bottom: 0, hgt: 0,
+        plinth: false, manual: false, placeY: +placeY.toFixed(2), fullRange: null, offenders, selfBase,
+      }]);
+      group.traverse((o) => {
+        if (o.isMesh && !o.userData.merged) { o.castShadow = false; o.receiveShadow = true; }
+      });
+      scene.add(group);
+      group.userData.zgLandmark = { id: lm.id, name: lm.name, x: lm.x, z: lm.z, r: LM_R[lm.id] || 60, padBase: placeY, plinth: null, manual: false, bboxOutlier: outlier, fullRange: null, selfBase };
+      getLandmarkGroups().push({ lm, group });
+      return;
+    }
     const clampC = (v) => Math.max(-cap, Math.min(cap, v));
     const cx = clampC((box.min.x + box.max.x) / 2), cz = clampC((box.min.z + box.max.z) / 2);
     const w = Math.min(Math.max(4, rawW), cap * 2), d = Math.min(Math.max(4, rawD), cap * 2);

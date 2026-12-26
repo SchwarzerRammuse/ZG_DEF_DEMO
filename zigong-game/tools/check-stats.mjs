@@ -238,13 +238,17 @@ const cellKm2T = T.dx * T.dz / 1e6;
 const zeroDryKm2 = zeroDryN * cellKm2T;
 let waterAreaKm2 = 0; for (const w of D.water || []) waterAreaKm2 += area(w.p) / 1e6;
 const zeroRatio = zeroDryKm2 / waterAreaKm2;
-// 混合口径：街区高密 10 m + 红圈其余 55 m；零高度干地按各自网格单元面积分别累加
+// 混合口径：街区高密 10 m + 红圈其余 55 m；零高度干地按各自网格单元面积分别累加；
+// R34 P3-2：压平率同样按面积加权（hi 单元约 100 m²、55 m 单元约 3,096 m²，不能按节点数直接相加），并同时保留节点数口径作对照
 const mixedLandN = (hiStats ? hiStats.landN : 0) + baseOutLandN;
 const mixedFlatN = (hiStats ? hiStats.flatLandN : 0) + baseOutFlatN;
+const mixedLandAreaKm2 = (hiStats ? hiStats.landN * hiCellKm2 : 0) + baseOutLandN * cellKm2T;
+const mixedFlatAreaKm2 = (hiStats ? hiStats.flatLandN * hiCellKm2 : 0) + baseOutFlatN * cellKm2T;
 const mixedZeroDryKm2 = (hiStats ? hiStats.zeroDryKm2 : 0) + baseOutZeroDryN * cellKm2T;
-const flatMixedPct = mixedLandN ? (mixedFlatN / mixedLandN) * 100 : 0;
+const flatMixedPctNode = mixedLandN ? (mixedFlatN / mixedLandN) * 100 : 0;
+const flatMixedPct = mixedLandAreaKm2 ? (mixedFlatAreaKm2 / mixedLandAreaKm2) * 100 : 0;
 const zeroRatioMixed = waterAreaKm2 > 0 ? mixedZeroDryKm2 / waterAreaKm2 : 0;
-let lmWorst = { id: '', range: 0 }; const lmTable = [];
+let lmWorst = { id: '', range: 0 }; const lmTableHi = [], lmTableBase = [];
 for (const l of LANDMARKS) {
   let mn = 1e9, mx = -1e9, cnt = 0;
   const useHi = hi && l.x - 40 >= hi.x0 && l.x + 40 <= hiX1 && l.z - 40 >= hi.z0 && l.z + 40 <= hiZ1;
@@ -266,8 +270,8 @@ for (const l of LANDMARKS) {
     }
   }
   if (!cnt) { mn = 0; mx = 0; }
-  const rg = mx - mn; lmTable.push(`${l.id} ${mn.toFixed(1)}..${mx.toFixed(1)}`);
-  if (!lmWorst.id || rg > lmWorst.range) lmWorst = { id: l.id, range: rg };
+  const rg = mx - mn; (useHi ? lmTableHi : lmTableBase).push(`${l.id} ${mn.toFixed(1)}..${mx.toFixed(1)}`);
+  if (!lmWorst.id || rg > lmWorst.range) lmWorst = { id: l.id, range: rg, source: useHi ? '10m-hi' : '55m-base' };
 }
 let bldDrop = 0, bldDrop2 = 0, bldDropInW = 0, bldDropOut = 0, bldDropBase = 0, bldBaseN = 0;
 for (const b of D.buildings) {
@@ -325,15 +329,16 @@ console.log(`[地形硬闸] 陆地节点降幅>1m（55m底图口径）：隔离�
 if (hiStats) console.log(`[地形硬闸·10m] 街区高密节点 ${hiStats.N}（陆地 ${hiStats.landN}）：H37-hi>1m ${hiStats.drop1}（最大 ${hiStats.drop1Max.toFixed(2)} m @ ${JSON.stringify(hiStats.drop1At)}）| HIso-hi>1m ${hiStats.drop1Iso} | 全量含水域 H37-hi>1m ${hiStats.drop1Any} / HIso-hi>1m ${hiStats.dropIsoAny}（旧基线对照，不计入 STRICT）`);
 console.log(`[地形硬闸] 零高度干地 ${zeroDryKm2.toFixed(2)} km² / 水域 ${waterAreaKm2.toFixed(2)} km² = ${zeroRatio.toFixed(2)}× | 地标 r40 最大高差 ${lmWorst.range.toFixed(2)} m (${lmWorst.id}) | 建筑基底高程降幅>1m ${bldDropBase} 栋（有堡坎基底 b.y ${bldBaseN} 栋）| 原始地形采样降幅>1m ${bldDrop} 栋（水域单元内 ${bldDropInW} / 外 ${bldDropOut}，已由 b.y+堡坎补偿；>2m ${bldDrop2}）`);
 if (hiStats) console.log(`[压平率·10m口径] 街区高密节点(排除水域) ${hiStats.landN}: h<1.0 ${(hiStats.flatLandN / Math.max(1, hiStats.landN) * 100).toFixed(1)}% | h<0.05 ${(hiStats.zeroDryN / Math.max(1, hiStats.landN) * 100).toFixed(1)}%`);
-console.log(`[压平率·新口径] 红圈陆地节点(街区10m+其余55m，排除水域) ${mixedLandN}: h<1.0 ${flatMixedPct.toFixed(1)}%（55m底图口径 ${rzLandN}: ${flatNewPct.toFixed(1)}%）`);
-console.log('[地标 r40] ' + lmTable.join(' | '));
+console.log(`[压平率·新口径] 红圈陆地面积加权（街区10m+其余55m，排除水域）${mixedLandAreaKm2.toFixed(2)} km²: h<1.0 ${flatMixedPct.toFixed(1)}%（节点数口径 ${flatMixedPctNode.toFixed(1)}%；55m底图口径 ${rzLandN}: ${flatNewPct.toFixed(1)}%；STRICT 阈值 40% 沿用 V3.8.2 反退化上限）`);
+console.log(`[地标 r40·10m hi] ${lmTableHi.join(' | ') || '无'}`);
+console.log(`[地标 r40·55m 底图] ${lmTableBase.join(' | ') || '无'}`);
 console.log(`[硬地] 全图 ${uTotal} 格 ${(uTotal * cellKm2).toFixed(2)} km² | 红圈 ${uRed} 格 ${(uRed * cellKm2).toFixed(2)} km² / ${rzArea.toFixed(2)} km² = ${(uRed * cellKm2 / rzArea * 100).toFixed(1)}%`);
 
 // V4.0 A3（R5 口径）：旧 iso 基线闸门（drop1Iso / lmWorst r40 / bldDropBase）只对旧「压平=归零」地形成立，
 // 改自然层 ↔ 设计层混合后，设计格的高程变化是有意的 → 这三项只打印作对照，不参与 STRICT 判定；
 // 地形双向闸门改由 tools/nat-eng-gate.mjs（NAT/ENG 分类，闸门 A/B/C）负责。
-// C5a R33 P2：zeroRatio / flatNewPct 改按「街区 10m 高密 + 其余 55m」混合口径判定（阈值维持复核后的 1.2× / 40%）；
-//   55m 底图口径另起行打印作对照。
+// C5a R33 P2 → R34 P3-2：零高度干地/压平率均按「街区 10m 高密 + 其余 55m」**面积加权**计算（不再按节点数混加）；
+//   阈值 1.2× / 40% 沿用 V3.8.2 反退化上限（55m 口径旧基线约 20.4%），另打印 10m 独立口径 6.2% 供复核。
 const LEGACY_ISO_OK = drop1Iso === 0 && lmWorst.range <= 1.0 && bldDropBase === 0;
 const ok = pressRoad === 0 && pressWater === 0 && pressGreen === 0 && outBox === 0 && (wHi30 / wTot) <= 0.02 && zeroRatioMixed <= 1.2 && flatMixedPct <= 40;
 if (STRICT) { console.log(`（旧 iso 对照闸门：${LEGACY_ISO_OK ? 'OK' : 'FAIL'} — 不计入 STRICT；地形闸门见 nat-eng-gate）`); console.log(ok ? 'STRICT OK' : 'STRICT FAIL'); process.exit(ok ? 0 : 1); }

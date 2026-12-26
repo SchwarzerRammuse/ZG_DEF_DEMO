@@ -276,10 +276,11 @@ export function buildHouseLodMesh(THREE, houses, { material = null, name = 'lod-
     const P = (lx, ly, lz) => [hx + lx * c + lz * s, ly, hz - lx * s + lz * c];
     const N = (lx, lz, ly) => [lx * c + lz * s, ly || 0, -lx * s + lz * c];
     const w0 = wall[0], w1 = wall[1], w2 = wall[2];
-    quad(P(hw, y, -hd), P(hw, y, hd), P(hw, top, hd), P(hw, top, -hd), ...N(1, 0), w0 * 0.98, w1 * 0.98, w2 * 0.98);
-    quad(P(-hw, y, hd), P(-hw, y, -hd), P(-hw, top, -hd), P(-hw, top, hd), ...N(-1, 0), w0 * 0.9, w1 * 0.9, w2 * 0.9);
-    quad(P(hw, y, hd), P(-hw, y, hd), P(-hw, top, hd), P(hw, top, hd), ...N(0, 1), w0 * 0.95, w1 * 0.95, w2 * 0.95);
-    quad(P(-hw, y, -hd), P(hw, y, -hd), P(hw, top, -hd), P(-hw, top, -hd), ...N(0, -1), w0 * 0.92, w1 * 0.92, w2 * 0.92);
+    const yb = h.yb !== undefined ? h.yb : y;   // C2 线性地标逐栋台基：LOD 外墙下探到基脚，避免远景悬空
+    quad(P(hw, yb, -hd), P(hw, yb, hd), P(hw, top, hd), P(hw, top, -hd), ...N(1, 0), w0 * 0.98, w1 * 0.98, w2 * 0.98);
+    quad(P(-hw, yb, hd), P(-hw, yb, -hd), P(-hw, top, -hd), P(-hw, top, hd), ...N(-1, 0), w0 * 0.9, w1 * 0.9, w2 * 0.9);
+    quad(P(hw, yb, hd), P(-hw, yb, hd), P(-hw, top, hd), P(hw, top, hd), ...N(0, 1), w0 * 0.95, w1 * 0.95, w2 * 0.95);
+    quad(P(-hw, yb, -hd), P(hw, yb, -hd), P(hw, top, -hd), P(-hw, top, -hd), ...N(0, -1), w0 * 0.92, w1 * 0.92, w2 * 0.92);
     const nl = Math.hypot(rh, ex) || 1;
     quad(P(ex, top, -ez), P(ex, top, ez), P(0, ridge, ez), P(0, ridge, -ez), ...N(rh / nl, 0, ex / nl), roof[0], roof[1], roof[2]);
     quad(P(-ex, top, ez), P(-ex, top, -ez), P(0, ridge, -ez), P(0, ridge, ez), ...N(-rh / nl, 0, ex / nl), roof[0] * 0.92, roof[1] * 0.92, roof[2] * 0.92);

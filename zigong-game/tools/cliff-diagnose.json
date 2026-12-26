@@ -1,29 +1,31 @@
 {
-  "date": "2026-12-24T08:54:10.465Z",
+  "date": "2026-12-26T05:07:46.638Z",
   "params": {
     "cliffMinM": 15,
     "cellDx": 55.05,
-    "cellDz": 56.25
+    "cellDz": 56.25,
+    "cliffGrid": "55m-底图",
+    "terrainSample": "terrainHi 10m（街区窗口覆盖，窗外 55m 三角剖分）"
   },
   "summary": {
     "cliffEdges": 1565,
     "cliffEdgesByDrop": {
       "ge10": 1565,
-      "ge20": 1132,
+      "ge20": 1130,
       "ge30": 695,
       "ge50": 272
     },
-    "cliffClusters": 825,
-    "steepSamples": 8272,
-    "steepRoads": 739,
-    "steepNoCliff": 6014,
+    "cliffClusters": 824,
+    "steepSamples": 9418,
+    "steepRoads": 838,
+    "steepNoCliff": 7202,
     "steepMax": {
-      "pct": 140.4,
-      "x": -5244,
-      "z": 5930,
-      "road": "卧龙大道",
-      "cid": "C67",
-      "cliffDistM": 12
+      "pct": 167.5,
+      "x": -5373,
+      "z": 5348,
+      "road": "(未命名)",
+      "cid": "C9",
+      "cliffDistM": 29
     },
     "humps": 0,
     "bridgeGradeOver30": 0,
@@ -62,7 +64,7 @@
       ],
       "cx": -1420,
       "cz": -783,
-      "steepSamples": 23
+      "steepSamples": 24
     },
     {
       "id": "C3",
@@ -79,7 +81,7 @@
       ],
       "cx": -44,
       "cz": -2836,
-      "steepSamples": 15
+      "steepSamples": 7
     },
     {
       "id": "C4",
@@ -164,7 +166,7 @@
       ],
       "cx": -5521,
       "cz": 5967,
-      "steepSamples": 35
+      "steepSamples": 27
     },
     {
       "id": "C9",
@@ -181,7 +183,7 @@
       ],
       "cx": -5370,
       "cz": 5363,
-      "steepSamples": 33
+      "steepSamples": 17
     },
     {
       "id": "C10",
@@ -198,7 +200,7 @@
       ],
       "cx": -3760,
       "cz": -895,
-      "steepSamples": 1
+      "steepSamples": 0
     },
     {
       "id": "C11",
@@ -283,7 +285,7 @@
       ],
       "cx": -4806,
       "cz": 5995,
-      "steepSamples": 26
+      "steepSamples": 24
     },
     {
       "id": "C16",
@@ -317,7 +319,7 @@
       ],
       "cx": -4971,
       "cz": 5911,
-      "steepSamples": 13
+      "steepSamples": 12
     },
     {
       "id": "C18",
@@ -572,7 +574,7 @@
       ],
       "cx": -11783,
       "cz": 1453,
-      "steepSamples": 2
+      "steepSamples": 0
     },
     {
       "id": "C33",
@@ -691,7 +693,7 @@
       ],
       "cx": -5563,
       "cz": 5841,
-      "steepSamples": 8
+      "steepSamples": 5
     },
     {
       "id": "C40",
@@ -736,18 +738,7 @@
       "clusters": 12,
       "edges": 20,
       "maxDrop": 33.9,
-      "steepSamples": 144,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S49",
-      "cx": -294,
-      "cz": 4700,
-      "clusters": 7,
-      "edges": 15,
-      "maxDrop": 33.6,
-      "steepSamples": 135,
+      "steepSamples": 136,
       "humps": [],
       "manual": []
     },
@@ -758,7 +749,18 @@
       "clusters": 3,
       "edges": 10,
       "maxDrop": 23.4,
-      "steepSamples": 92,
+      "steepSamples": 102,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S49",
+      "cx": -294,
+      "cz": 4700,
+      "clusters": 7,
+      "edges": 15,
+      "maxDrop": 33.6,
+      "steepSamples": 97,
       "humps": [],
       "manual": []
     },
@@ -769,18 +771,7 @@
       "clusters": 7,
       "edges": 10,
       "maxDrop": 19.2,
-      "steepSamples": 86,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S33",
-      "cx": -8290,
-      "cz": 2766,
-      "clusters": 10,
-      "edges": 17,
-      "maxDrop": 48.1,
-      "steepSamples": 75,
+      "steepSamples": 87,
       "humps": [],
       "manual": []
     },
@@ -791,29 +782,7 @@
       "clusters": 10,
       "edges": 20,
       "maxDrop": 33.4,
-      "steepSamples": 71,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S12",
-      "cx": -4892,
-      "cz": 6055,
-      "clusters": 10,
-      "edges": 19,
-      "maxDrop": 76.1,
-      "steepSamples": 70,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S6",
-      "cx": -5456,
-      "cz": 5741,
-      "clusters": 8,
-      "edges": 22,
-      "maxDrop": 66.9,
-      "steepSamples": 66,
+      "steepSamples": 69,
       "humps": [],
       "manual": []
     },
@@ -829,24 +798,35 @@
       "manual": []
     },
     {
+      "id": "S12",
+      "cx": -4892,
+      "cz": 6055,
+      "clusters": 10,
+      "edges": 19,
+      "maxDrop": 76.1,
+      "steepSamples": 60,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S33",
+      "cx": -8290,
+      "cz": 2766,
+      "clusters": 10,
+      "edges": 17,
+      "maxDrop": 48.1,
+      "steepSamples": 60,
+      "humps": [],
+      "manual": []
+    },
+    {
       "id": "S35",
       "cx": -5875,
       "cz": 3730,
       "clusters": 11,
       "edges": 18,
       "maxDrop": 48.6,
-      "steepSamples": 57,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S26",
-      "cx": -2667,
-      "cz": 5980,
-      "clusters": 7,
-      "edges": 14,
-      "maxDrop": 43,
-      "steepSamples": 55,
+      "steepSamples": 59,
       "humps": [],
       "manual": []
     },
@@ -857,40 +837,29 @@
       "clusters": 5,
       "edges": 5,
       "maxDrop": 18.3,
-      "steepSamples": 52,
+      "steepSamples": 55,
       "humps": [],
       "manual": []
     },
     {
-      "id": "S113",
-      "cx": -11990,
-      "cz": 2255,
-      "clusters": 2,
+      "id": "S123",
+      "cx": -3631,
+      "cz": 661,
+      "clusters": 3,
       "edges": 4,
-      "maxDrop": 20.6,
+      "maxDrop": 20.7,
+      "steepSamples": 53,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S6",
+      "cx": -5456,
+      "cz": 5741,
+      "clusters": 8,
+      "edges": 22,
+      "maxDrop": 66.9,
       "steepSamples": 51,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S2",
-      "cx": -1315,
-      "cz": -919,
-      "clusters": 11,
-      "edges": 19,
-      "maxDrop": 94.4,
-      "steepSamples": 48,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S94",
-      "cx": -621,
-      "cz": 4961,
-      "clusters": 7,
-      "edges": 13,
-      "maxDrop": 30.2,
-      "steepSamples": 48,
       "humps": [],
       "manual": []
     },
@@ -901,17 +870,39 @@
       "clusters": 2,
       "edges": 5,
       "maxDrop": 16.9,
-      "steepSamples": 48,
+      "steepSamples": 49,
       "humps": [],
       "manual": []
     },
     {
-      "id": "S36",
-      "cx": -1494,
-      "cz": -6117,
+      "id": "S2",
+      "cx": -1315,
+      "cz": -919,
+      "clusters": 11,
+      "edges": 19,
+      "maxDrop": 94.4,
+      "steepSamples": 47,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S31",
+      "cx": -3319,
+      "cz": 5466,
       "clusters": 12,
-      "edges": 20,
-      "maxDrop": 45.2,
+      "edges": 18,
+      "maxDrop": 55.9,
+      "steepSamples": 47,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S113",
+      "cx": -11990,
+      "cz": 2255,
+      "clusters": 2,
+      "edges": 4,
+      "maxDrop": 20.6,
       "steepSamples": 47,
       "humps": [],
       "manual": []
@@ -928,13 +919,35 @@
       "manual": []
     },
     {
-      "id": "S143",
-      "cx": -3636,
-      "cz": 666,
-      "clusters": 3,
-      "edges": 3,
-      "maxDrop": 20.5,
+      "id": "S36",
+      "cx": -1494,
+      "cz": -6117,
+      "clusters": 12,
+      "edges": 20,
+      "maxDrop": 45.2,
       "steepSamples": 45,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S26",
+      "cx": -2667,
+      "cz": 5980,
+      "clusters": 7,
+      "edges": 14,
+      "maxDrop": 43,
+      "steepSamples": 44,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S94",
+      "cx": -621,
+      "cz": 4961,
+      "clusters": 7,
+      "edges": 13,
+      "maxDrop": 30.2,
+      "steepSamples": 41,
       "humps": [],
       "manual": []
     },
@@ -945,18 +958,7 @@
       "clusters": 11,
       "edges": 16,
       "maxDrop": 63.9,
-      "steepSamples": 43,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S31",
-      "cx": -3319,
-      "cz": 5466,
-      "clusters": 12,
-      "edges": 18,
-      "maxDrop": 55.9,
-      "steepSamples": 43,
+      "steepSamples": 39,
       "humps": [],
       "manual": []
     },
@@ -967,18 +969,18 @@
       "clusters": 5,
       "edges": 9,
       "maxDrop": 31.4,
-      "steepSamples": 43,
+      "steepSamples": 39,
       "humps": [],
       "manual": []
     },
     {
-      "id": "S76",
-      "cx": 714,
-      "cz": -4621,
-      "clusters": 10,
-      "edges": 19,
-      "maxDrop": 26,
-      "steepSamples": 38,
+      "id": "S95",
+      "cx": -9378,
+      "cz": 1893,
+      "clusters": 4,
+      "edges": 7,
+      "maxDrop": 22.6,
+      "steepSamples": 39,
       "humps": [],
       "manual": []
     },
@@ -994,68 +996,46 @@
       "manual": []
     },
     {
-      "id": "S95",
-      "cx": -9378,
-      "cz": 1893,
-      "clusters": 4,
-      "edges": 7,
-      "maxDrop": 22.6,
-      "steepSamples": 38,
+      "id": "S40",
+      "cx": -10922,
+      "cz": 1158,
+      "clusters": 10,
+      "edges": 20,
+      "maxDrop": 34.1,
+      "steepSamples": 36,
       "humps": [],
       "manual": []
     },
     {
-      "id": "S7",
-      "cx": -5127,
-      "cz": 5244,
-      "clusters": 8,
-      "edges": 18,
-      "maxDrop": 79.6,
-      "steepSamples": 33,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S149",
-      "cx": -2104,
-      "cz": -346,
-      "clusters": 6,
-      "edges": 6,
-      "maxDrop": 17.6,
+      "id": "S76",
+      "cx": 714,
+      "cz": -4621,
+      "clusters": 10,
+      "edges": 19,
+      "maxDrop": 26,
       "steepSamples": 34,
       "humps": [],
       "manual": []
     },
     {
-      "id": "S64",
-      "cx": -11920,
-      "cz": 317,
-      "clusters": 9,
-      "edges": 21,
-      "maxDrop": 30.8,
+      "id": "S70",
+      "cx": -11687,
+      "cz": 680,
+      "clusters": 2,
+      "edges": 8,
+      "maxDrop": 21.5,
+      "steepSamples": 33,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S104",
+      "cx": -5384,
+      "cz": -1852,
+      "clusters": 1,
+      "edges": 4,
+      "maxDrop": 20,
       "steepSamples": 32,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S108",
-      "cx": -1829,
-      "cz": 4022,
-      "clusters": 7,
-      "edges": 10,
-      "maxDrop": 25.6,
-      "steepSamples": 29,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S75",
-      "cx": -12102,
-      "cz": 2002,
-      "clusters": 6,
-      "edges": 12,
-      "maxDrop": 26.9,
-      "steepSamples": 28,
       "humps": [],
       "manual": []
     },
@@ -1066,17 +1046,61 @@
       "clusters": 10,
       "edges": 14,
       "maxDrop": 45.2,
-      "steepSamples": 26,
+      "steepSamples": 31,
       "humps": [],
       "manual": []
     },
     {
-      "id": "S40",
-      "cx": -10922,
-      "cz": 1158,
-      "clusters": 10,
-      "edges": 20,
-      "maxDrop": 34.1,
+      "id": "S48",
+      "cx": -4524,
+      "cz": 62,
+      "clusters": 8,
+      "edges": 14,
+      "maxDrop": 48.4,
+      "steepSamples": 29,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S64",
+      "cx": -11920,
+      "cz": 317,
+      "clusters": 9,
+      "edges": 21,
+      "maxDrop": 30.8,
+      "steepSamples": 29,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S89",
+      "cx": -632,
+      "cz": 4621,
+      "clusters": 5,
+      "edges": 9,
+      "maxDrop": 26.3,
+      "steepSamples": 27,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S162",
+      "cx": -6058,
+      "cz": 834,
+      "clusters": 1,
+      "edges": 1,
+      "maxDrop": 15,
+      "steepSamples": 27,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S44",
+      "cx": -6594,
+      "cz": 3335,
+      "clusters": 12,
+      "edges": 16,
+      "maxDrop": 50.1,
       "steepSamples": 26,
       "humps": [],
       "manual": []
@@ -1093,79 +1117,57 @@
       "manual": []
     },
     {
+      "id": "S75",
+      "cx": -12102,
+      "cz": 2002,
+      "clusters": 6,
+      "edges": 12,
+      "maxDrop": 26.9,
+      "steepSamples": 25,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S111",
+      "cx": -9595,
+      "cz": 1861,
+      "clusters": 2,
+      "edges": 4,
+      "maxDrop": 20.1,
+      "steepSamples": 24,
+      "humps": [],
+      "manual": []
+    },
+    {
+      "id": "S149",
+      "cx": -2104,
+      "cz": -346,
+      "clusters": 6,
+      "edges": 6,
+      "maxDrop": 17.6,
+      "steepSamples": 23,
+      "humps": [],
+      "manual": []
+    },
+    {
       "id": "S19",
       "cx": -6437,
       "cz": 1056,
       "clusters": 9,
       "edges": 21,
       "maxDrop": 65.9,
-      "steepSamples": 25,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S163",
-      "cx": -6058,
-      "cz": 834,
-      "clusters": 1,
-      "edges": 1,
-      "maxDrop": 15,
-      "steepSamples": 25,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S44",
-      "cx": -6594,
-      "cz": 3335,
-      "clusters": 12,
-      "edges": 16,
-      "maxDrop": 50.1,
-      "steepSamples": 24,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S63",
-      "cx": -9360,
-      "cz": 4210,
-      "clusters": 10,
-      "edges": 14,
-      "maxDrop": 41.7,
-      "steepSamples": 22,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S89",
-      "cx": -632,
-      "cz": 4621,
-      "clusters": 5,
-      "edges": 9,
-      "maxDrop": 26.3,
-      "steepSamples": 22,
-      "humps": [],
-      "manual": []
-    },
-    {
-      "id": "S70",
-      "cx": -11687,
-      "cz": 680,
-      "clusters": 2,
-      "edges": 8,
-      "maxDrop": 21.5,
       "steepSamples": 21,
       "humps": [],
       "manual": []
     },
     {
-      "id": "S66",
-      "cx": -11748,
-      "cz": 1123,
-      "clusters": 6,
+      "id": "S99",
+      "cx": -11635,
+      "cz": 930,
+      "clusters": 5,
       "edges": 9,
-      "maxDrop": 28.3,
-      "steepSamples": 20,
+      "maxDrop": 25.3,
+      "steepSamples": 21,
       "humps": [],
       "manual": []
     },
@@ -1189,11 +1191,35 @@
       "c": 1,
       "w": 9,
       "samples": 309,
-      "steepSteps": 90,
-      "maxPct": 14.7,
+      "steepSteps": 87,
+      "maxPct": 15.9,
       "maxAt": [
-        -5725,
-        1474
+        -5453,
+        1520
+      ]
+    },
+    {
+      "name": "贡草路",
+      "c": 1,
+      "w": 11,
+      "samples": 420,
+      "steepSteps": 76,
+      "maxPct": 47,
+      "maxAt": [
+        -11280,
+        1090
+      ]
+    },
+    {
+      "name": "东环路",
+      "c": 0,
+      "w": 16,
+      "samples": 239,
+      "steepSteps": 70,
+      "maxPct": 18.7,
+      "maxAt": [
+        2038,
+        -2054
       ]
     },
     {
@@ -1201,11 +1227,11 @@
       "c": 0,
       "w": 18,
       "samples": 221,
-      "steepSteps": 72,
-      "maxPct": 20.8,
+      "steepSteps": 68,
+      "maxPct": 15.8,
       "maxAt": [
-        -199,
-        1993
+        -191,
+        1987
       ]
     },
     {
@@ -1214,10 +1240,22 @@
       "w": 14,
       "samples": 95,
       "steepSteps": 65,
-      "maxPct": 137.9,
+      "maxPct": 164.6,
       "maxAt": [
-        -1421,
-        -767
+        -1488,
+        -787
+      ]
+    },
+    {
+      "name": "席草路",
+      "c": 0,
+      "w": 14,
+      "samples": 164,
+      "steepSteps": 64,
+      "maxPct": 17.5,
+      "maxAt": [
+        1667,
+        -1107
       ]
     },
     {
@@ -1226,22 +1264,46 @@
       "w": 14,
       "samples": 94,
       "steepSteps": 64,
-      "maxPct": 59.9,
+      "maxPct": 158.8,
       "maxAt": [
         -1424,
         -732
       ]
     },
     {
-      "name": "席草路",
-      "c": 0,
-      "w": 14,
-      "samples": 164,
-      "steepSteps": 60,
-      "maxPct": 21.2,
+      "name": "(未命名)",
+      "c": 1,
+      "w": 11,
+      "samples": 107,
+      "steepSteps": 62,
+      "maxPct": 17.8,
       "maxAt": [
-        1529,
-        -1033
+        -5901,
+        1055
+      ]
+    },
+    {
+      "name": "东环路",
+      "c": 0,
+      "w": 16,
+      "samples": 240,
+      "steepSteps": 61,
+      "maxPct": 21.7,
+      "maxAt": [
+        2086,
+        -2019
+      ]
+    },
+    {
+      "name": "贵芝路",
+      "c": 1,
+      "w": 9,
+      "samples": 138,
+      "steepSteps": 60,
+      "maxPct": 25.1,
+      "maxAt": [
+        -9676,
+        -96
       ]
     },
     {
@@ -1249,8 +1311,8 @@
       "c": 0,
       "w": 14,
       "samples": 164,
-      "steepSteps": 59,
-      "maxPct": 23,
+      "steepSteps": 57,
+      "maxPct": 17.7,
       "maxAt": [
         1695,
         -1104
@@ -1261,59 +1323,23 @@
       "c": 0,
       "w": 18,
       "samples": 148,
-      "steepSteps": 58,
-      "maxPct": 23.5,
+      "steepSteps": 56,
+      "maxPct": 15.8,
       "maxAt": [
         -178,
         1988
       ]
     },
     {
-      "name": "贡草路",
-      "c": 1,
-      "w": 11,
-      "samples": 420,
-      "steepSteps": 57,
-      "maxPct": 44.2,
-      "maxAt": [
-        -11280,
-        1090
-      ]
-    },
-    {
-      "name": "(未命名)",
-      "c": 1,
-      "w": 11,
-      "samples": 107,
-      "steepSteps": 55,
-      "maxPct": 12.1,
-      "maxAt": [
-        -5835,
-        1075
-      ]
-    },
-    {
-      "name": "(未命名)",
-      "c": 2,
-      "w": 5,
-      "samples": 66,
-      "steepSteps": 50,
-      "maxPct": 12,
-      "maxAt": [
-        -3307,
-        -1243
-      ]
-    },
-    {
-      "name": "东环路",
+      "name": "北环路",
       "c": 0,
-      "w": 16,
-      "samples": 239,
-      "steepSteps": 49,
-      "maxPct": 18.3,
+      "w": 14,
+      "samples": 276,
+      "steepSteps": 52,
+      "maxPct": 29.9,
       "maxAt": [
-        2699,
-        -889
+        -5314,
+        -1825
       ]
     },
     {
@@ -1321,107 +1347,83 @@
       "c": 2,
       "w": 5,
       "samples": 82,
-      "steepSteps": 46,
-      "maxPct": 20.3,
+      "steepSteps": 49,
+      "maxPct": 19.8,
       "maxAt": [
-        -1943,
-        2439
+        -1979,
+        2393
       ]
     },
     {
-      "name": "天池山路",
+      "name": "沿河路",
       "c": 1,
-      "w": 11,
-      "samples": 234,
-      "steepSteps": 46,
-      "maxPct": 14.9,
+      "w": 9,
+      "samples": 270,
+      "steepSteps": 49,
+      "maxPct": 36.6,
       "maxAt": [
-        -9984,
-        1529
+        -11907,
+        747
       ]
     },
     {
-      "name": "邓萍路",
+      "name": "(未命名)",
+      "c": 2,
+      "w": 6,
+      "samples": 553,
+      "steepSteps": 46,
+      "maxPct": 19.2,
+      "maxAt": [
+        -5420,
+        -2412
+      ]
+    },
+    {
+      "name": "自由路",
       "c": 1,
       "w": 11,
-      "samples": 101,
-      "steepSteps": 45,
-      "maxPct": 21.6,
+      "samples": 91,
+      "steepSteps": 44,
+      "maxPct": 30.1,
       "maxAt": [
-        2056,
-        -2691
+        -3990,
+        403
+      ]
+    },
+    {
+      "name": "自由路",
+      "c": 1,
+      "w": 11,
+      "samples": 94,
+      "steepSteps": 44,
+      "maxPct": 36.8,
+      "maxAt": [
+        -3997,
+        402
+      ]
+    },
+    {
+      "name": "(未命名)",
+      "c": 2,
+      "w": 7,
+      "samples": 211,
+      "steepSteps": 44,
+      "maxPct": 24.6,
+      "maxAt": [
+        2034,
+        -2422
       ]
     },
     {
       "name": "(未命名)",
       "c": 2,
       "w": 5,
-      "samples": 115,
-      "steepSteps": 45,
-      "maxPct": 23.4,
-      "maxAt": [
-        2316,
-        -2397
-      ]
-    },
-    {
-      "name": "天池山路",
-      "c": 1,
-      "w": 11,
-      "samples": 230,
+      "samples": 66,
       "steepSteps": 44,
-      "maxPct": 14.8,
+      "maxPct": 13.4,
       "maxAt": [
-        -9974,
-        1520
-      ]
-    },
-    {
-      "name": "东环路",
-      "c": 0,
-      "w": 16,
-      "samples": 240,
-      "steepSteps": 43,
-      "maxPct": 18.2,
-      "maxAt": [
-        2711,
-        -913
-      ]
-    },
-    {
-      "name": "古盐大道",
-      "c": 1,
-      "w": 9,
-      "samples": 181,
-      "steepSteps": 43,
-      "maxPct": 40.2,
-      "maxAt": [
-        -237,
-        4454
-      ]
-    },
-    {
-      "name": "邓萍路",
-      "c": 1,
-      "w": 11,
-      "samples": 100,
-      "steepSteps": 42,
-      "maxPct": 23.2,
-      "maxAt": [
-        2035,
-        -2691
-      ]
-    },
-    {
-      "name": "东西大道",
-      "c": 2,
-      "w": 7,
-      "samples": 135,
-      "steepSteps": 42,
-      "maxPct": 98,
-      "maxAt": [
-        -3100,
-        5925
+        -3252,
+        -1258
       ]
     }
   ],
@@ -1636,7 +1638,7 @@
       "terrMax": 31.33,
       "baseY": 28.01,
       "cliffDistM": 70,
-      "cliffCid": "C776"
+      "cliffCid": "C799"
     },
     {
       "id": "zilaostreet",
@@ -1651,7 +1653,7 @@
       "terrMax": 10.66,
       "baseY": 11.05,
       "cliffDistM": 108,
-      "cliffCid": "C664"
+      "cliffCid": "C517"
     }
   ]
 }

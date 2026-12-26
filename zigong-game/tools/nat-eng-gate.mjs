@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LANDMARKS, ZILIUJING_ZONE } from './landmarks.mjs';
+import { makeTerrainSampler } from './terrain-hi.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -37,12 +38,17 @@ const Q37 = decB64('terrain_v37.baseline.b64');
 if (QIso.length !== N || Q37.length !== N) { console.error('baseline 长度与 terrain 不一致'); process.exit(1); }
 const H = new Float64Array(N), HI = new Float64Array(N), H37 = new Float64Array(N);
 for (let i = 0; i < N; i++) { H[i] = Q[i] / 10; HI[i] = QIso[i] / 10; H37[i] = Q37[i] / 10; }
+// C2：街区 10 m terrainHi 覆盖层。节点闸门改用 HN（窗口内节点取高密实际高度）；道路纵坡/建筑落位等点采样统一走 terrHi。
+const terrSampler = makeTerrainSampler(T, D.terrainHi);
+const terrHi = terrSampler.sample;
+const HN = new Float64Array(N);
+for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) HN[iz * nx + ix] = terrHi(x0 + ix * dx, z0 + iz * dz);
 // 路廊病灶归因（R8）：陡坎边 = 单条 55 m 格边落差 ≥15 m（同 cliff-diagnose.mjs）；算到最近陡坎边的欧氏距离
 const cliffEdges = [];
 for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
-  const k = iz * nx + ix, h0 = H[k];
-  if (ix + 1 < nx && Math.abs(H[k + 1] - h0) >= 15) cliffEdges.push([x0 + ix * dx, z0 + iz * dz, x0 + (ix + 1) * dx, z0 + iz * dz]);
-  if (iz + 1 < nz && Math.abs(H[k + nx] - h0) >= 15) cliffEdges.push([x0 + ix * dx, z0 + iz * dz, x0 + ix * dx, z0 + (iz + 1) * dz]);
+  const k = iz * nx + ix, h0 = HN[k];
+  if (ix + 1 < nx && Math.abs(HN[k + 1] - h0) >= 15) cliffEdges.push([x0 + ix * dx, z0 + iz * dz, x0 + (ix + 1) * dx, z0 + iz * dz]);
+  if (iz + 1 < nz && Math.abs(HN[k + nx] - h0) >= 15) cliffEdges.push([x0 + ix * dx, z0 + iz * dz, x0 + ix * dx, z0 + (iz + 1) * dz]);
 }
 const distToCliff = (x, z) => {
   let best = 1e9;
@@ -82,8 +88,26 @@ const sampleRaw = (x, z) => {
 let riverSum = 0, riverN = 0;
 for (const w of D.waters || []) { if (w.w < 20) continue; for (let i = 0; i < w.p.length; i += 2) { riverSum += sampleRaw(w.p[i], w.p[i + 1]); riverN++; } }
 const BASE_NAT = riverN ? riverSum / riverN : 292;
-const natAt = (x, z) => Math.max(0, sampleRaw(x, z) - BASE_NAT);
-console.log(`自然层参考：BASE=${BASE_NAT.toFixed(1)} m（河面均值，不撤 BASE_DROP 的口径）`);
+// C2 接入 terrainHi 后，街区窗口内的「自然层参考」改用 C5a 同一份 10 m 参考 DEM（district-dem-ref.json，基准 Y0），
+// 不再拿旧 55 m 平滑 raw 与新高密地形对比（否则南坡等旧底图丢失的梁脊会被误报成几十米抬升）。
+let refHi = null;
+try {
+  const rj = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'district-dem-ref.json'), 'utf8'));
+  const rw = rj.window, rn = rw.nx * rw.nz, rb = Buffer.from(rj.grid.hb, 'base64'), ra = new Float32Array(rn);
+  for (let i = 0; i < rn; i++) ra[i] = rb.readInt16LE(i * 2) / 10;
+  refHi = { x0: rw.x0, z0: rw.z0, dx: rw.dx, dz: rw.dz, nx: rw.nx, nz: rw.nz, h: ra, y0: rj.y0 };
+} catch { refHi = null; }
+const sampleRefHi = (x, z) => {
+  let fx = (x - refHi.x0) / refHi.dx, fz = (z - refHi.z0) / refHi.dz;
+  fx = Math.max(0, Math.min(refHi.nx - 1.001, fx)); fz = Math.max(0, Math.min(refHi.nz - 1.001, fz));
+  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, i0 = iz * refHi.nx + ix;
+  const ha = refHi.h[i0], hb2 = refHi.h[i0 + refHi.nx], hc = refHi.h[i0 + 1], hd = refHi.h[i0 + refHi.nx + 1];
+  return u + v <= 1 ? ha + (hc - ha) * u + (hb2 - ha) * v : hd + (hb2 - hd) * (1 - u) + (hc - hd) * (1 - v);
+};
+const hiW = D.terrainHi ? { x0: D.terrainHi.x0, z0: D.terrainHi.z0, x1: D.terrainHi.x0 + (D.terrainHi.nx - 1) * D.terrainHi.dx, z1: D.terrainHi.z0 + (D.terrainHi.nz - 1) * D.terrainHi.dz } : null;
+const inHiW = (x, z) => !!hiW && x >= hiW.x0 && x <= hiW.x1 && z >= hiW.z0 && z <= hiW.z1;
+const natAt = (x, z) => (inHiW(x, z) && refHi) ? Math.max(0, sampleRefHi(x, z) - refHi.y0) : Math.max(0, sampleRaw(x, z) - BASE_NAT);
+console.log(`自然层参考：BASE=${BASE_NAT.toFixed(1)} m（窗外）；街区窗口内使用 district-dem-ref 10 m 参考 DEM（Y0=${refHi ? refHi.y0 : '-'}）`);
 // R9：与 src/game.js terrSample 同口径的地形采样——与网格三角剖分一致（对角线 b–c），
 // 不再用双线性（两者在陡坎/桥面可差数米，导致门禁数字与玩家看到的地形不一致）。
 const bil = (A, x, z) => {
@@ -240,11 +264,11 @@ for (let k = 0; k < N; k++) {
   if (zone[k] !== 0) continue;
   aN++;
   const x = x0 + (k % nx) * dx, z = z0 + Math.floor(k / nx) * dz;
-  const d = H[k] - natAt(x, z); aSum += d;
+  const d = HN[k] - natAt(x, z); aSum += d;
   if (d > 1) { aUp++; if (d > aUpMax) { aUpMax = d; aUpAt = [Math.round(x), Math.round(z)]; } }
   if (d < -1) { aDn++; if (d < aDnMax) { aDnMax = d; aDnAt = [Math.round(x), Math.round(z)]; } }
-  if (H[k] - HI[k] > 1) isoUp++;
-  if (H[k] - HI[k] < -1) isoDn++;
+  if (HN[k] - HI[k] > 1) isoUp++;
+  if (HN[k] - HI[k] < -1) isoDn++;
 }
 const gateA = {
   natNodes: aN, upOver1: aUp, downOver1: aDn, upKm2: +(aUp * cellKm2).toFixed(2), downKm2: +(aDn * cellKm2).toFixed(2),
@@ -264,9 +288,9 @@ for (const l of LANDMARKS) {
     const x = x0 + ix * dx, z = z0 + iz * dz;
     if (Math.hypot(x - l.x, z - l.z) > l.r) continue;
     const k = iz * nx + ix, nn = natT(x, z);
-    allNat.push(nn); allFin.push(H[k]);
+    allNat.push(nn); allFin.push(HN[k]);
     if (wCore[k] === 1) continue;   // 仅严格在多边形内算水域；格单元相交的岸角节点仍是陆地参考
-    vals.push(nn); fim.push(H[k]);
+    vals.push(nn); fim.push(HN[k]);
   }
   // r 内全是水（湖心/河心公园）时退回 r 内全部节点作参考
   const useNat = vals.length ? vals : allNat, useFin = vals.length ? fim : allFin;
@@ -274,7 +298,7 @@ for (const l of LANDMARKS) {
   const med = (a) => (a.length ? a[a.length >> 1] : NaN);
   const hRef = med(useNat), hFin = med(useFin);
   const ci = Math.max(0, Math.min(nx - 1, Math.round((l.x - x0) / dx))), cj = Math.max(0, Math.min(nz - 1, Math.round((l.z - z0) / dz)));
-  const centerH = H[cj * nx + ci];
+  const centerH = terrHi(l.x, l.z);
   const centerIsWater = wCell[cj * nx + ci] === 1 || wCore[cj * nx + ci] === 1;
   const pad = (D.landmarkPads || []).find((p) => p.id === l.id) || null;
   const base = pad ? pad.base : centerH;
@@ -300,7 +324,7 @@ for (const b of D.buildings || []) {
   const hRef = hs / cnt;
   if (b.y === undefined) bNoBase++;
   const hasBY = b.y !== undefined;
-  const eff = hasBY ? b.y : bil(H, cx, cz);
+  const eff = hasBY ? b.y : terrHi(cx, cz);
   const d = eff - hRef;
   bN++;
   if (Math.abs(d) > 2) {
@@ -329,9 +353,9 @@ for (const r of D.roads || []) {
     const x1 = r.p[i], z1 = r.p[i + 1], x2 = r.p[i + 2], z2 = r.p[i + 3];
     const L = Math.hypot(x2 - x1, z2 - z1); if (L < 0.5) continue;
     const n = Math.max(1, Math.ceil(L / 10));
-    let prev = bil(H, x1, z1);
+    let prev = terrHi(x1, z1);
     for (let s = 1; s <= n; s++) {
-      const t = s / n, X = x1 + (x2 - x1) * t, Z = z1 + (z2 - z1) * t, cur = bil(H, X, Z);
+      const t = s / n, X = x1 + (x2 - x1) * t, Z = z1 + (z2 - z1) * t, cur = terrHi(X, Z);
       const sl = Math.abs(cur - prev) / (L / n); rSamp++;
       if (sl > 0.08) {
         rSteepSteps++; segBad = true;
@@ -353,10 +377,10 @@ for (let iz = 1; iz < nz - 1; iz++) for (let ix = 1; ix < nx - 1; ix++) {
   const k = iz * nx + ix; if (zone[k] !== 11) continue;
   roadN++;
   const nbs = [];
-  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const kk = (iz + a) * nx + (ix + b); if (zone[kk] === 0) nbs.push(H[kk]); }
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const kk = (iz + a) * nx + (ix + b); if (zone[kk] === 0) nbs.push(HN[kk]); }
   if (!nbs.length) { roadNoNb++; continue; }
   nbs.sort((a, b) => a - b); const medN = nbs[nbs.length >> 1];
-  const d = Math.abs(H[k] - medN);
+  const d = Math.abs(HN[k] - medN);
   if (d > 2) {
     roadNbFail++;
     const X = x0 + ix * dx, Z = z0 + iz * dz;
@@ -387,7 +411,7 @@ const dry = { total: 0, red: 0, gjAiye: 0, wangyemiao: 0, other: 0 };
 let floorHit = 0, floorHitRight = 0, floorHitLeft = 0, rzLandN = 0, rzLandFlat = 0;
 for (let k = 0; k < N; k++) {
   if (wCell[k] === 1 || wCore[k] === 1) continue;
-  const x = x0 + (k % nx) * dx, z = z0 + Math.floor(k / nx) * dz, h = H[k];
+  const x = x0 + (k % nx) * dx, z = z0 + Math.floor(k / nx) * dz, h = HN[k];
   if (h < 0.05) { dry.total++; if (Math.hypot(x - WYM.x, z - WYM.z) <= 300) dry.wangyemiao++; else if (inRed(x, z)) dry.red++; else if (nearGJ(x, z)) dry.gjAiye++; else dry.other++; }
   if (h >= 0.05 && h <= 0.85) { floorHit++; if (x > -6000) floorHitRight++; else floorHitLeft++; }
   if (inRed(x, z)) { rzLandN++; if (h < 1.0) rzLandFlat++; }
@@ -403,7 +427,7 @@ const gateC = {
 
 const out = {
   date: new Date().toISOString(),
-  grid: { nx, nz, dx: +dx.toFixed(2), dz: +dz.toFixed(2), x0, z0, nodes: N, cellKm2: +cellKm2.toFixed(5) },
+  grid: { nx, nz, dx: +dx.toFixed(2), dz: +dz.toFixed(2), x0, z0, nodes: N, cellKm2: +cellKm2.toFixed(5), hiOverlay: terrSampler.hasHi, hiWindow: terrSampler.hi ? { x0: terrSampler.hi.x0, z0: terrSampler.hi.z0, nx: terrSampler.hi.nx, nz: terrSampler.hi.nz, dx: +terrSampler.hi.dx.toFixed(2), dz: +terrSampler.hi.dz.toFixed(2) } : null },
   zones: Object.entries(zoneCount).map(([k, v]) => [k, v]),
   gateA, gateB: { landmark: { pass: lmsFailRange.length === 0 && lmsFailZero.length === 0, failRange: lmsFailRange.map((r) => r.id), failZero: lmsFailZero.map((r) => r.id), rows: lmRows }, building: gateBld, road: gateRoad }, gateC,
   pass: gateA.pass && lmsFailRange.length === 0 && lmsFailZero.length === 0 && gateBld.pass && gateRoad.pass && gateC.pass,

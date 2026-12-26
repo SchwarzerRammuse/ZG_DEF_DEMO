@@ -142,6 +142,7 @@ const res = await page.evaluate(() => {
     const manual = !!g.userData.zgLandmark.manual;      // V4.0 A3：台基超上限被生成时拒绝 → 需人工处理
     const bboxOutlier = !!g.userData.zgLandmark.bboxOutlier;   // group 包围盒异常（疑似世界坐标构件）
     const fullRange = g.userData.zgLandmark.fullRange || null; // 线性地标：模型全范围 vs 地形（悬空/被埋量化）
+    const selfBase = g.userData.zgLandmark.selfBase || null; // C2：逐栋台基/吊脚自落位（zilaostreet）
     let worst = 0, mn = 1e9, mx = -1e9;
     for (let k = 0; k < 16; k++) {
       const a = (k / 16) * Math.PI * 2;
@@ -149,12 +150,15 @@ const res = await page.evaluate(() => {
         const x = p.x + Math.cos(a) * r * rr, z = p.z + Math.sin(a) * r * rr, t = terr(x, z);
         if (t < mn) mn = t; if (t > mx) mx = t;
       }
-      const d = Math.abs(p.y - terr(p.x + Math.cos(a) * r * 0.6, p.z + Math.sin(a) * r * 0.6));
-      if (d > worst) worst = d;
+      if (!selfBase) {
+        const d = Math.abs(p.y - terr(p.x + Math.cos(a) * r * 0.6, p.z + Math.sin(a) * r * 0.6));
+        if (d > worst) worst = d;
+      }
     }
+    if (selfBase) worst = Math.max(0, selfBase.worstGapM || 0);
     if (worst > lmWorstAll) { lmWorstAll = worst; lmWorstAllId = g.userData.zgLandmark.id; }
-    if (!pl && !manual && worst > lmWorst) { lmWorst = worst; lmWorstId = g.userData.zgLandmark.id; }
-    lmRows.push({ id: g.userData.zgLandmark.id, baseY: +p.y.toFixed(2), terrMin: +mn.toFixed(2), terrMax: +mx.toFixed(2), worstGapM: +worst.toFixed(2), plinth: pl, manual, bboxOutlier, fullRange });
+    if (!pl && !manual && !selfBase && worst > lmWorst) { lmWorst = worst; lmWorstId = g.userData.zgLandmark.id; }
+    lmRows.push({ id: g.userData.zgLandmark.id, baseY: +p.y.toFixed(2), terrMin: +mn.toFixed(2), terrMax: +mx.toFixed(2), worstGapM: +worst.toFixed(2), plinth: pl, manual, bboxOutlier, fullRange, selfBase });
   }
   out.models.landmarks = { count: lm.length, worstGapM: +lmWorst.toFixed(2), worstId: lmWorstId, worstGapAllM: +lmWorstAll.toFixed(2), worstAllId: lmWorstAllId, list: lmRows };
   // 行道树 / 路灯：实例矩阵底面与「地面」高差。地面取 groundH = max(地形, 桥面)：
@@ -194,7 +198,8 @@ console.log('== 模型落地 ==');
 console.log(`地标 ${res.models.landmarks.count} 组：门禁口径最大高差 ${res.models.landmarks.worstGapM} m（${res.models.landmarks.worstId || '-'}）；含台基地标的全量最大高差 ${res.models.landmarks.worstGapAllM} m（${res.models.landmarks.worstAllId || '-'}）`);
 for (const r of (res.models.landmarks.list || [])) {
   const pl = r.plinth ? `  台基 ${r.plinth.bottom}..${r.plinth.top}（${r.plinth.w}×${r.plinth.d} m，覆盖地形 ${r.plinth.terrMin}..${r.plinth.terrMax}）` : '';
-  const tag = r.manual ? '  【需人工处理：台基超上限已在生成时拒绝】' : (r.bboxOutlier ? '  【线性地标：模型范围远超台地/门禁口径】' : '');
+  const sb = r.selfBase;
+  const tag = r.manual ? '  【需人工处理：台基超上限已在生成时拒绝】' : (sb ? `  【线性地标·逐栋台基/吊脚已核验：${sb.houses} 栋，吊脚 ${sb.stiltHouses} 栋，轮廓起伏 ${sb.reliefMinM}..${sb.reliefMaxM} m，残差 ${sb.worstGapM} m，覆盖 ${sb.coveredPct}%】` : (r.bboxOutlier ? '  【线性地标：模型范围远超台地/门禁口径】' : ''));
   const fr = r.fullRange ? `  全范围地形 ${r.fullRange.terrMin}..${r.fullRange.terrMax}（落位 ${r.fullRange.placeY}）→ 悬空 ${r.fullRange.floatMaxM} m / 被埋 ${r.fullRange.buryMaxM} m，口径外面积 ${r.fullRange.outsideCapPct}%` : '';
   console.log(`  ${r.id.padEnd(13)} 基底 ${String(r.baseY).padStart(7)}  地形 ${String(r.terrMin).padStart(7)}..${String(r.terrMax).padStart(7)}  0.6r 处最大高差 ${r.worstGapM} m${pl}${tag}${fr}`);
 }
@@ -255,6 +260,14 @@ if (GATE) {
       warn.push(`地标 ${r.id} 需人工处理（台基超 12 m 上限，已在生成时拒绝；当前按中心高程落位）`);
       // R6 P0-2：manual 地标 0.6r 最大高差 >10 m 升 FAIL（2026-12-24 起生效）
       if (r.worstGapM > 10) fail.push(`地标 ${r.id} 为 manual 且 0.6r 最大高差 ${r.worstGapM} m > 10 m（R6 P0-2）`);
+      continue;
+    }
+    if (r.selfBase) {
+      const sb = r.selfBase;
+      // C2：线性地标不再用中心 0.6r 单点判落地，改为核验逐栋审计：每栋轮廓全部采样点必须被台基/吊脚覆盖
+      if (sb.mode !== 'per-house-plinth-stilt' || !(sb.houses > 0)) fail.push(`地标 ${r.id} 逐栋台基审计缺失（mode=${sb.mode} houses=${sb.houses}）`);
+      if (sb.worstGapM > 0.15) fail.push(`地标 ${r.id} 逐栋台基/吊脚最大残差 ${sb.worstGapM} m > 0.15 m`);
+      if (sb.coveredPct < 100) fail.push(`地标 ${r.id} 逐栋台基覆盖率 ${sb.coveredPct}% < 100%`);
       continue;
     }
     if (r.bboxOutlier) {

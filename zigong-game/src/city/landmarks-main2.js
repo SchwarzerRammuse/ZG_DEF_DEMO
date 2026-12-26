@@ -197,7 +197,14 @@ export function createMain2(ctx, parts) {
     };
     const by = terrSample(lm.x, lm.z);
     const houses = [];   // V4.0 B2b：远端 LOD 用的房屋安放记录（root 局部坐标）
-    let placed = 0;
+    const stoneBaseM = STONE_TEX_M(), stiltTimberM = lambert(0x4c3323);
+    const HW = 7.6, HD = 10.4;
+    // C2：逐栋地形适应采样点——轮廓四角 + 中心 + 边中点 + 中心→角 0.5 内点；楼面落最高点，低侧做堡坎/吊脚
+    const footPts = [[-HW / 2, -HD / 2], [HW / 2, -HD / 2], [HW / 2, HD / 2], [-HW / 2, HD / 2], [0, 0],
+      [0, -HD / 2], [0, HD / 2], [-HW / 2, 0], [HW / 2, 0],
+      [-HW / 4, -HD / 4], [HW / 4, -HD / 4], [HW / 4, HD / 4], [-HW / 4, HD / 4]];
+    const reliefs = [], plinthHs = [];
+    let placed = 0, stiltHouses = 0, audited = 0, worstBaseGap = 0;
     for (const r of DATA.roads) {
       if (!r.n || !/^(解放路|中华路)/.test(r.n) || r.b || r.tn || r.w < 6) continue;
       const p = r.p, hw = r.w / 2;
@@ -214,15 +221,74 @@ export function createMain2(ctx, parts) {
             const cx = px + nx * side * off, cz = pz + nz * side * off;
             if (blocked(cx, cz)) continue;
             const ry = Math.atan2(-nz * side, nx * side);     // 正面（局部 -x）朝向街道
-            const y0 = Math.max(0, terrSample(cx, cz) - by);
+            // C2 逐栋落位：按实际 10 m 地形采样该栋轮廓，高地角定楼面、低地角做台基/吊脚，不再以中心点一刀切
+            const c = Math.cos(ry), s = Math.sin(ry);
+            let tMin = 1e9, tMax = -1e9;
+            const ts = [];
+            for (const [lx, lz] of footPts) {
+              const wx = cx + lx * c + lz * s, wz = cz - lx * s + lz * c;
+              const tv = terrSample(wx, wz); ts.push(tv);
+              if (tv < tMin) tMin = tv; if (tv > tMax) tMax = tv;
+            }
+            const relief = tMax - tMin;
+            const y0 = tMax - by + 0.02;                 // 楼面落在最高采样点上方 0.02 m
+            const yBot = tMin - by - 0.5;                // 台基/吊脚柱脚落到最低点以下 0.5 m
+            const topLocal = y0 + 0.04;
+            const hPlinth = topLocal - yBot;
+            const stilt = relief > 2.2;
+            const pg = new THREE.Group();
+            pg.position.set(cx - lm.x, 0, cz - lm.z); pg.rotation.y = ry;
+            if (!stilt) {
+              // 完整石砌台基（堡坎）+ 压顶石檐：随街逐栋级差跌落
+              pg.add(box(HW + 0.5, hPlinth, HD + 0.5, stoneBaseM, 0, (yBot + topLocal) / 2, 0));
+              pg.add(box(HW + 0.72, 0.18, HD + 0.72, stoneBaseM, 0, topLocal - 0.09, 0));
+            } else {
+              // 陡坡栋（高差 >2.2 m）：临街前半实砌堡坎，下坡后半架空吊脚木柱 + 柱础 + 横枋
+              const fx0 = -HW / 2 - 0.25, fx1 = 0.55, fw = fx1 - fx0, fcx = (fx0 + fx1) / 2;
+              pg.add(box(fw, hPlinth, HD + 0.5, stoneBaseM, fcx, (yBot + topLocal) / 2, 0));
+              pg.add(box(fw + 0.16, 0.18, HD + 0.68, stoneBaseM, fcx, topLocal - 0.09, 0));
+              const colH = Math.max(0.5, y0 - yBot);
+              for (const lz of [-HD / 2 + 0.35, -1.75, 1.75, HD / 2 - 0.35]) {
+                for (const lx of [HW / 2 - 0.28, 2.05]) {
+                  pg.add(box(0.32, colH, 0.32, stiltTimberM, lx, (yBot + y0) / 2, lz));
+                  pg.add(box(0.5, 0.32, 0.5, stoneBaseM, lx, yBot + 0.16, lz));
+                }
+              }
+              for (const ly of [yBot + Math.min(1.2, (y0 - yBot) * 0.45), y0 - 0.55]) {
+                if (ly > yBot + 0.1 && ly < y0 - 0.1) pg.add(box(0.22, 0.24, HD - 0.3, stiltTimberM, HW / 2 - 0.28, ly, 0));
+              }
+              pg.add(box(HW + 0.1, 0.26, HD + 0.1, stiltTimberM, 0, y0 - 0.16, 0));
+              stiltHouses++;
+            }
+            g.add(pg);
             gongjingHouse(g, cx - lm.x, cz - lm.z, 1, wallM, timberM, tileM, winM, lanternM, ry, y0);
-            houses.push({ x: cx - lm.x, z: cz - lm.z, y: y0, ry });
+            houses.push({ x: cx - lm.x, z: cz - lm.z, y: y0, yb: yBot, ry });
+            // 逐栋落位审计：轮廓全部采样点是否都被台基/吊脚覆盖（覆盖顶 ≥ 地形最高、底 ≤ 地形最低）
+            const coverTop = by + topLocal, coverBot = by + yBot;
+            for (const tv of ts) {
+              const g2 = Math.max(0, tv - coverTop, coverBot - tv);
+              if (g2 > worstBaseGap) worstBaseGap = g2;
+            }
+            reliefs.push(relief); plinthHs.push(hPlinth); audited++;
             bl.push([cx, cz]);
             placed++;
           }
         }
       }
     }
+    const sortedRelief = reliefs.slice().sort((a, b) => a - b);
+    const p95 = sortedRelief.length ? sortedRelief[Math.min(sortedRelief.length - 1, Math.floor(sortedRelief.length * 0.95))] : 0;
+    const oldStreetStats = {
+      mode: 'per-house-plinth-stilt', houses: placed, plinthHouses: placed - stiltHouses, stiltHouses,
+      footprintSamples: footPts.length, sampleSource: 'terrSample(terrainHi)',
+      reliefMinM: +(sortedRelief[0] || 0).toFixed(2), reliefMeanM: +(reliefs.reduce((a, v) => a + v, 0) / Math.max(1, reliefs.length)).toFixed(2),
+      reliefP95M: +p95.toFixed(2), reliefMaxM: +(sortedRelief[sortedRelief.length - 1] || 0).toFixed(2),
+      plinthHMinM: +(Math.min(...plinthHs) || 0).toFixed(2), plinthHMaxM: +(Math.max(...plinthHs) || 0).toFixed(2),
+      worstGapM: +worstBaseGap.toFixed(2), coveredPct: placed ? +(100 * audited / placed).toFixed(0) : 100,
+    };
+    g.userData.zgSelfBase = oldStreetStats;
+    g.userData.zgBaseY = by;
+    window.__zgOldStreetStats = oldStreetStats;
     window.__zgOldStreet = placed;
     g.userData.zgOldStreetHouses = houses;
     const sign = makeSign('自流井老街', '解放路 · 川南穿斗铺面', 30, 7.5, 'rgba(24,16,10,.94)', '#ffcf6a');

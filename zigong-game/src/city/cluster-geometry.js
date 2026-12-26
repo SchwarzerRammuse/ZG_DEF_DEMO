@@ -80,6 +80,22 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
     } else L.uv.push(0.015, 0.015, 0.015, 0.015, 0.015, 0.015);
     L.idx.push(base, base + 1, base + 2);
   }
+  // C2 地形适应：建筑落地高程采样从「轮廓顶点 + 中心」扩到「顶点 + 边中点 + 中心→顶点 0.5 内点」，
+  // 避免 10 m 高密地形在建筑轮廓内部隆起时楼体半埋；低侧仍由 skirt 基座补到最低采样点以下。
+  function buildingTerrRange(b) {
+    let tmin = 1e9, tmax = -1e9;
+    const pts = b.pts, n = pts.length / 2;
+    const take = (x, z) => { const tv = terrSample(x, z); if (tv < tmin) tmin = tv; if (tv > tmax) tmax = tv; };
+    for (let i = 0; i < pts.length; i += 2) take(pts[i], pts[i + 1]);
+    take(b.cx, b.cz);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const x1 = pts[i * 2], z1 = pts[i * 2 + 1], x2 = pts[j * 2], z2 = pts[j * 2 + 1];
+      take((x1 + x2) * 0.5, (z1 + z2) * 0.5);
+      take((x1 + b.cx) * 0.5, (z1 + b.cz) * 0.5);
+    }
+    return { tmin, tmax };
+  }
   function lodQuad(L, a, b, c, d, nx, ny, nz, r, g, b0, ua, ub, uc, ud) {
     lodTri(L, a, b, c, nx, ny, nz, r, g, b0, ua, ub, uc);
     lodTri(L, a, c, d, nx, ny, nz, r, g, b0, ua, uc, ud);
@@ -87,10 +103,7 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
   function emitBuildingLOD(b, L) {
     const h = effH(b);
     if (h < 0.5) return null;
-    let tmin = 1e9, tmax = -1e9;
-    for (let i = 0; i < b.pts.length; i += 2) { const tv = terrSample(b.pts[i], b.pts[i + 1]); if (tv < tmin) tmin = tv; if (tv > tmax) tmax = tv; }
-    const tc = terrSample(b.cx, b.cz);
-    if (tc < tmin) tmin = tc; if (tc > tmax) tmax = tc;
+    const { tmin, tmax } = buildingTerrRange(b);
     let by = tmax, skirt = tmax - tmin;
     if (b.baseY !== undefined && b.baseY > by) { skirt = b.baseY - tmin; by = b.baseY; }
     const yBase = by - skirt;   // 坡地补到最低角，避免远景露基座缝
@@ -166,11 +179,8 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
     const h = effH(b);
     if (h < 0.5) return null;
     {
-      // 地形适配：取建筑轮廓 + 中心的地面高程极值，楼体落在最高角上，低侧用基座（挡土裙脚）补到最低角以下
-      let tmin = 1e9, tmax = -1e9;
-      for (let i = 0; i < b.pts.length; i += 2) { const tv = terrSample(b.pts[i], b.pts[i + 1]); if (tv < tmin) tmin = tv; if (tv > tmax) tmax = tv; }
-      const tc = terrSample(b.cx, b.cz);
-      if (tc < tmin) tmin = tc; if (tc > tmax) tmax = tc;
+      // 地形适配（C2）：轮廓顶点 + 边中点 + 中心内点取地面高程极值，楼体落在最高采样点上，低侧用基座（挡土裙脚）补到最低点以下
+      const { tmin, tmax } = buildingTerrRange(b);
       let by = tmax, skirt = tmax - tmin;
       if (b.baseY !== undefined && b.baseY > by) { skirt = b.baseY - tmin; by = b.baseY; }   // V3.8.1 滨河堡坎：水掩膜削低处保持建筑基底高程 b.y
       const p = b.pts;

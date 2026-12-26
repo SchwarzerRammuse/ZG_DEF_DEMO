@@ -6,6 +6,8 @@
 
 > **当前进度总览与下一阶段计划（V3.7 → V4.2）**：见 [`下一步开发计划.md`](下一步开发计划.md) 开头的「最新现状总览（V3.8 · 2026-12-23）」与「下一阶段开发计划（V3.7 → V4.2，采纳 WorkBuddy Reviewer 两轮评审修订）」；另见根目录 [`红圈片区城市设计导则.md`](红圈片区城市设计导则.md)；本文档下方按版本倒序保留每版改动说明。
 >
+> **V4.5 C2 第 1 批进度（2026-12-26）**：C5a 地形骨架已收口，C2 第 1 批落地——① 自流井老街 301 栋逐栋 13 点轮廓采样落位：231 栋石砌台基 + 70 栋吊脚（轮廓起伏 0..4.88 m、台基 0.56..5.44 m、残差 0、覆盖 100%）；② 通用建筑落位改加密采样（顶点+边中点+中心内点），`process-terrain` 在 10 m hi 窗口内重算/清理临水 `b.y`（12 set / 152 stale removed，地形哈希未变）；③ `tools/terrain-hi.mjs` 统一旧 55 m 口径工具到 `terrainHi`（`nat-eng-gate`/`cliff-diagnose`/`cliff-handoff-c5`/`pad-diff-probe` r40）；④ R34 的 4 条 P3 全部销账（r40 分行、混合口径面积加权 20.4%、C6 湖内/湖岸备忘）。实测：`verify:ground` GATE OK（`zilaostreet manual` 已销账）、`district-gate --gate` OK（相关 0.9944 / RMSE 1.75 m / 北山 63.8 m）、`check` 全绿、`smoke` 8/8、构建 stamp `faaad175d8d9141b`；`nat-eng-gate` 仍为既有 FAIL 挂账。截图见 `C2_自流井老街台地截图/`。用户新增约束：后续建筑/模型须参考当地实景，彩灯公园内部结构（湖上风雨长廊/石拱桥、解放纪念塔、环湖步道/码头/亭台）列入 C3 优先精修。详见 `模范街区地形建筑研究_2026-12-26.md`、`红圈片区城市设计导则.md` §1.1 与 `workbuddy/进度主文件.md`。
+
 > **协作与技能**：项目根目录 `workbuddy/` 为 Review 助手（WorkBuddy）的评审与指导工作区（`reviews/评审意见_*.md`、`reviews/指导_豆包work_*.md`、`进度主文件.md`、`skills/`）；开发侧技能在 [`zigong-game/skills/`](zigong-game/skills/SKILLS.md)（自有 4 个流程技能 + `external/` 8 个引入的开源 gamedev 技能），其他 session 接手先读 `zigong-game/skills/SKILLS.md`。约定：每轮任务结束都同步更新本文件与 `下一步开发计划.md`。
 
 > **V3.8.1 纠错备注（2026-12-23，采纳 R3 评审）**：本节 ② 中「沿 waters 中线 w/2+40 m 走廊 + 水域格子膨胀半格」「水域 49.5%→0.0%」「0.8 m 驳岸基座」「红圈压平率 10.4% 达标」均已由 V3.8.1 修正/撤回（改为：仅 water 多边形相交网格单元水节点 + 岸角 0.1 m，基准面 296.1 m，最低台面 0.8 m 仅 x>−6000；水域 h>0.15 0.1%；压平率新口径（排除水域 h<1.0）红圈 33.5%）；本节 ④ 的「GPU 无头 5.8 s / 60 fps」来自被截断的 HUD，已撤回，改用 `npm run perf` 真实 rAF 数字（见 V3.8.1 章节）。

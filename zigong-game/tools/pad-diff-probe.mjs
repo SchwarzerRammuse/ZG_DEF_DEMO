@@ -76,22 +76,40 @@ for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
 }
 
 // ---- 地标：中心高程 / r40 起伏 / 0 m 圆盘 ----
+// C2（P3-R34-1）：r40 改按 10 m terrainHi 节点枚举（完整落入 hi 窗口的地标），与 check-stats [地标 r40·10m] 同口径；
+// 窗口外仍按 55 m 底图节点并显式标注 55m，不再用 55m 格点冒充 r40 验收值。
+const hiG = T.hi || null;
+const hiX1 = hiG ? hiG.x0 + (hiG.nx - 1) * hiG.dx : 0;
+const hiZ1 = hiG ? hiG.z0 + (hiG.nz - 1) * hiG.dz : 0;
 const lms = [];
 for (const l of LANDMARKS) {
   let mn = 1e9, mx = -1e9, lowR = 0, nR = 0;
   const R = l.r;
-  const i0 = Math.max(0, Math.floor((l.x - R - T.x0) / T.dx)), i1 = Math.min(nx - 1, Math.ceil((l.x + R - T.x0) / T.dx));
-  const j0 = Math.max(0, Math.floor((l.z - R - T.z0) / T.dz)), j1 = Math.min(nz - 1, Math.ceil((l.z + R - T.z0) / T.dz));
-  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-    const x = T.x0 + i * T.dx, z = T.z0 + j * T.dz, dd = Math.hypot(x - l.x, z - l.z);
-    const h = Hr[j * nx + i];
-    if (dd <= 40) { if (h < mn) mn = h; if (h > mx) mx = h; }
-    if (dd <= R) { nR++; if (h < 0.05) lowR++; }
+  const useHi = !!hiG && l.x - 40 >= hiG.x0 && l.x + 40 <= hiX1 && l.z - 40 >= hiG.z0 && l.z + 40 <= hiZ1;
+  if (useHi) {
+    const i0 = Math.max(0, Math.floor((l.x - 40 - hiG.x0) / hiG.dx)), i1 = Math.min(hiG.nx - 1, Math.ceil((l.x + 40 - hiG.x0) / hiG.dx));
+    const j0 = Math.max(0, Math.floor((l.z - 40 - hiG.z0) / hiG.dz)), j1 = Math.min(hiG.nz - 1, Math.ceil((l.z + 40 - hiG.z0) / hiG.dz));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = hiG.x0 + i * hiG.dx, z = hiG.z0 + j * hiG.dz, dd = Math.hypot(x - l.x, z - l.z);
+      if (dd > R) continue;
+      const h = sampleTerrain(T, x, z);
+      if (dd <= 40) { if (h < mn) mn = h; if (h > mx) mx = h; }
+      nR++; if (h < 0.05) lowR++;
+    }
+  } else {
+    const i0 = Math.max(0, Math.floor((l.x - R - T.x0) / T.dx)), i1 = Math.min(nx - 1, Math.ceil((l.x + R - T.x0) / T.dx));
+    const j0 = Math.max(0, Math.floor((l.z - R - T.z0) / T.dz)), j1 = Math.min(nz - 1, Math.ceil((l.z + R - T.z0) / T.dz));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = T.x0 + i * T.dx, z = T.z0 + j * T.dz, dd = Math.hypot(x - l.x, z - l.z);
+      if (dd > R) continue;
+      const h = sampleTerrain(T, x, z);
+      if (dd <= 40) { if (h < mn) mn = h; if (h > mx) mx = h; }
+      nR++; if (h < 0.05) lowR++;
+    }
   }
-  // center：取最近节点
-  const ci = Math.round((l.x - T.x0) / T.dx), cj = Math.round((l.z - T.z0) / T.dz);
-  const cH = Hr[cj * nx + ci];
-  lms.push({ id: l.id, centerH: +cH.toFixed(2), r40Min: +mn.toFixed(2), r40Max: +mx.toFixed(2), r40Range: +(mx - mn).toFixed(2), rLowFracPct: +(100 * lowR / Math.max(1, nR)).toFixed(0), zeroDisc: mx < 0.05 });
+  if (mn > mx) { mn = 0; mx = 0; }
+  const cH = sampleTerrain(T, l.x, l.z);
+  lms.push({ id: l.id, centerH: +cH.toFixed(2), r40Min: +mn.toFixed(2), r40Max: +mx.toFixed(2), r40Range: +(mx - mn).toFixed(2), r40Source: useHi ? '10m-hi' : '55m-base', rLowFracPct: +(100 * lowR / Math.max(1, nR)).toFixed(0), zeroDisc: mx < 0.05 });
 }
 const zeroDiscs = lms.filter((l) => l.zeroDisc).map((l) => l.id);
 
@@ -126,6 +144,8 @@ else {
   console.log(`最大削低 ${out.diff.maxCutM} m @ (${maxCutAt})：${out.diff.maxCutFrom} → ${out.diff.maxCutTo} m；最大抬升 ${out.diff.maxFillM} m @ (${maxFillAt})`);
   console.log(`0 m 干地：运行时 ${zeroRun} 节点 ${out.zeroDry.runKm2} km²（数据侧 ${zeroData} 节点 ${out.zeroDry.dataKm2} km²；水域 ${out.zeroDry.waterKm2} km² → ${out.zeroDry.ratio}×）；红圈 ${zeroRunRed} 节点；贡井/艾叶 600 m 内 ${zeroRunGJ}（数据 ${zeroDataGJ}）`);
   console.log(`0 m 圆盘地标 ${out.zeroDiscCount} 处：${zeroDiscs.join(', ') || '无'}`);
-  console.log('地标 r40 起伏：' + lms.map((l) => `${l.id} ${l.r40Min}..${l.r40Max}`).join(' | '));
+  const hiL = lms.filter((l) => l.r40Source === '10m-hi'), loL = lms.filter((l) => l.r40Source !== '10m-hi');
+  console.log('地标 r40 起伏·10m hi：' + (hiL.length ? hiL.map((l) => `${l.id} ${l.r40Min}..${l.r40Max}`).join(' | ') : '无'));
+  console.log('地标 r40 起伏·55m 底图（仅参考，不作验收）：' + (loL.map((l) => `${l.id} ${l.r40Min}..${l.r40Max}`).join(' | ') || '无'));
   console.log(`写入 ${path.relative(root, OUT)}`);
 }
