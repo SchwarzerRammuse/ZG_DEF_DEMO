@@ -8,7 +8,7 @@ import { forEachTerrainCell } from '../core/terrain.js';
 // 新实现：先把多边形三角化，再把每个三角形按地形格矩形裁剪、再按格内对角线（b–c）裁成两块，
 // 每块都落在单个地形三角形内，顶点取该三角面上的精确高程 → 与地形严格平行，且三角面数反而更少。
 export function buildConformalPolygons(list, y, colorFn, material, { THREE, TERR, drapeCut }) {
-  const pos = [], nor = [], col = [], idx = [];
+  const pos = [], nor = [], col = [], uv = [], idx = [];
   const tri = (a, b, c) => {
     const ny = (pos[b * 3 + 2] - pos[a * 3 + 2]) * (pos[c * 3] - pos[a * 3]) - (pos[b * 3] - pos[a * 3]) * (pos[c * 3 + 2] - pos[a * 3 + 2]);
     if (ny >= 0) idx.push(a, b, c); else idx.push(a, c, b);
@@ -21,7 +21,7 @@ export function buildConformalPolygons(list, y, colorFn, material, { THREE, TERR
     const b0 = pos.length / 3;
     for (const [u, v] of pts) {
       const x = X0 + u * g.dx, z = Z0 + v * g.dz;
-      pos.push(x, drapeCut(x, z, y), z); nor.push(0, 1, 0); col.push(cr, cg, cb);
+      pos.push(x, drapeCut(x, z, y), z); nor.push(0, 1, 0); col.push(cr, cg, cb); uv.push(x / 16, z / 16);
     }
     for (let q = 1; q + 1 < pts.length; q++) tri(b0, b0 + q, b0 + q + 1);
   };
@@ -54,6 +54,8 @@ export function buildConformalPolygons(list, y, colorFn, material, { THREE, TERR
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  // C3-A R38：世界坐标 UV，供绿地程序化地表贴图使用（无贴图材质无副作用）
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   const mesh = new THREE.Mesh(geo, material || new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   mesh.frustumCulled = false;

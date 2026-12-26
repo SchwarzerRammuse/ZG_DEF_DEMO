@@ -60,6 +60,37 @@ export function createTextures({ THREE, document }) {
     return t;
   }
 
+  // C3-A R38：绿地/公园贴地程序化地表（中性浅色底，乘顶点色后成草地；含草簇/枯草/落叶/土斑）
+  function makeGreenTexture() {
+    const c = makeCanvas(256, 256), x = c.getContext('2d');
+    x.fillStyle = '#d9decf'; x.fillRect(0, 0, 256, 256);
+    // 大尺度色块（草皮/枯黄/林下土斑）
+    for (let i = 0; i < 70; i++) {
+      const gx = Math.random() * 256, gy = Math.random() * 256, r = 10 + Math.random() * 30;
+      const grd = x.createRadialGradient(gx, gy, 1, gx, gy, r);
+      const k = Math.random();
+      const col = k < 0.45 ? '92,122,64' : k < 0.8 ? '150,146,88' : '112,98,72';
+      grd.addColorStop(0, `rgba(${col},${0.18 + Math.random() * 0.16})`); grd.addColorStop(1, `rgba(${col},0)`);
+      x.fillStyle = grd; x.fillRect(gx - r, gy - r, r * 2, r * 2);
+    }
+    // 草叶细笔触
+    for (let i = 0; i < 2600; i++) {
+      const g = 70 + Math.random() * 80 | 0;
+      x.strokeStyle = `rgba(${g},${g + 20},${g - 8},${0.22 + Math.random() * 0.3})`;
+      x.lineWidth = 0.8 + Math.random() * 0.8;
+      const px = Math.random() * 256, py = Math.random() * 256, a = Math.random() * Math.PI, L = 2 + Math.random() * 4;
+      x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * L, py + Math.sin(a) * L); x.stroke();
+    }
+    // 落叶/土粒
+    for (let i = 0; i < 320; i++) {
+      x.fillStyle = Math.random() < 0.5 ? 'rgba(128,104,62,.34)' : 'rgba(64,74,42,.30)';
+      x.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2.2, 1 + Math.random() * 1.8);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+    return t;
+  }
+
   function makeSignTexture(text, sub, bg, fg) {
     const W = 1024, H = 256;
     const c = makeCanvas(W, H), x = c.getContext('2d');
@@ -161,5 +192,5 @@ export function createTextures({ THREE, document }) {
     return t;
   }
 
-  return { makeCanvas, makeFacadeTextures, makeGroundTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture };
+  return { makeCanvas, makeFacadeTextures, makeGroundTexture, makeGreenTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture };
 }

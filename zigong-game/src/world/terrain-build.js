@@ -5,7 +5,7 @@ import { chunkStaticMesh, chunkingEnabled } from '../render/static-chunks.js';
 import { MATERIAL_IDS, tagMaterial } from '../render/material-id.js';
 import { forEachTerrainCell } from '../core/terrain.js';
 
-export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
+export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeGreenTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
   let waterMat = null;
   // V3.8.2 S1：地表分层深度策略（polygonOffset + renderOrder），消除多层贴地贴图的 z-fighting。
   // V4.5 B7：新增 clip-space 深度偏移替代方案（顶点着色器 gl_Position.z -= k_layer * gl_Position.w），
@@ -811,7 +811,9 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       m.frustumCulled = false; getScene().add(m);
     }
     // V3.8.2 S2：绿地/林地/公园改为「按地形格裁剪的严格共形贴地」（原递归细分实测穿插面积 56%~59%）
-    const addGreen = (list, y, colorFn, name) => { const m = buildConformalPolygons(list, y, colorFn); if (m) { m.name = name; m.receiveShadow = true; getScene().add(layerize(m, LAYER.green)); } };
+    // C3-A R38：绿地/公园由纯色片改为程序化地表贴图（UV 由 conformal 按世界坐标生成，顶点色做色相/明度调制）
+    const greenMat = new THREE.MeshLambertMaterial({ map: makeGreenTexture(), vertexColors: true, side: THREE.DoubleSide });
+    const addGreen = (list, y, colorFn, name) => { const m = buildConformalPolygons(list, y, colorFn, greenMat); if (m) { m.name = name; m.receiveShadow = true; getScene().add(layerize(m, LAYER.green)); } };
     if (DATA.parks.length) addGreen(DATA.parks, 0.06, () => [100, 180, 108], 'green-parks');
     if (DATA.greens.length) addGreen(DATA.greens, 0.05, (p) => (p.n ? [114, 180, 102] : [106, 176, 106]), 'green-greens');
     if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [84, 152, 96], 'green-forests');

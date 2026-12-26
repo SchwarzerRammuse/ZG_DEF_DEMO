@@ -60,7 +60,7 @@ if (THREE.ShaderChunk && typeof THREE.ShaderChunk.lights_pars_begin === 'string'
   else console.warn('[three180] lights_pars_begin 未匹配 r128 点光衰减补丁（可能 three 升级改了 shader 文本），夜景点光/爆炸闪光观感需复核');
 }
 
-const { makeCanvas, makeFacadeTextures, makeGroundTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture } = createTextures({ THREE, document });
+const { makeCanvas, makeFacadeTextures, makeGroundTexture, makeGreenTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture } = createTextures({ THREE, document });
 const { makeWaterMaterial, makeRoadMaterial } = createMaterials({ THREE, makeRoadTexture });
 const { makeFacadeMaterial } = createFacadeMaterial({ THREE, getNight: () => facadeNight });
 
@@ -450,7 +450,7 @@ let sampleHouse = null;   // V4.0 A5b：1 栋独立样板楼（默认不入 scen
 const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, getWaterMat, layerClipBias, setLayerBias, getLayerBias } = createTerrainBuild({
   chunkCuller,
   THREE, TERR, DATA, getScene: () => scene, terrSample, drapeCut, BR, getQuality: () => QUALITY, hash01, clamp, waterYFor, WATER_Y,
-  makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeUrbanTexture, makeWaterMaterial,
+  makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeGreenTexture, makeUrbanTexture, makeWaterMaterial,
   _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon,
 });
 
