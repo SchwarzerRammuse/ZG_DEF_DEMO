@@ -17,18 +17,18 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
     debrisMesh.frustumCulled = false;
     debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     getScene().add(debrisMesh);
-    for (let i = 0; i < DEBRIS_MAX; i++) debris.push({ alive: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), rot: new THREE.Euler(), rv: new THREE.Vector3(), sx: 1, sy: 1, sz: 1, life: 0, maxLife: 1, rest: false, delay: 0, landed: false, piece: false });
+    for (let i = 0; i < DEBRIS_MAX; i++) debris.push({ alive: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), rot: new THREE.Euler(), rv: new THREE.Vector3(), sx: 1, sy: 1, sz: 1, life: 0, maxLife: 1, rest: false, delay: 0, landed: false, piece: false, rid: 0 });
     const dummy = new THREE.Object3D(); dummy.scale.set(0, 0, 0); dummy.updateMatrix();
     for (let i = 0; i < DEBRIS_MAX; i++) debrisMesh.setMatrixAt(i, dummy.matrix);
     const c = new THREE.Color(0xffffff);
     for (let i = 0; i < DEBRIS_MAX; i++) debrisMesh.setColorAt(i, c);
   }
 
-  function spawnDebris(x, y, z, vx, vy, vz, sx, sy, sz, color, life) {
+  function spawnDebris(x, y, z, vx, vy, vz, sx, sy, sz, color, life, rid) {
     const d = debris[debrisCursor];
     const idx = debrisCursor;
     debrisCursor = (debrisCursor + 1) % DEBRIS_MAX;
-    d.alive = true; d.rest = false; d.delay = 0; d.landed = false; d.piece = false;
+    d.alive = true; d.rest = false; d.delay = 0; d.landed = false; d.piece = false; d.rid = rid || 0;
     d.pos.set(x, y, z); d.vel.set(vx, vy, vz);
     d.rot.set(Math.random() * TAU, Math.random() * TAU, Math.random() * TAU);
     d.rv.set(rand(-5, 5), rand(-5, 5), rand(-5, 5));
@@ -45,7 +45,7 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
     const o = opts || {};
     const idx = debrisCursor, d = debris[idx];
     debrisCursor = (debrisCursor + 1) % DEBRIS_MAX;
-    d.alive = true; d.rest = false; d.landed = false; d.piece = true;
+    d.alive = true; d.rest = false; d.landed = false; d.piece = true; d.rid = o.rid || 0;
     d.delay = o.delay || 0;
     d.pos.set(x, y, z);
     d.vel.set(o.vx || 0, o.vy || 0, o.vz || 0);
@@ -107,24 +107,29 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
     }
     if (any) debrisMesh.instanceMatrix.needsUpdate = true;
   }
-  // 重建/恢复时清掉件级落件（可选范围；不传则清全部件级落件）
-  function clearPieceDebris(x, z, r) {
+  // P2-R43-1：重建/恢复时清掉件级落件与碎屑——按栋 rid 优先（不受滑落距离影响），可选再按范围 x/z/r
+  function clearPieceDebris(x, z, r, rid) {
+    const byRid = Number.isFinite(rid) && rid > 0;
     const area = Number.isFinite(x) && Number.isFinite(z) && Number.isFinite(r);
     let any = false;
     for (let i = 0; i < DEBRIS_MAX; i++) {
       const d = debris[i];
-      if (!d.alive || !d.piece) continue;
-      if (area && Math.hypot(d.pos.x - x, d.pos.z - z) > r) continue;
+      if (!d.alive || (!d.piece && !d.rid)) continue;
+      const hitRid = byRid && d.rid === rid;
+      const hitArea = area && Math.hypot(d.pos.x - x, d.pos.z - z) <= r;
+      if (!hitRid && !hitArea) continue;
       d.alive = false; any = true;
       dummy.position.set(0, -999, 0); dummy.scale.set(0, 0, 0); dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); debrisMesh.setMatrixAt(i, dummy.matrix);
     }
     if (any) debrisMesh.instanceMatrix.needsUpdate = true;
   }
-  function debrisStats() {
+  function debrisStats(rid) {
+    const want = Number.isFinite(rid) && rid > 0 ? rid : 0;
     let alive = 0, rest = 0, pieces = 0, restingPieces = 0;
     for (let i = 0; i < DEBRIS_MAX; i++) {
       const d = debris[i];
       if (!d.alive) continue;
+      if (want && d.rid !== want) continue;
       alive++; if (d.rest) rest++;
       if (d.piece) { pieces++; if (d.rest) restingPieces++; }
     }

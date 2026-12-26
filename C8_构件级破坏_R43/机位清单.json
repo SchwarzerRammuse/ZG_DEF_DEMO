@@ -33,23 +33,25 @@
   "probe": "__zgCtl.restorePieces(cx, cz)（index 备份回填 + resetPieces，与 01 逐像素一致）"
  },
  {
-  "file": "05_AB_件级_on.png",
+  "file": "05a_AB_件级_on.png",
   "cam": "-3650,190,1560",
   "target": "-3650,0,860",
-  "q": "autostart=1&clean=1&time=1&nolock=1&freeze=1&pieces=1"
+  "q": "autostart=1&clean=1&time=1&nolock=1&freeze=1&pieces=1",
+  "note": "P1-R43-1 修复后重拍（dist stamp 8154c504cbdc2a03）：平屋顶顶面绕序翻正"
  },
  {
   "file": "05b_AB_整面quad_off.png",
   "cam": "-3650,190,1560",
   "target": "-3650,0,860",
-  "q": "autostart=1&clean=1&time=1&nolock=1&freeze=1&pieces=0"
+  "q": "autostart=1&clean=1&time=1&nolock=1&freeze=1&pieces=0",
+  "note": "P1-R43-1 修复后重拍（dist stamp 8154c504cbdc2a03）"
  },
  {
   "file": "05_AB差异热图_俯视.png",
   "口径": "逐像素 max(|ΔR|,|ΔG|,|ΔB|)；红 diff>32，黄 8..32",
-  "over8": "0.85%",
-  "over32": "0.59%",
-  "max": 220,
-  "归因": "楼板进入阴影 pass 改变阴影深度图（关楼板后 over8 → 0.033%）+ 细分顶点 1 ulp 导致窗格 AA 边重采样"
+  "over8": "0.055%（505 px）",
+  "over32": "53 px",
+  "max": 83,
+  "归因": "P1-R43-1 修复后：平屋顶顶面绕序翻正，两模式屋顶均显示屋顶本色（WB 机位 (-3900,130,1172)→(-3900,40,1170) 像素 (540,300)：on=off=[220,220,220]）；残余差异为件级楼板进入阴影 pass 与细分顶点 1 ulp 窗格 AA 边重采样"
  }
 ]

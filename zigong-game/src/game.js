@@ -1386,7 +1386,7 @@ async function boot() {
     buildingBatches: () => clusterStats(),   // V4.0 B1：建筑基础 tile / 隐藏建筑 / 72 m cell overlay
     // V4.5 C8：件级破坏探针（只读统计 / 楼内件分布 / 可重复脚本化拆楼）
     pieceStats: () => pieceStats(),
-    pieceFx: () => debrisStats(),   // V4.6 C8-C：落件/碎屑池统计（alive/rest/pieces/restingPieces）
+    pieceFx: (rid) => debrisStats(rid),   // V4.6 C8-C：落件/碎屑池统计（可选 rid 按栋过滤；alive/rest/pieces/restingPieces）
     pieces: (x, z, r) => pieceInfo(
       Number.isFinite(x) ? x : (player ? player.pos.x : 0),
       Number.isFinite(z) ? z : (player ? player.pos.z : 0),
@@ -1432,7 +1432,7 @@ async function boot() {
       if (!b) return { ok: false, reason: 'no-building' };
       b.alive = true; b.hp = b.hpMax; b.stage = 0;
       restoreBuilding(b);
-      clearPieceDebris(px, pz, 40);
+      clearPieceDebris(px, pz, 40, b.rid);   // P2-R43-1：按栋 rid 清落件（不受坡地滑落 >40 m 影响）
       markClusterDirty(b);
       flushDirtyClusters(8);
       const it = pieceInfo(px, pz, 1).find((s) => s.rid === b.rid);

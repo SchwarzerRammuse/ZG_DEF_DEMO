@@ -124,7 +124,7 @@ function spawnPieceDebris(b, res) {
     const vy = levels > 0 ? rand(-0.4, 0.5) : rand(0.6, 2.4);
     const spin = levels > 0 ? rand(0.45, 1.8) : rand(1.4, 3.4);
     spawnPieceFall(px, py, pz, sx, sy, sz, col, {
-      delay, vx, vy, vz, ry,
+      delay, vx, vy, vz, ry, rid: b.rid,
       rvx: rand(-spin, spin), rvy: rand(-spin * 0.5, spin * 0.5), rvz: rand(-spin, spin),
       life: rand(26, 40),
     });
@@ -164,7 +164,7 @@ function spawnPieceDebris(b, res) {
     const s = centers[i % cap];
     const sz = clamp(s[3] * 0.16, 0.35, 1.4);
     const col = s[5] === 1 || s[5] === 2 ? [168, 166, 160] : c;
-    spawnDebris(s[0], s[1], s[2], rand(-3.4, 3.4), rand(0.6, 3.4), rand(-3.4, 3.4), sz * rand(0.8, 1.4), sz, sz * rand(0.8, 1.4), col, rand(2.4, 4.2));
+    spawnDebris(s[0], s[1], s[2], rand(-3.4, 3.4), rand(0.6, 3.4), rand(-3.4, 3.4), sz * rand(0.8, 1.4), sz, sz * rand(0.8, 1.4), col, rand(2.4, 4.2), b.rid);
   }
   // 3) 尘土/烟
   const s0 = centers[0];
@@ -262,6 +262,7 @@ function destroyBuilding(b) {
 function rebuildNearby(radius) {
   let touched = 0;
   const seen = new Set();
+  const rids = new Set();
   const gx0 = Math.floor((getPlayer().pos.x - radius) / CELL), gx1 = Math.floor((getPlayer().pos.x + radius) / CELL);
   const gz0 = Math.floor((getPlayer().pos.z - radius) / CELL), gz1 = Math.floor((getPlayer().pos.z + radius) / CELL);
   for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
@@ -273,6 +274,7 @@ function rebuildNearby(radius) {
       if (Math.hypot(b.cx - getPlayer().pos.x, b.cz - getPlayer().pos.z) > radius) continue;
       if (!b.alive || b.stage > 0 || b.hp < b.hpMax) {
         b.alive = true; b.hp = b.hpMax; b.stage = 0;
+        if (b._pieces) rids.add(b.rid);
         markClusterDirty(b); touched++;
       }
     }
@@ -281,7 +283,10 @@ function rebuildNearby(radius) {
   let n = 0;
   for (const cl of Array.from(dirtyClusters)) { buildClusterMesh(cl); dirtyClusters.delete(cl); if (++n > 60) break; }
   if (touched) {
-    if (clearPieceDebris) clearPieceDebris(getPlayer().pos.x, getPlayer().pos.z, radius + 12);
+    if (clearPieceDebris) {
+      clearPieceDebris(getPlayer().pos.x, getPlayer().pos.z, radius + 12);
+      for (const rid of rids) clearPieceDebris(0, 0, 0, rid);   // 按栋清（滑出范围外的同栋落件）
+    }
     toast(`街区已重建 · 修复 ${touched} 栋建筑`, 'mint');
     for (let i = 0; i < 6; i++) {
       const dx = getPlayer().pos.x + rand(-radius * 0.5, radius * 0.5), dz = getPlayer().pos.z + rand(-radius * 0.5, radius * 0.5);

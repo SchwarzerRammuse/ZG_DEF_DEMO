@@ -8232,6 +8232,9 @@ vec3 winGlow = vec3(0.0);
   var PIECE_COLLAPSE_RATIO = 0.649;
   var PIECE_HIT_LIMIT = 40;
   var PIECE_MIN_FLOOR_H = 1.2;
+  function roofTriFacingUp(ax, az, bx, bz, cx, cz) {
+    return (bx - ax) * (cz - az) - (bz - az) * (cx - ax) < 0;
+  }
   function createClusterGeometry({ THREE: THREE2, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, clusters, dirtyClusters, spatialIndex }) {
     function roofQuad(A, p0, p1, p2, p3, nx, ny, nz, r, g, b) {
       const base = A.pos.length / 3;
@@ -8630,8 +8633,7 @@ vec3 winGlow = vec3(0.0);
             for (const f of faces) {
               const a = f[0], bb = f[1], d = f[2];
               const ax = p[a * 2], az = p[a * 2 + 1], bx = p[bb * 2], bz = p[bb * 2 + 1], cx2 = p[d * 2], cz2 = p[d * 2 + 1];
-              const cross = (bx - ax) * (cz2 - az) - (bz - az) * (cx2 - ax);
-              if (cross > 0) R.idx.push(rb0 + a, rb0 + bb, rb0 + d);
+              if (roofTriFacingUp(ax, az, bx, bz, cx2, cz2)) R.idx.push(rb0 + a, rb0 + bb, rb0 + d);
               else R.idx.push(rb0 + a, rb0 + d, rb0 + bb);
             }
           } else {
@@ -8641,7 +8643,9 @@ vec3 winGlow = vec3(0.0);
             const cc = rb0 + n;
             for (let i = 0; i < n; i++) {
               const j = (i + 1) % n;
-              R.idx.push(rb0 + j, rb0 + i, cc);
+              const ax = p[i * 2], az = p[i * 2 + 1], bx = p[j * 2], bz = p[j * 2 + 1];
+              if (roofTriFacingUp(ax, az, bx, bz, b.cx, b.cz)) R.idx.push(rb0 + i, rb0 + j, cc);
+              else R.idx.push(rb0 + j, rb0 + i, cc);
             }
           }
         }
@@ -16943,7 +16947,7 @@ vec3 winGlow = vec3(0.0);
       debrisMesh.frustumCulled = false;
       debrisMesh.instanceMatrix.setUsage(THREE2.DynamicDrawUsage);
       getScene().add(debrisMesh);
-      for (let i = 0; i < DEBRIS_MAX; i++) debris.push({ alive: false, pos: new THREE2.Vector3(), vel: new THREE2.Vector3(), rot: new THREE2.Euler(), rv: new THREE2.Vector3(), sx: 1, sy: 1, sz: 1, life: 0, maxLife: 1, rest: false, delay: 0, landed: false, piece: false });
+      for (let i = 0; i < DEBRIS_MAX; i++) debris.push({ alive: false, pos: new THREE2.Vector3(), vel: new THREE2.Vector3(), rot: new THREE2.Euler(), rv: new THREE2.Vector3(), sx: 1, sy: 1, sz: 1, life: 0, maxLife: 1, rest: false, delay: 0, landed: false, piece: false, rid: 0 });
       const dummy2 = new THREE2.Object3D();
       dummy2.scale.set(0, 0, 0);
       dummy2.updateMatrix();
@@ -16951,7 +16955,7 @@ vec3 winGlow = vec3(0.0);
       const c = new THREE2.Color(16777215);
       for (let i = 0; i < DEBRIS_MAX; i++) debrisMesh.setColorAt(i, c);
     }
-    function spawnDebris(x, y, z, vx, vy, vz, sx, sy, sz, color, life) {
+    function spawnDebris(x, y, z, vx, vy, vz, sx, sy, sz, color, life, rid) {
       const d = debris[debrisCursor];
       const idx = debrisCursor;
       debrisCursor = (debrisCursor + 1) % DEBRIS_MAX;
@@ -16960,6 +16964,7 @@ vec3 winGlow = vec3(0.0);
       d.delay = 0;
       d.landed = false;
       d.piece = false;
+      d.rid = rid || 0;
       d.pos.set(x, y, z);
       d.vel.set(vx, vy, vz);
       d.rot.set(Math.random() * TAU, Math.random() * TAU, Math.random() * TAU);
@@ -16983,6 +16988,7 @@ vec3 winGlow = vec3(0.0);
       d.rest = false;
       d.landed = false;
       d.piece = true;
+      d.rid = o.rid || 0;
       d.delay = o.delay || 0;
       d.pos.set(x, y, z);
       d.vel.set(o.vx || 0, o.vy || 0, o.vz || 0);
@@ -17068,13 +17074,16 @@ vec3 winGlow = vec3(0.0);
       }
       if (any) debrisMesh.instanceMatrix.needsUpdate = true;
     }
-    function clearPieceDebris(x, z, r) {
+    function clearPieceDebris(x, z, r, rid) {
+      const byRid = Number.isFinite(rid) && rid > 0;
       const area = Number.isFinite(x) && Number.isFinite(z) && Number.isFinite(r);
       let any = false;
       for (let i = 0; i < DEBRIS_MAX; i++) {
         const d = debris[i];
-        if (!d.alive || !d.piece) continue;
-        if (area && Math.hypot(d.pos.x - x, d.pos.z - z) > r) continue;
+        if (!d.alive || !d.piece && !d.rid) continue;
+        const hitRid = byRid && d.rid === rid;
+        const hitArea = area && Math.hypot(d.pos.x - x, d.pos.z - z) <= r;
+        if (!hitRid && !hitArea) continue;
         d.alive = false;
         any = true;
         dummy.position.set(0, -999, 0);
@@ -17085,11 +17094,13 @@ vec3 winGlow = vec3(0.0);
       }
       if (any) debrisMesh.instanceMatrix.needsUpdate = true;
     }
-    function debrisStats() {
+    function debrisStats(rid) {
+      const want = Number.isFinite(rid) && rid > 0 ? rid : 0;
       let alive = 0, rest = 0, pieces = 0, restingPieces = 0;
       for (let i = 0; i < DEBRIS_MAX; i++) {
         const d = debris[i];
         if (!d.alive) continue;
+        if (want && d.rid !== want) continue;
         alive++;
         if (d.rest) rest++;
         if (d.piece) {
@@ -18412,6 +18423,7 @@ vec3 winGlow = vec3(0.0);
           vy,
           vz,
           ry,
+          rid: b.rid,
           rvx: rand(-spin, spin),
           rvy: rand(-spin * 0.5, spin * 0.5),
           rvz: rand(-spin, spin),
@@ -18466,7 +18478,7 @@ vec3 winGlow = vec3(0.0);
         const s = centers[i % cap];
         const sz = clamp(s[3] * 0.16, 0.35, 1.4);
         const col = s[5] === 1 || s[5] === 2 ? [168, 166, 160] : c;
-        spawnDebris(s[0], s[1], s[2], rand(-3.4, 3.4), rand(0.6, 3.4), rand(-3.4, 3.4), sz * rand(0.8, 1.4), sz, sz * rand(0.8, 1.4), col, rand(2.4, 4.2));
+        spawnDebris(s[0], s[1], s[2], rand(-3.4, 3.4), rand(0.6, 3.4), rand(-3.4, 3.4), sz * rand(0.8, 1.4), sz, sz * rand(0.8, 1.4), col, rand(2.4, 4.2), b.rid);
       }
       const s0 = centers[0];
       if (s0) spawnDust(s0[0], Math.max(by + 0.5, s0[1]), s0[2], clamp(Math.max(3.5, Math.min(res.removed, 40) * 0.3), 3.5, 11));
@@ -18562,6 +18574,7 @@ vec3 winGlow = vec3(0.0);
     function rebuildNearby(radius) {
       let touched = 0;
       const seen = /* @__PURE__ */ new Set();
+      const rids = /* @__PURE__ */ new Set();
       const gx0 = Math.floor((getPlayer().pos.x - radius) / CELL), gx1 = Math.floor((getPlayer().pos.x + radius) / CELL);
       const gz0 = Math.floor((getPlayer().pos.z - radius) / CELL), gz1 = Math.floor((getPlayer().pos.z + radius) / CELL);
       for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
@@ -18576,6 +18589,7 @@ vec3 winGlow = vec3(0.0);
             b.alive = true;
             b.hp = b.hpMax;
             b.stage = 0;
+            if (b._pieces) rids.add(b.rid);
             markClusterDirty(b);
             touched++;
           }
@@ -18588,7 +18602,10 @@ vec3 winGlow = vec3(0.0);
         if (++n > 60) break;
       }
       if (touched) {
-        if (clearPieceDebris) clearPieceDebris(getPlayer().pos.x, getPlayer().pos.z, radius + 12);
+        if (clearPieceDebris) {
+          clearPieceDebris(getPlayer().pos.x, getPlayer().pos.z, radius + 12);
+          for (const rid of rids) clearPieceDebris(0, 0, 0, rid);
+        }
         toast(`\u8857\u533A\u5DF2\u91CD\u5EFA \xB7 \u4FEE\u590D ${touched} \u680B\u5EFA\u7B51`, "mint");
         for (let i = 0; i < 6; i++) {
           const dx = getPlayer().pos.x + rand(-radius * 0.5, radius * 0.5), dz = getPlayer().pos.z + rand(-radius * 0.5, radius * 0.5);
@@ -20987,8 +21004,8 @@ void main(){
         // V4.0 B1：建筑基础 tile / 隐藏建筑 / 72 m cell overlay
         // V4.5 C8：件级破坏探针（只读统计 / 楼内件分布 / 可重复脚本化拆楼）
         pieceStats: () => pieceStats(),
-        pieceFx: () => debrisStats(),
-        // V4.6 C8-C：落件/碎屑池统计（alive/rest/pieces/restingPieces）
+        pieceFx: (rid) => debrisStats(rid),
+        // V4.6 C8-C：落件/碎屑池统计（可选 rid 按栋过滤；alive/rest/pieces/restingPieces）
         pieces: (x, z, r) => pieceInfo(
           Number.isFinite(x) ? x : player ? player.pos.x : 0,
           Number.isFinite(z) ? z : player ? player.pos.z : 0,
@@ -21044,7 +21061,7 @@ void main(){
           b.hp = b.hpMax;
           b.stage = 0;
           restoreBuilding(b);
-          clearPieceDebris(px, pz, 40);
+          clearPieceDebris(px, pz, 40, b.rid);
           markClusterDirty(b);
           flushDirtyClusters(8);
           const it = pieceInfo(px, pz, 1).find((s) => s.rid === b.rid);

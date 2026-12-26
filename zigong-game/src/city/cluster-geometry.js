@@ -12,6 +12,11 @@ const PIECE_MAX_BAYS = 10;        // 单面最多开间数
 const PIECE_COLLAPSE_RATIO = 0.649;   // left/counts 低于该值 → 该层及以上坍塌（对标 structural-stress）
 const PIECE_HIT_LIMIT = 40;       // 冲击累计阈值：每件折合 40 点冲击（hit ≥ counts×40 同样触发坍塌）
 const PIECE_MIN_FLOOR_H = 1.2;    // 层高下限，防止 floorH 异常导致层数爆炸
+// P1-R43-1：平屋顶三角朝向判定（x,z 平面；法线 +Y ⇔ 2D 叉积 (B-A)×(C-A) < 0）。
+// 导出纯函数供 tools/c8-regress.mjs 直接核对三角化主分支与扇形兜底分支的绕序口径。
+export function roofTriFacingUp(ax, az, bx, bz, cx, cz) {
+  return (bx - ax) * (cz - az) - (bz - az) * (cx - ax) < 0;
+}
 export function createClusterGeometry({ THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, clusters, dirtyClusters, spatialIndex }) {
   // ---------- 屋顶几何辅助（roofMat 顶点色，全部并入 cluster 的第二组材质）----------
   function roofQuad(A, p0, p1, p2, p3, nx, ny, nz, r, g, b) {
@@ -322,13 +327,16 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
           for (const f of faces) {
             const a = f[0], bb = f[1], d = f[2];
             const ax = p[a * 2], az = p[a * 2 + 1], bx = p[bb * 2], bz = p[bb * 2 + 1], cx2 = p[d * 2], cz2 = p[d * 2 + 1];
-            const cross = (bx - ax) * (cz2 - az) - (bz - az) * (cx2 - ax);
-            if (cross > 0) R.idx.push(rb0 + a, rb0 + bb, rb0 + d); else R.idx.push(rb0 + a, rb0 + d, rb0 + bb);
+            if (roofTriFacingUp(ax, az, bx, bz, cx2, cz2)) R.idx.push(rb0 + a, rb0 + bb, rb0 + d); else R.idx.push(rb0 + a, rb0 + d, rb0 + bb);
           }
         } else {
           R.pos.push(b.cx, h, b.cz); R.nor.push(0, 1, 0); R.col.push(rr, rg, rb);
           const cc = rb0 + n;
-          for (let i = 0; i < n; i++) { const j = (i + 1) % n; R.idx.push(rb0 + j, rb0 + i, cc); }
+          for (let i = 0; i < n; i++) {
+            const j = (i + 1) % n;
+            const ax = p[i * 2], az = p[i * 2 + 1], bx = p[j * 2], bz = p[j * 2 + 1];
+            if (roofTriFacingUp(ax, az, bx, bz, b.cx, b.cz)) R.idx.push(rb0 + i, rb0 + j, cc); else R.idx.push(rb0 + j, rb0 + i, cc);
+          }
         }
       }
       // ---- 屋顶附属物（女儿墙 / 楼梯间 / 水箱 / 空调 / 广告牌 / 排风 / 高楼收分塔冠）----
