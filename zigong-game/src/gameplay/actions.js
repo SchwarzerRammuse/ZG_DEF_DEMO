@@ -154,7 +154,11 @@ function spawnPieceDebris(b, res) {
       else if (dx < 0.25 && dz >= 0.25) { sx = 0.22; sy = Math.max(0.5, dy); sz = dz; }
       else if (dz < 0.25 && dx >= 0.25) { sx = dx; sy = Math.max(0.5, dy); sz = 0.22; }
       else { sx = Math.max(0.3, dx); sy = Math.max(0.5, dy); sz = Math.max(0.3, dz); }
-      const col = [Math.round(c[0] * 0.92), Math.round(c[1] * 0.92), Math.round(c[2] * 0.92)];
+      // R46（P3-R43-2 收尾）：落件墙板按立面近似——部分块取玻璃蓝灰（模拟带窗墙面碎裂混色），其余取接近立面受光后的墙色
+      const glassBit = (i % 5 === 4);
+      const col = glassBit
+        ? [Math.round(52 + c[0] * 0.08), Math.round(74 + c[1] * 0.06), Math.round(92 + c[2] * 0.04)]
+        : [Math.min(255, Math.round(c[0] * 1.03)), Math.min(255, Math.round(c[1] * 1.03)), Math.min(255, Math.round(c[2] * 1.03))];
       addFall(cx, cy, cz, sx, sy, sz, col, ry, l, 0);
     }
   }

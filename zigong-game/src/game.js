@@ -63,6 +63,7 @@ if (THREE.ShaderChunk && typeof THREE.ShaderChunk.lights_pars_begin === 'string'
 const { makeCanvas, makeFacadeTextures, makeFacadeAtlas, makeSignAtlas, ZG_SIGN_LIST, makeGroundTexture, makeGreenTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture } = createTextures({ THREE, document });
 const facadeAtlas = makeFacadeAtlas();
 const signAtlas = makeSignAtlas();
+window.__zgSignAtlas = signAtlas; window.__zgFacadeAtlas = facadeAtlas;
 const { makeWaterMaterial, makeRoadMaterial } = createMaterials({ THREE, makeRoadTexture });
 const { makeFacadeMaterial } = createFacadeMaterial({ THREE, getNight: () => facadeNight, facadeAtlas, signAtlas });
 
@@ -131,7 +132,7 @@ function drapeCut(x, z, base) {
   return ty;
 }
 // V3.8.2 S2：地标地形压平保护半径（镜像 tools/landmarks.mjs 的 r 字段；check-landmarks.mjs 会校验二者一致）
-const LM_R = { caideng: 110, salt: 74, shenhai: 64, dinomuseum: 104, fangte: 134, lanternworld: 150, nanhu: 112, laoyan: 88, ziliujing: 78, gongjing: 96, zhangboqing: 72, aiye: 72, wangyemiao: 58, cldmuseum: 56, zilaostreet: 48 };
+const LM_R = { caideng: 110, salt: 74, shenhai: 64, dinomuseum: 104, fangte: 134, lanternworld: 150, nanhu: 112, laoyan: 88, ziliujing: 78, gongjing: 96, zhangboqing: 72, aiye: 72, wangyemiao: 58, cldmuseum: 56, zilaostreet: 48, hospital: 150 };
 const PAD_BASE = {};   // V4.0 A3：各地标落位高程（数据侧 landmarkPads[].base；pad:false 的地标为其中心实际高程）
 const PAD_INFO = {};   // V4.0 A3：数据侧台地条目原样缓存 { pad, base, r }；落位时**显式**判断 pad，不用 0 的 falsy 语义
 // V4.0 A3：台地模式。默认 data = 读数据侧台地、运行时**不改地形**；runtime = 旧的运行时台地（仅负向验证用）；
@@ -305,7 +306,8 @@ const LM = [
   // V3.6 自流井区精修（坐标取自 OSM POI：王爷庙 / 中国彩灯博物馆）
   { id: 'wangyemiao', name: '王爷庙', x: -3625, z: 1198, desc: '釜溪河 · 盐运古庙' },
   { id: 'cldmuseum', name: '中国彩灯博物馆', x: -3759, z: 623, desc: '彩灯公园 · 宫灯造型' },
-  { id: 'zilaostreet', name: '自流井老街', x: -3560, z: 800, desc: '解放路 · 川南穿斗铺面' },
+  { id: 'zilaostreet', name: '自流井老街', x: -3560, z: 800, desc: '安全巷 · 川南传统民居' },
+  { id: 'hospital', name: '自贡市第一人民医院', x: -4200, z: 420, desc: '公园口院区 · 三甲综合医院' },
 ];
 const TIME_MODES = [
   { name: '黄昏', clock: '17:34', top: 0x263f86, horizon: 0xff9458, bottom: 0xb65a3c, sun: 0xffc98a, sunI: 0.84, skyH: 0xbcc4f0, groundH: 0x6a6058, hemiI: 0.94, fog: 0xd08a6c, near: 300, far: 3100, sunDir: [-0.6, 0.2, 0.34], sunVis: 1.0, night: 0.22, winNight: 0.0, cloudAmt: 0.9, cloudLit: 0xffb47e, cloudDark: 0x4c4674, haze: 0xff9c66, lamp: 1.0 },
@@ -420,8 +422,15 @@ const tmpV = null; // created after THREE loads (THREE is loaded as global)
 //  BUILDING RECORDS（已迁至 city/buildings.js：createBuildings({ DATA, clamp, pointInPoly })）
 // =====================================================================
 const effH = (b) => (b.alive ? b.h * (1 - 0.24 * b.stage) : 0);
+// R46：百度全景实拍店招街道段（signAtlas 16..31 起号/数量）——自由路 富安娜/富华家私/悠优家居/唯听/金大福/聚佛阁，解放路 亿家西门子/天立视，滨江路 铭扬婚庆/滨江茶楼，中华路 名小吃/灯会纪念品/盐都特产/便民药房
+const SIGN_ROAD_DEFS = { '自由路': [16, 6], '解放路': [22, 2], '滨江路': [24, 2], '中华路': [26, 4] };
+const signRoadSegs = [];
+for (const r of DATA.roads) {
+  const def = SIGN_ROAD_DEFS[r.n]; if (!def || !r.p) continue;
+  for (let i = 0; i + 3 < r.p.length; i += 2) signRoadSegs.push({ x1: r.p[i], z1: r.p[i + 1], x2: r.p[i + 2], z2: r.p[i + 3], base: def[0], count: def[1] });
+}
 const { buildClusterGeometry, buildAllBuildings, buildClusterMesh, resetBuildingBatches, markClusterDirty, flushDirtyClusters, clusterStats, updateBuildingLOD, withShadowCasters, buildingLodStats, lodEnabled, pieceDamage, collapseFrom, restoreBuilding, pieceStats, pieceInfo } = createClusterGeometry({
-  THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality: () => QUALITY, getFacadeMat: () => facadeMat, getRoofMat: () => roofMat, getScene: () => scene, clusters, dirtyClusters, spatialIndex,
+  THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality: () => QUALITY, getFacadeMat: () => facadeMat, getRoofMat: () => roofMat, getScene: () => scene, clusters, dirtyClusters, spatialIndex, signRoadSegs,
 });
 
 // =====================================================================
@@ -484,7 +493,7 @@ const { beamBetween, cylBetween, signPlane, makeChineseRoof, archShellGeo, doubl
 // 15 处地标生成已迁至 city/landmarks.js：createLandmarks({...})（buildLandmarkCaideng … buildLandmarkAiye）
 // 恐龙/玩家模型构建已迁至 actors/models.js：createActorModels({...})
 const { makeDinoModel, spawnRideableDino, makePlayerModel } = createActorModels({ THREE, box, findSpawnNear, groundNear, buildingAt, groundH, TAU, getScene: () => scene, getRideableDinos: () => rideableDinos });
-const { buildLandmarkCaideng, buildCaidengPark, buildLandmarkSalt, buildLandmarkShenhai, buildLandmarkDinoMuseum, buildLandmarkFangte, buildLandmarkLanternWorld, buildLandmarkNanhu, buildLandmarkLaoyan, buildLandmarkGov, buildLandmarkWangyemiao, buildLandmarkCldMuseum, buildLandmarkZiliujingOldStreet, buildLandmarkGongjing, buildLandmarkZhangGarden, buildLandmarkAiye } = createLandmarks({
+const { buildLandmarkCaideng, buildCaidengPark, buildLandmarkSalt, buildLandmarkShenhai, buildLandmarkDinoMuseum, buildLandmarkFangte, buildLandmarkLanternWorld, buildLandmarkNanhu, buildLandmarkLaoyan, buildLandmarkGov, buildLandmarkWangyemiao, buildLandmarkCldMuseum, buildLandmarkZiliujingOldStreet, buildLandmarkGongjing, buildLandmarkZhangGarden, buildLandmarkAiye, buildLandmarkHospital } = createLandmarks({
   THREE, DATA, LM, TAU, lerp, terrSample, window, setFerrisWheel: (v) => { ferrisWheel = v; },
   makeSign, makeCanvas, makeChineseRoof, signPlane, beamBetween, archShellGeo, doubleLambert,
   basicGlow, lambert, box, cyl, cylBetween, lmTexMat, PLANK_M, LATTICE_M, WOODWALL_M, STONE_TEX_M,
@@ -1276,6 +1285,7 @@ async function boot() {
   buildLandmarkWangyemiao(LM[12]);
   buildLandmarkCldMuseum(LM[13]);
   buildLandmarkZiliujingOldStreet(LM[14]);
+  buildLandmarkHospital(LM[15]);
   // B4 P3-R29-1：地标不透明材质补打 LANDMARK id（让 ID pass 覆盖 QA 可细分；透明光效仍不参与）
   let landmarkTagged = 0;
   for (const e of landmarkGroups) {

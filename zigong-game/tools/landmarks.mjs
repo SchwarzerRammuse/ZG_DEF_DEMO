@@ -17,6 +17,8 @@ export const LANDMARKS = [
   { id: 'wangyemiao', name: '王爷庙', x: -3625, z: 1198, r: 58, nb: 52, zone: '自流井' },
   { id: 'cldmuseum', name: '中国彩灯博物馆', x: -3759, z: 623, r: 56, nb: 46, zone: '自流井' },
   { id: 'zilaostreet', name: '自流井老街', x: -3560, z: 800, r: 48, nb: 38, zone: '自流井' },
+  // R46 实景还原：第 16 处地标 · 自贡市第一人民医院（公园口院区），坐标/体量见 tools/hospital-model.mjs
+  { id: 'hospital', name: '自贡市第一人民医院', x: -4200, z: 420, r: 150, nb: 140, zone: '自流井' },
 ];
 export const LM_BY_ID = Object.fromEntries(LANDMARKS.map((l) => [l.id, l]));
 // 旧接口兼容：[x, z, nbRadius] 列表

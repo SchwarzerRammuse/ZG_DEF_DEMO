@@ -1,5 +1,5 @@
 // 地标单一数据源校验（V3.8，可进 CI）：node tools/check-landmarks.mjs
-// 校验 tools/landmarks.mjs 的 15 处地标与以下各处的 id / 坐标 / 禁建半径一致：
+// 校验 tools/landmarks.mjs 的 16 处地标与以下各处的 id / 坐标 / 禁建半径一致：
 //   ① src/game.js 的 LM 数组（id / name / x / z）
 //   ② tools/build-data.mjs、tools/infill-ziliujing.mjs、tools/infill-blocks.mjs、tools/process-terrain.mjs 必须 import ./landmarks.mjs 且不得硬编码地标坐标数组
 //   ③ data/game-data.json 的 meta.counts.buildings 与 buildings.length 一致
@@ -14,13 +14,13 @@ let errors = 0;
 const err = (m) => { errors++; console.log('FAIL ' + m); };
 const ok = (m) => console.log('ok   ' + m);
 
-if (LANDMARKS.length !== 15) err(`landmarks.mjs 应有 15 处地标，实际 ${LANDMARKS.length}`);
+if (LANDMARKS.length !== 16) err(`landmarks.mjs 应有 16 处地标，实际 ${LANDMARKS.length}`);
 if (NOBUILD.length !== LANDMARKS.length) err('NOBUILD 长度与 LANDMARKS 不一致');
 for (const l of LANDMARKS) {
   if (!(l.x > -13100 && l.x < 7430 && l.z > -11100 && l.z < 8200)) err(`${l.id} 坐标越界 (${l.x}, ${l.z})`);
   if (!(l.r > 0 && l.nb > 0 && l.nb <= l.r)) err(`${l.id} 半径不合法 r=${l.r} nb=${l.nb}`);
 }
-if (!errors) ok('landmarks.mjs: 15 处地标字段合法');
+if (!errors) ok('landmarks.mjs: 16 处地标字段合法');
 
 // ① game.js LM 数组
 const gameSrc = fs.readFileSync(path.join(root, 'src', 'game.js'), 'utf8');

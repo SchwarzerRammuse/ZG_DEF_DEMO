@@ -17,7 +17,7 @@ const PIECE_MIN_FLOOR_H = 1.2;    // 层高下限，防止 floorH 异常导致�
 export function roofTriFacingUp(ax, az, bx, bz, cx, cz) {
   return (bx - ax) * (cz - az) - (bz - az) * (cx - ax) < 0;
 }
-export function createClusterGeometry({ THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, clusters, dirtyClusters, spatialIndex }) {
+export function createClusterGeometry({ THREE, buildings, effH, terrSample, clamp, hash01, qProfile, getQuality, getFacadeMat, getRoofMat, getScene, clusters, dirtyClusters, spatialIndex, signRoadSegs }) {
   // ---------- 屋顶几何辅助（roofMat 顶点色，全部并入 cluster 的第二组材质）----------
   function roofQuad(A, p0, p1, p2, p3, nx, ny, nz, r, g, b) {
     const base = A.pos.length / 3;
@@ -58,7 +58,27 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
       default: return 6;
     }
   }
+  // R46：百度全景实拍店招（signAtlas 16..31）按街道分段映射：自由路=16..21 / 解放路=22..23 / 滨江路=24..25 / 中华路=26..29
+  function realShopSign(b) {
+    if (!signRoadSegs || !signRoadSegs.length) return -1;
+    if (b.style === 4) return -1;   // 工业厂房不挂商业店招
+    const x = b.cx, z = b.cz;
+    let best = -1, bestD2 = 26 * 26;
+    for (let i = 0; i < signRoadSegs.length; i++) {
+      const s = signRoadSegs[i];
+      const dx = s.x2 - s.x1, dz = s.z2 - s.z1, l2 = dx * dx + dz * dz || 1;
+      let t = ((x - s.x1) * dx + (z - s.z1) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const qx = s.x1 + dx * t, qz = s.z1 + dz * t;
+      const d2 = (x - qx) * (x - qx) + (z - qz) * (z - qz);
+      if (d2 < bestD2) { bestD2 = d2; best = i; }
+    }
+    if (best < 0) return -1;
+    const s = signRoadSegs[best];
+    return s.base + Math.floor(hash01(b.rid * 9.13 + 0.5) * s.count) % s.count;
+  }
   function facadeSignOf(b) {
+    const rp = realShopSign(b);
+    if (rp >= 0) return rp;
     const h = hash01(b.rid * 3.71 + 2.1);
     if (b.style === 2 || b.style === 5) return Math.floor(hash01(b.rid * 5.33 + 7.7) * 10) % 10;
     if ((b.style === 0 || b.style === 1) && h < 0.36) return Math.floor(hash01(b.rid * 7.73 + 1.3) * 10) % 10;

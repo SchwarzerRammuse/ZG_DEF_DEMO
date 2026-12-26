@@ -744,6 +744,46 @@ export function createCaidengPark(ctx) {
       wax.position.set(tx, ty + 3.62, tz + 1.25); wax.rotation.y = Math.PI; g.add(wax);
     })();
 
+    // ---------- 9b. R46 实景补建：中华路正门（百度全景 2016-11 (-3743,702) h0 实拍）----------
+    // 园区南缘临中华路的白墙灰瓦门楼：红柱 4 根 + 白墙侧翼 + “自贡彩灯公园”匾 + 蓝色铁栅门 + 门前米色铺装。
+    // 原 R39 门楼在园区北缘 (-3738,364)，中华路一侧此前为空白草坡，与街景/卫星不符。
+    (function buildSouthGate() {
+      const GX = -3743, GZ = 686;
+      const gy = terrain(GX, GZ + 1) + 0.06;
+      addBox(g, 25.4, 0.7, 8.6, matSand, GX, gy - 0.35, GZ + 1.2, 0, true);
+      addBox(g, 25.8, 0.10, 9.0, matBeige, GX, gy + 0.02, GZ + 1.2, 0, true);
+      for (const cx of [-9.6, -4.6, 4.6, 9.6]) {
+        addCyl(g, 0.36, 0.40, 6.4, 10, redWood, GX + cx, gy + 3.2, GZ, 0, true);
+        addCyl(g, 0.62, 0.68, 0.40, 10, paleStone, GX + cx, gy + 0.20, GZ, 0, false);
+      }
+      for (const sx of [-1, 1]) {
+        addBox(g, 5.2, 4.6, 0.55, whiteWall, GX + sx * 12.4, gy + 2.3, GZ, 0, true);
+        addBox(g, 5.6, 0.36, 0.92, matGrayTile, GX + sx * 12.4, gy + 4.72, GZ, 0, true);
+        addBox(g, 3.0, 5.2, 0.55, whiteWall, GX + sx * 7.1, gy + 2.6, GZ, 0, true);
+        addBox(g, 3.4, 0.36, 0.92, matGrayTile, GX + sx * 7.1, gy + 5.32, GZ, 0, true);
+      }
+      addBox(g, 22.6, 1.45, 0.62, whiteWall, GX, gy + 5.85, GZ, 0, true);
+      addBox(g, 23.0, 0.32, 0.94, matGrayTile, GX, gy + 6.67, GZ, 0, true);
+      const plaque = signPlane('自贡彩灯公园', null, 5.8, 1.0, 'rgba(44,28,14,.95)', '#f0cc72');
+      plaque.position.set(GX, gy + 5.80, GZ + 0.36); g.add(plaque);
+      for (const [x0, x1] of [[-9.2, -4.9], [-4.2, 4.2], [4.9, 9.2]]) {
+        const xm = (x0 + x1) / 2, w = x1 - x0;
+        for (let i = 0; i <= 6; i++) addBox(g, 0.07, 2.9, 0.07, blueFence, GX + x0 + w * i / 6, gy + 1.55, GZ + 0.06, 0, false);
+        addBox(g, w, 0.12, 0.10, blueFence, GX + xm, gy + 2.55, GZ + 0.06, 0, false);
+        addBox(g, w, 0.12, 0.10, blueFence, GX + xm, gy + 0.9, GZ + 0.06, 0, false);
+      }
+      const roofBase = gy + 6.70;
+      const roof = gableRoof(24.8, 4.2, 1.8, matGrayTile);
+      roof.position.set(GX, roofBase + 0.18, GZ); g.add(roof);
+      for (const zSide of [-1, 1]) addBox(g, 25.0, 0.20, 0.24, grayStone, GX, roofBase + 0.16, GZ + zSide * 2.11, 0, true);
+      addBox(g, 24.0, 0.32, 0.44, grayStone, GX, roofBase + 0.18 + 1.8 + 0.06, GZ, 0, true);
+      for (const sx of [-1, 1]) {
+        const tip = addBox(g, 1.25, 0.28, 0.38, grayStone, GX + sx * 12.4, roofBase + 0.18 + 1.8 + 0.46, GZ, 0, true);
+        tip.rotation.z = sx * 0.55;
+      }
+      addDrapeRect(GX, GZ + 5.0, 32, 9.0, matBeige, 0.16, 0, 3.0);   // 门前铺装（中华路北侧）
+    })();
+
     // ---------- 10. 园路网络（卫星可见红褐色铺装路网，贴地形） ----------
     const PATHS = [
       { pts: [[-3738, 369], [-3750, 372], [-3762, 380], [-3778, 395], [-3800, 414], [-3814, 436], [-3818, 452], [-3825, 465], [-3829.0, 470]], w: 2.8 },

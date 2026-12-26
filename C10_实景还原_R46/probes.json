@@ -1,0 +1,107 @@
+{
+ "commit": "R46 final (see 进度主文件 更新119)",
+ "build": {
+  "stamp": "a3d3bca0a7c0844f",
+  "dist": "app.js=480KB data.js=4370KB",
+  "singleFileMB": 5.76,
+  "gzipMB": 1.68
+ },
+ "data": {
+  "buildings": 12709,
+  "buildingsRemovedByHospital": 26,
+  "landmarkPads": 16
+ },
+ "hospital": {
+  "mode": "per-house-plinth-stilt",
+  "houses": 10,
+  "plinthHouses": 10,
+  "stiltHouses": 0,
+  "footprintSamples": 31408,
+  "sampleGrid": [
+   21,
+   29
+  ],
+  "sampleStepM": [
+   0.5,
+   0.5
+  ],
+  "sampleSource": "terrSample(terrainHi)",
+  "reliefMinM": 2.64,
+  "reliefMeanM": 7.28,
+  "reliefP95M": 11.63,
+  "reliefMaxM": 11.63,
+  "plinthHMinM": 3.37,
+  "plinthHMaxM": 12.36,
+  "worstGapM": 0,
+  "maxPenetrationM": 0,
+  "maxFloatM": 0,
+  "coveredPct": 100,
+  "auditSource": "builder 0.5 m grid（check-ground 独立 0.4 m 重采样复核）",
+  "siteM2": 25472,
+  "sitePolyPts": 13,
+  "siteDirtVerts": 6368
+ },
+ "trees": {
+  "total": 8979,
+  "street": 1379,
+  "canopyBlobs": 3,
+  "whiteTrunk": 1379,
+  "cap": 7600
+ },
+ "c4": {
+  "signs": 32,
+  "signBuildings": 5159,
+  "realShopSignBuildings": 173,
+  "signIds": {
+   "0": 483,
+   "1": 470,
+   "2": 496,
+   "3": 482,
+   "4": 508,
+   "5": 519,
+   "6": 534,
+   "7": 513,
+   "8": 478,
+   "9": 503,
+   "16": 8,
+   "17": 13,
+   "18": 8,
+   "19": 9,
+   "20": 12,
+   "21": 4,
+   "22": 37,
+   "23": 36,
+   "24": 3,
+   "25": 3,
+   "26": 12,
+   "27": 11,
+   "28": 8,
+   "29": 9
+  },
+  "facadeAtlas": {
+   "anisotropy": 8,
+   "themes": 8,
+   "cols": 4,
+   "rows": 2,
+   "size": "1024x512"
+  }
+ },
+ "errs": [],
+ "shots": [
+  "01_hosp_top",
+  "01b_hosp_site",
+  "02_hosp_gate",
+  "03_hosp_west",
+  "03b_hosp_ne",
+  "04_district_top",
+  "05_free_road_n",
+  "06_free_road_w",
+  "07_zhonghua_gate",
+  "08_zhonghua_e",
+  "09_binjiang",
+  "10_jiefang_n",
+  "11_jiefang_w",
+  "12_zilao",
+  "13_aerial_oblique"
+ ]
+}

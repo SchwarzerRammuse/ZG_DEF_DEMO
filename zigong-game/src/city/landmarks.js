@@ -6,6 +6,7 @@ import { createGongjingParts } from './landmarks-gongjing-parts.js';
 import { createGongjing } from './landmarks-gongjing.js';
 import { createEast } from './landmarks-east.js';
 import { createCaidengPark } from './caideng-park.js';
+import { createHospital } from './landmark-hospital.js';
 
 export function createLandmarks(ctx) {
   const parts = createGongjingParts(ctx);
@@ -14,5 +15,6 @@ export function createLandmarks(ctx) {
   const c = createGongjing(ctx, parts);
   const d = createEast(ctx, parts);
   const e = createCaidengPark(ctx);
-  return { ...a, ...b, ...c, ...d, ...e };
+  const f = createHospital(ctx);
+  return { ...a, ...b, ...c, ...d, ...e, ...f };
 }

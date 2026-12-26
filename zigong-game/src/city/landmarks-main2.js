@@ -190,7 +190,10 @@ export function createMain2(ctx, parts) {
     const inPoly = (x, z, flat) => { let inside = false; for (let i = 0, j = flat.length - 2; i < flat.length; j = i, i += 2) { const xi = flat[i], zi = flat[i + 1], xj = flat[j], zj = flat[j + 1]; if (((zi > z) !== (zj > z)) && (x < ((xj - xi) * (z - zi)) / (zj - zi) + xi)) inside = !inside; } return inside; };
     const blocked = (x, z) => {
       for (const b of bl) if (Math.hypot(b[0] - x, b[1] - z) < 6.2) return true;
-      for (const l of LM) if (Math.hypot(x - l.x, z - l.z) < 56) return true;
+      for (const l of LM) {
+        if (l.id === 'zilaostreet') continue;   // R46：老街自身范围内可布置（此前 56 m 禁建把老街中心挖空、反而把铺面铺满整条解放路/中华路）
+        if (Math.hypot(x - l.x, z - l.z) < 56) return true;
+      }
       for (const p of DATA.parks) if (inPoly(x, z, p.p)) return true;
       for (const w of DATA.water) if (inPoly(x, z, w.p)) return true;
       return false;
@@ -208,22 +211,31 @@ export function createMain2(ctx, parts) {
     const footStep = [HW / (FNX - 1), HD / (FNZ - 1)];
     const reliefs = [], plinthHs = [];
     let placed = 0, stiltHouses = 0, audited = 0, worstBaseGap = 0, maxPenetration = 0, maxFloat = 0;
-    for (const r of DATA.roads) {
-      if (!r.n || !/^(解放路|中华路)/.test(r.n) || r.b || r.tn || r.w < 6) continue;
-      const p = r.p, hw = r.w / 2;
-      for (let i = 0; i + 3 < p.length; i += 2) {
-        const x1 = p[i], z1 = p[i + 1], x2 = p[i + 2], z2 = p[i + 3];
-        const L = Math.hypot(x2 - x1, z2 - z1); if (L < 14) continue;
-        const tx = (x2 - x1) / L, tz = (z2 - z1) / L, nx = -tz, nz = tx;
-        const n = Math.floor(L / 10.7);
-        for (let k = 0; k < n; k++) {
-          const d = (k + 0.5) * (L / n);
-          const px = x1 + tx * d, pz = z1 + tz * d;
-          for (const side of [-1, 1]) {
-            const off = hw + 1.6 + 3.8;
+    // R46 实景校正：百度全景 2016-11 在 (-3620,798)→(-3555,853) 拍到真实自流井老街（安全巷一带）——一条约 110 m 的窄巷，两侧为川南民居；
+    // 旧实现把 300+ 栋木构铺面沿全图 /^(解放路|中华路)/ 铺满（含中华路东段、解放路名人世代春天商圈），与卫星/全景矛盾。
+    // 现限定为这条真实巷道的两侧（约 20 栋），解放路/中华路其余区段归还给真实城市建筑与行道树。
+    const ZG_LANE = [[-3652, 804], [-3642, 801], [-3620, 798], [-3603, 793], [-3593, 792], [-3589, 798], [-3585, 808], [-3584, 815], [-3581, 822], [-3578, 830], [-3572, 835], [-3564, 840], [-3555, 853], [-3548, 862]];
+    const zlStations = [];
+    {
+      const segs = []; let total = 0;
+      for (let i = 0; i + 1 < ZG_LANE.length; i++) {
+        const a = ZG_LANE[i], b = ZG_LANE[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        segs.push({ a, L, tx: (b[0] - a[0]) / L, tz: (b[1] - a[1]) / L, s0: total }); total += L;
+      }
+      for (let s = 5.8; s < total - 4; s += 11.4) {
+        const sg = segs.find((q) => s >= q.s0 && s <= q.s0 + q.L) || segs[segs.length - 1];
+        const d = s - sg.s0;
+        zlStations.push({ px: sg.a[0] + sg.tx * d, pz: sg.a[1] + sg.tz * d, tx: sg.tx, tz: sg.tz });
+      }
+    }
+    const hw = 2.0;   // 巷道半宽（百度全景：两侧民居间约 4 m）
+    for (const st of zlStations) {
+      const px = st.px, pz = st.pz, tx = st.tx, tz = st.tz, nx = -tz, nz = tx;
+      for (const side of [-1, 1]) {
+            const off = hw + 0.8 + 3.8;
             const cx = px + nx * side * off, cz = pz + nz * side * off;
             if (blocked(cx, cz)) continue;
-            const ry = Math.atan2(-nz * side, nx * side);     // 正面（局部 -x）朝向街道
+            const ry = Math.atan2(-nz * side, nx * side);     // 正面（局部 -x）朝向巷道
             // C2 逐栋落位：按实际 10 m 地形采样该栋轮廓，高地角定楼面、低地角做台基/吊脚，不再以中心点一刀切
             const c = Math.cos(ry), s = Math.sin(ry);
             let tMin = 1e9, tMax = -1e9;
@@ -282,8 +294,6 @@ export function createMain2(ctx, parts) {
             reliefs.push(relief); plinthHs.push(hPlinth);
             bl.push([cx, cz]);
             placed++;
-          }
-        }
       }
     }
     const sortedRelief = reliefs.slice().sort((a, b) => a - b);
@@ -304,8 +314,8 @@ export function createMain2(ctx, parts) {
     window.__zgOldStreetStats = oldStreetStats;
     window.__zgOldStreet = placed;
     g.userData.zgOldStreetHouses = houses;
-    const sign = makeSign('自流井老街', '解放路 · 川南穿斗铺面', 30, 7.5, 'rgba(24,16,10,.94)', '#ffcf6a');
-    sign.position.set(0, 26, 0); g.add(sign);
+    const sign = makeSign('自流井老街', '安全巷 · 川南传统民居', 30, 7.5, 'rgba(24,16,10,.94)', '#ffcf6a');
+    sign.position.set(-4, 22, 4); g.add(sign);
     addLandmarkBase(lm, g);
   }
   return { buildLandmarkGov, buildLandmarkWangyemiao, buildLandmarkCldMuseum, buildLandmarkZiliujingOldStreet };

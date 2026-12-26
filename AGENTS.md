@@ -31,7 +31,7 @@
 | --- | --- |
 | `game.js` | 启动 IIFE、主循环、全局状态与 `__zgCtl` 调试口 |
 | `core/` | 常量、地形 / 水面 / 桥 / 几何纯函数（单一数据源） |
-| `city/` | 建筑批次、cluster 几何、地标（6 文件）、A4 空间索引、A5a 构件接口 |
+| `city/` | 建筑批次、cluster 几何、地标（16 处；`landmark-hospital.js` 为自贡市第一人民医院）、A4 空间索引、A5a 构件接口 |
 | `render/` | InstancedMesh 批次、材质 / 贴图 / 立面、B2 静态拆块与剔除、B3 阴影缓存 |
 | `terrain/` | 地表共形、水 ribbon |
 | `actors/` | 车辆批次与 AI、行人、模型 |

@@ -38,7 +38,7 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
         if (area < 140) continue;
         const want = Math.min(capPer, Math.max(2, Math.round(area / density)));
         let tries = want * 3, placed = 0;
-        while (placed < want && tries-- > 0 && trees.length < 5200) {
+        while (placed < want && tries-- > 0 && trees.length < 7600) {
           const x = a + rng() * (b - a), z = c + rng() * (d - c);
           if (!pointInPoly(x, z, p)) continue;
           if (buildingAt(x, z) || isInWater(x, z) || nearLM(x, z, 62)) continue;
@@ -49,28 +49,103 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
         }
       }
     };
-    addTrees(DATA.parks, 58, 95, 1.05, 1.75);
-    addTrees(DATA.greens, 260, 14, 0.8, 1.35);
-    addTrees(DATA.forests, 90, 220, 1.15, 1.95);
+    // R46：树木预算按“卫星可见的成片林荫”优先：龙凤山公园 → forests → greens → 其余公园（此前全城 180 个公园先到先得，把龙凤山与林地挤成稀疏小树）
+    addTrees(DATA.parks.filter((p) => p.n === '龙凤山公园'), 42, 520, 1.05, 1.80);
+    addTrees(DATA.forests, 60, 300, 1.15, 1.95);
+    addTrees(DATA.greens, 200, 18, 0.8, 1.35);
+    addTrees(DATA.parks.filter((p) => p.n !== '龙凤山公园'), 58, 95, 1.05, 1.75);
+
+    // R46 实景还原（对照百度全景/守卫软件园）：模范街区主次干道两侧行道树（含法桐/香樟大冠幅 + 树干刷白）
+    const streetTrees = [];
+    {
+      const dcx = MODEL_DISTRICT.cx, dcz = MODEL_DISTRICT.cz, dr = MODEL_DISTRICT.r + 30;
+      for (const r of DATA.roads) {
+        if (!r.p || r.c > 2 || r.w < 6 || r.b || r.tn) continue;
+        const p = r.p; let inD = false;
+        for (let i = 0; i < p.length; i += 2) { if (Math.hypot(p[i] - dcx, p[i + 1] - dcz) <= dr) { inD = true; break; } }
+        if (!inD) continue;
+        const step = 11.5;
+        let acc = 0, side = 1;
+        for (let i = 0; i + 3 < p.length; i += 2) {
+          const x1 = p[i], z1 = p[i + 1], x2 = p[i + 2], z2 = p[i + 3];
+          const len = Math.hypot(x2 - x1, z2 - z1); if (len < 2) continue;
+          const ux = (x2 - x1) / len, uz = (z2 - z1) / len, nx = -uz, nz = ux;
+          let d = step - acc;
+          while (d < len) {
+            const t = d / len, mx = x1 + ux * d, mz = z1 + uz * d;
+            for (const sg of [1, -1]) {
+              const off = r.w * 0.5 + 1.05;
+              const tx = mx + nx * sg * off, tz = mz + nz * sg * off;
+              if (Math.hypot(tx - dcx, tz - dcz) > dr) continue;
+              if (buildingAt(tx, tz) || isInWater(tx, tz) || nearLM(tx, tz, 15)) continue;
+              if (buildingAt(tx + nx * sg * 2.6, tz + nz * sg * 2.6)) continue;   // 树后 2.6 m 内有建筑则让位（不遮死店面/不穿墙）
+              if (BR.count && bridgeDeckAt(tx, tz) > terrSample(tx, tz) + 0.22) continue;
+              if (TN_SEGS.length && inTunnel(tx, tz)) continue;
+              // 相邻行道树净距 / 与既有公园树冲突检查
+              let ok = true;
+              for (let k = trees.length - 1; k >= Math.max(0, trees.length - 260); k--) { const q = trees[k]; if ((q.x - tx) ** 2 + (q.z - tz) ** 2 < 25) { ok = false; break; } }
+              if (!ok) { continue; }
+              for (const q of streetTrees) { if ((q.x - tx) ** 2 + (q.z - tz) ** 2 < 25) { ok = false; break; } }
+              if (!ok) continue;
+              streetTrees.push({ x: tx, z: tz, s: 0.86 + rng() * 0.3, rot: rng() * TAU, hue: rng(), street: true });
+            }
+            side = -side; d += step;
+          }
+          acc = (acc + len) % step;
+        }
+      }
+      for (const t of streetTrees) trees.push(t);
+    }
 
     const dummy = new THREE.Object3D(), col = new THREE.Color();
     if (trees.length) {
       const N = trees.length;
       const trunkGeo = new THREE.CylinderGeometry(0.16, 0.3, 1, 6); trunkGeo.translate(0, 0.5, 0);
-      const crownGeo = new THREE.IcosahedronGeometry(1, getQuality() === 'high' ? 1 : 0);   // V3.8.1: mid/low 树冠 20 面（省 ~450k 三角）
+      // R46：树冠改 3 球簇（主冠 + 两个偏冠），比单二十面球更接近守卫软件园的成团行道树；三角 60/株（mid/low）
+      const crownDetail = getQuality() === 'high' ? 1 : 0;
+      const crownGeo = (() => {
+        const blobs = [[0, 0, 0, 1.0], [0.55, 0.28, 0.22, 0.72], [-0.48, 0.18, -0.34, 0.66]];
+        const pos = [], nor = [];
+        for (const [ox, oy, oz, rr] of blobs) {
+          const gg = new THREE.IcosahedronGeometry(rr, crownDetail);
+          const pa = gg.attributes.position.array, na = gg.attributes.normal.array;
+          for (let i = 0; i < pa.length; i += 3) { pos.push(pa[i] + ox, pa[i + 1] + oy, pa[i + 2] + oz); nor.push(na[i], na[i + 1], na[i + 2]); }
+          gg.dispose();
+        }
+        const bg = new THREE.BufferGeometry();
+        bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        bg.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+        bg.computeBoundingSphere();
+        return bg;
+      })();
       const trunkMesh = new THREE.InstancedMesh(trunkGeo, tagMaterial(new THREE.MeshLambertMaterial({ color: 0xffffff }), MATERIAL_IDS.SCENERY), N);
       const crownMesh = new THREE.InstancedMesh(crownGeo, tagMaterial(new THREE.MeshLambertMaterial({ color: 0xffffff }), MATERIAL_IDS.SCENERY), N);
       const crownPal = [[60, 122, 66], [74, 140, 74], [50, 106, 64], [92, 152, 80], [102, 160, 86], [126, 148, 72]];
       const trunkPal = [[92, 66, 46], [104, 76, 52], [78, 56, 42]];
+      // 行道树树干刷白（底部 1.2 m 石灰水）：仅街道树，独立合批
+      const streetIdx = [];
+      for (let i = 0; i < N; i++) if (trees[i].street) streetIdx.push(i);
+      let whiteMesh = null;
+      if (streetIdx.length) {
+        const wGeo = new THREE.CylinderGeometry(0.23, 0.30, 1.22, 6); wGeo.translate(0, 0.61, 0);
+        whiteMesh = new THREE.InstancedMesh(wGeo, tagMaterial(new THREE.MeshLambertMaterial({ color: 0xe6e2d6 }), MATERIAL_IDS.SCENERY), streetIdx.length);
+        whiteMesh.frustumCulled = false; whiteMesh.castShadow = false;
+      }
+      let wi = 0;
       for (let i = 0; i < N; i++) {
         const t = trees[i];
-        const th = (2.4 + t.hue * 1.7) * t.s;
+        const th = (t.street ? (3.9 + t.hue * 0.9) : (2.4 + t.hue * 1.7)) * t.s;
         const ty = terrSample(t.x, t.z) - 0.15;
         dummy.position.set(t.x, ty, t.z); dummy.rotation.set(0, t.rot, 0); dummy.scale.set(t.s, th, t.s); dummy.updateMatrix();
         trunkMesh.setMatrixAt(i, dummy.matrix);
         const tp = trunkPal[i % 3]; col.setRGB(tp[0] / 255, tp[1] / 255, tp[2] / 255); trunkMesh.setColorAt(i, col);
-        const cr = (2.0 + (1 - t.hue) * 1.15) * t.s;
-        dummy.position.set(t.x, ty + th + cr * 0.56, t.z); dummy.rotation.set(0, t.rot, 0); dummy.scale.set(cr, cr * (0.92 + t.hue * 0.4), cr); dummy.updateMatrix();
+        if (t.street && whiteMesh) {
+          dummy.position.set(t.x, ty, t.z); dummy.rotation.set(0, t.rot, 0); dummy.scale.set(t.s, 1, t.s); dummy.updateMatrix();
+          whiteMesh.setMatrixAt(wi++, dummy.matrix);
+        }
+        const cr = (t.street ? (1.85 + (1 - t.hue) * 0.7) : (2.0 + (1 - t.hue) * 1.15)) * t.s;
+        const wide = t.street ? 1.1 : 1.0;
+        dummy.position.set(t.x, ty + th + cr * (t.street ? 0.85 : 0.5), t.z); dummy.rotation.set(0, t.rot, 0); dummy.scale.set(cr * wide, cr * (0.92 + t.hue * 0.38), cr * wide); dummy.updateMatrix();
         crownMesh.setMatrixAt(i, dummy.matrix);
         const cp = crownPal[Math.floor(t.hue * 131) % crownPal.length]; col.setRGB(cp[0] / 255, cp[1] / 255, cp[2] / 255); crownMesh.setColorAt(i, col);
       }
@@ -81,6 +156,8 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
       if (trunkMesh.instanceColor) trunkMesh.instanceColor.needsUpdate = true;
       if (crownMesh.instanceColor) crownMesh.instanceColor.needsUpdate = true;
       getScene().add(trunkMesh, crownMesh);
+      if (whiteMesh) { whiteMesh.instanceMatrix.needsUpdate = true; getScene().add(whiteMesh); }
+      window.__zgTrees = { total: N, street: streetIdx.length, canopyBlobs: 3, whiteTrunk: streetIdx.length, cap: 7600 };
     }
 
     // ---- 路灯：主干道 / 次干道两侧交替 ----
@@ -209,7 +286,7 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
         emitFQuad(L(1, 2 * hy, 1), L(1, 0, 1), L(1, 0, -1), L(1, 2 * hy, -1), ux, 0, uz, colSide[0] * 0.96, colSide[1] * 0.96, colSide[2] * 0.96);
         emitFQuad(L(-1, 2 * hy, -1), L(-1, 0, -1), L(-1, 0, 1), L(-1, 2 * hy, 1), -ux, 0, -uz, colSide[0] * 0.86, colSide[1] * 0.86, colSide[2] * 0.86);
       };
-      // 图集 tile UV（signAtlas 4×4，flipY=true）
+      // 图集 tile UV（signAtlas 4×8，flipY=true；R46 扩容后 10–15 仍位于上方行）
       const tileUV = (ti, cols, rows) => {
         const c0 = ti % cols, r0 = Math.floor(ti / cols);
         return [c0 / cols + 0.004, (c0 + 1) / cols - 0.004, 1 - r0 / rows - 0.004, 1 - (r0 + 1) / rows + 0.004];
@@ -297,7 +374,7 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
                 for (const s2 of [-1, 1]) emitBox(ox + ux * s2 * 1.45, gy, oz + uz * s2 * 1.45, ux, uz, 0.05, 1.27, 0.05, metal, metal);
                 emitBox(ox - nx2 * side * 0.42, gy, oz - nz2 * side * 0.42, ux, uz, 1.45, 0.05, 0.22, wood, metal);
                 const ti = 10 + (busStops % 4);
-                const uv4 = tileUV(ti, 4, 4);
+                const uv4 = tileUV(ti, 4, 8);
                 const pnx = -nx2 * side, pnz = -nz2 * side; // 牌面法向朝车行道（避免反面镜像文字）
                 // 牌面 4:1 匹配 signAtlas 单格（512×128），站名不拉伸；右向量反向使文字从车行道侧正读
                 emitBoard(ox + pnx * 0.33, gy + 2.05, oz + pnz * 0.33, -ux, -uz, 2.0, 0.5, pnx, 0, pnz, uv4[0], uv4[1], uv4[2], uv4[3]);
@@ -353,7 +430,7 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
           const ux = -Math.sin(a), uz = Math.cos(a), nx2 = -uz, nz2 = ux;
           emitBox(x, gy, z, ux, uz, 0.08, 1.55, 0.08, metal, metal);
           emitBox(x, gy, z, nx2, nz2, 1.05, 0.10, 0.30, concrete, concrete);
-          const uv4 = tileUV(ti, 4, 4);
+          const uv4 = tileUV(ti, 4, 8);
           emitBoard(x, gy + 2.42, z, ux, uz, 1.7, 0.44, nx2, 0, nz2, uv4[0], uv4[1], uv4[2], uv4[3]);
           landmarkPlates++; placed = true; break;
         }

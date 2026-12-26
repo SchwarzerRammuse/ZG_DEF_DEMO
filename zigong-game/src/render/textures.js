@@ -168,8 +168,8 @@ export function createTextures({ THREE, document }) {
     return t;
   }
 
-  // C4 真实招牌图集（4×4 = 16 幅，每幅 512×128）：盐帮菜 / 老街商铺 / 公交站名 / 地标名牌
-  // 索引 0–9 商铺与盐帮菜、10–13 公交站牌、14–15 地标名牌；同时供建筑立面与 C7 公交站牌/街名牌共用
+  // C4 真实招牌图集（R46 扩为 4×8 = 32 幅，每幅 512×128）：
+  // 索引 0–9 盐帮菜/老街商铺、10–13 公交站牌、14–15 地标名牌、16–31 百度全景实拍到的自由路/解放路/滨江路/中华路真实店铺招牌
   const ZG_SIGN_LIST = [
     ['盐帮菜', '冷吃兔 · 鲜锅兔 · 火边子'],
     ['自贡冷吃兔', '老街总店 · 盐都味道'],
@@ -187,17 +187,56 @@ export function createTextures({ THREE, document }) {
     ['五星街站', '公交 · 4路 / 7路 / 9路'],
     ['自流井区', '自贡市 · 老城核心'],
     ['彩灯公园', '中国彩灯博物馆 · 盐都灯城'],
+    // ---- R46 百度全景实拍店铺（16–31）----
+    ['富安娜家纺', '家纺床品 · 专柜'],
+    ['富华家私', '实木家具 · 全屋定制'],
+    ['悠优家居馆', '家居生活 · 软装'],
+    ['唯听助听器', '听力验配中心'],
+    ['金大福珠宝', '黄金钻石 · 翡翠'],
+    ['聚佛阁', '素食 · 茶艺'],
+    ['亿家西门子家电', '自贡专卖店'],
+    ['天立视眼镜', '验光配镜 · 太阳镜'],
+    ['铭扬婚庆', '婚庆策划 · 婚纱礼服'],
+    ['滨江茶楼', '盖碗茶 · 棋牌'],
+    ['自贡名小吃', '冷吃兔 · 燃面'],
+    ['灯会纪念品', '彩灯文创'],
+    ['盐都特产', '井盐 · 调味'],
+    ['便民药房', '24小时药店'],
+    ['福盛房产', '房屋租售 · 中介'],
+    ['老街茶馆', '川剧坐唱 · 盖碗茶'],
   ];
   function makeSignAtlas() {
-    const CW = 512, CH = 128, cols = 4, rows = 4, W = CW * cols, H = CH * rows;
+    const CW = 512, CH = 128, cols = 4, rows = 8, W = CW * cols, H = CH * rows;
     const cv = makeCanvas(W, H), x = cv.getContext('2d');
     x.fillStyle = '#101820'; x.fillRect(0, 0, W, H);
     for (let i = 0; i < ZG_SIGN_LIST.length; i++) {
       const [title, sub] = ZG_SIGN_LIST[i];
       const ox = (i % cols) * CW, oy = Math.floor(i / cols) * CH;
       const isBus = i >= 10 && i <= 13;
-      const isLand = i >= 14;
-      if (isBus) {
+      const isLand = i >= 14 && i <= 15;
+      const isReal = i >= 16;
+      if (isReal) {
+        // R46：实拍商业店招（红/金/蓝/粉/黑底白字高对比，标题自适应字号）
+        const rpal = [
+          ['#a31f4b', '#ffe9f1'], ['#8a1c18', '#ffe4b8'], ['#1f5a5b', '#e9fffb'], ['#1c4f8f', '#f2f8ff'],
+          ['#9b1a16', '#ffe7a8'], ['#3a2a1c', '#f6dfa8'], ['#132c57', '#f2f7ff'], ['#1a6aa6', '#ffffff'],
+          ['#b3222a', '#fff2d8'], ['#1d4a38', '#ffe9b0'], ['#7a2a12', '#ffe6b0'], ['#6b1f56', '#ffe5fb'],
+          ['#5b3a1f', '#fff0cf'], ['#1d6b3f', '#ffffff'], ['#274569', '#eaf2ff'], ['#3f2c1c', '#ffe9be'],
+        ][(i - 16) % 16];
+        x.fillStyle = '#0e1014'; x.fillRect(ox + 3, oy + 3, CW - 6, CH - 6);
+        x.fillStyle = rpal[0]; x.fillRect(ox + 7, oy + 7, CW - 14, CH - 14);
+        const grd = x.createLinearGradient(ox, oy, ox, oy + CH);
+        grd.addColorStop(0, 'rgba(255,255,255,.14)'); grd.addColorStop(0.45, 'rgba(255,255,255,0)'); grd.addColorStop(1, 'rgba(0,0,0,.16)');
+        x.fillStyle = grd; x.fillRect(ox + 7, oy + 7, CW - 14, CH - 14);
+        x.strokeStyle = rpal[1]; x.lineWidth = 3; x.globalAlpha = 0.55; x.strokeRect(ox + 13, oy + 13, CW - 26, CH - 26); x.globalAlpha = 1;
+        x.textAlign = 'center'; x.textBaseline = 'middle';
+        x.fillStyle = rpal[1];
+        const ts = title.length >= 8 ? 42 : (title.length >= 7 ? 46 : 54);
+        x.font = `900 ${ts}px "Microsoft YaHei UI","PingFang SC",sans-serif`;
+        x.fillText(title, ox + CW / 2, oy + 47);
+        x.fillStyle = 'rgba(255,246,228,.92)'; x.font = '600 22px "Microsoft YaHei UI",sans-serif';
+        x.fillText(sub, ox + CW / 2, oy + 98);
+      } else if (isBus) {
         // 公交站牌：蓝底白字 + 线路色条
         x.fillStyle = '#e9f0f6'; x.fillRect(ox + 6, oy + 6, CW - 12, CH - 12);
         x.fillStyle = '#1b5fa8'; x.fillRect(ox + 6, oy + 6, CW - 12, 44);

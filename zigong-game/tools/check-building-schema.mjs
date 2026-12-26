@@ -11,7 +11,7 @@ const root = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2);
 const di = argv.indexOf('--data');
 const dataPath = di >= 0 ? path.resolve(process.cwd(), argv[di + 1]) : path.join(root, 'data', 'game-data.json');
-const HSRC_ALLOWED = ['osm', 'overture', 'cmab', 'cbmf', 'cnbh', 'default', 'infill'];
+const HSRC_ALLOWED = ['osm', 'overture', 'cmab', 'cbmf', 'cnbh', 'default', 'infill', 'streetview'];   // R46：streetview=百度全景/街景逐栋定层（如 r1900000679→12.6 m）
 
 const D = JSON.parse(fs.readFileSync(dataPath, 'utf8'));
 const errors = [];

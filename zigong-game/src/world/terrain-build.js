@@ -1123,7 +1123,8 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     const addGreen = (list, y, colorFn, name) => { const m = buildConformalPolygons(list, y, colorFn, greenMat); if (m) { m.name = name; m.receiveShadow = true; getScene().add(layerize(m, LAYER.green)); } };
     if (DATA.parks.length) addGreen(DATA.parks, 0.06, (p, x, z) => {
       const cd = cdPark();
-      return (cd && p === cd.poly && x !== undefined) ? cdParkColor(p, x, z) : [104, 156, 92];
+      // R46：非彩灯公园的城市公园（如龙凤山公园）卫星多为成片林荫山体，底色由亮草绿改暗林绿（树冠由 scenery 加密）
+      return (cd && p === cd.poly && x !== undefined) ? cdParkColor(p, x, z) : [58, 92, 60];
     }, 'green-parks');
     if (DATA.greens.length) addGreen(DATA.greens, 0.05, (p) => (p.n ? [100, 150, 88] : [94, 148, 90]), 'green-greens');
     if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [76, 128, 82], 'green-forests');

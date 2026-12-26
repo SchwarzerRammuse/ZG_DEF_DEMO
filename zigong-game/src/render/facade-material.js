@@ -20,7 +20,8 @@ vec3 winGlow = vec3(0.0);
   vec3 wall = diffuseColor.rgb;
   // C4：立面图集主题号与招牌号（顶点属性 aM = theme, signId）；图集 alpha=玻璃掩膜
   float theme = floor(vFM.x + 0.5);
-  float signId = vFM.y;
+  // R46：与 seed 同理必须量化成整数，否则跨大三角插值误差会使 floor(signId-16) 逐像素跳动→真实店招出现彩色噪点
+  float signId = floor(vFM.y + 0.5);
   // CanvasTexture flipY=true：按 canvas 行号换算 v 起点（theme 0..3 在上排 → v 0.5..1；4..7 在下排 → v 0..0.5）
   vec2 atlasBase = vec2(mod(theme, 4.0) * 0.25, 0.5 - floor(theme * 0.25) * 0.5);
   vec2 cellUV = vec2(clamp(fract(u * 0.25), 0.01, 0.99), clamp(fract(v / 8.0), 0.01, 0.99));
@@ -61,14 +62,15 @@ vec3 winGlow = vec3(0.0);
     vec3 signFinal = signCol;
     float signFade = 1.0 - smoothstep(0.055, 0.20, max(fwidth(fuG), fwidth(v)));
     if (signId >= -0.5) {
-      // 商铺招牌 0..9 按开间循环轮换（同一栋楼不同开间挂不同真实招牌）；10..15 留给公交站牌/地标名牌
-      float si = mod(signId, 16.0);
+      // R46：图集扩为 4×8 = 32 格；0..9 通用商铺按开间轮换，16..31 为街道实拍店铺按开间轮换，10..15 留给公交站牌/地标名牌
+      float si = mod(signId, 32.0);
       if (signId < 9.5) si = mod(si + mod(ci * 3.0 + seed, 10.0), 10.0);
-      // flipY：图集第 r 行（canvas 顶起算）占 texture v = 0.75 - r*0.25 .. 1 - r*0.25
-      vec2 sbase = vec2(mod(si, 4.0) * 0.25, 0.75 - floor(si / 4.0) * 0.25);
+      else if (signId > 15.5 && signId < 31.5) si = 16.0 + mod(floor(signId - 16.0) + ci + mod(seed, 4.0), 16.0);
+      // flipY：图集第 r 行（canvas 顶起算）占 texture v = 0.875 - r*0.125 .. 1 - r*0.125
+      vec2 sbase = vec2(mod(si, 4.0) * 0.25, 0.875 - floor(si / 4.0) * 0.125);
       float sgx = max(fwidth(fx), 0.002);
       float signIn = smoothstep(0.075 - sgx, 0.075 + sgx, fx) * (1.0 - smoothstep(0.925 - sgx, 0.925 + sgx, fx));
-      vec2 suv = sbase + vec2(clamp((fx - 0.075) / 0.85, 0.0, 1.0), clamp((v - 3.52) / 0.72, 0.0, 1.0)) * vec2(0.25, 0.25);
+      vec2 suv = sbase + vec2(clamp((fx - 0.075) / 0.85, 0.0, 1.0), clamp((v - 3.52) / 0.72, 0.0, 1.0)) * vec2(0.25, 0.125);
       vec4 stx = texture2D(uSignAtlas, suv);
       signFinal = mix(signCol, stx.rgb, signFade * signIn);
     }
