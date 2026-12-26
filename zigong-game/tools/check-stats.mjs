@@ -73,6 +73,9 @@ for (const b of newB) {
 
 // ---- ③ 水域埋没 ----
 const T = decodeTerrain(D.terrain, D.terrainHi);
+const hi = T.hi || null;
+const hiX1 = hi ? hi.x0 + (hi.nx - 1) * hi.dx : 0, hiZ1 = hi ? hi.z0 + (hi.nz - 1) * hi.dz : 0;
+const inHiRect = (x, z) => !!(hi && x >= hi.x0 && x <= hiX1 && z >= hi.z0 && z <= hiZ1);
 const hbBuf = Buffer.from(T.hb, 'base64');
 const q16 = new Int16Array(hbBuf.buffer, hbBuf.byteOffset, hbBuf.length / 2);
 const H = (i) => q16[i] / 10;
@@ -140,6 +143,7 @@ function triSample(get, x, z) {
 }
 function terrIso(x, z) { return triSample(HIso, x, z); }
 function terr37(x, z) { return triSample(H37, x, z); }
+const hiCellKm2 = hi ? (hi.dx * hi.dz) / 1e6 : 0;
 // 水域内 = 落在 water 多边形内的节点 ∪ 与 water 多边形相交的网格单元（与 process-terrain waterMask 同定义）
 const wCell = new Uint8Array(T.nx * T.nz);
 {
@@ -168,9 +172,55 @@ const wCell = new Uint8Array(T.nx * T.nz);
     }
   }
 }
+// C5a：高密网格水域单元掩膜（与底图同定义：与水面多边形相交的单元或落在多边形内 → 水域节点）
+let wCellHi = null;
+if (hi) {
+  wCellHi = new Uint8Array(hi.nx * hi.nz);
+  const markHi = (a, b) => { if (a >= 0 && a < hi.nx && b >= 0 && b < hi.nz) wCellHi[b * hi.nx + a] = 1; };
+  for (const wp of waterP) {
+    if (wp.bb[1] < hi.x0 || wp.bb[0] > hiX1 || wp.bb[3] < hi.z0 || wp.bb[2] > hiZ1) continue;
+    const small = area(wp.p) < 80000, SN = small ? 5 : 3;
+    for (let k = 0; k < wp.p.length; k += 2) {
+      const vx = Math.floor((wp.p[k] - hi.x0) / hi.dx), vz = Math.floor((wp.p[k + 1] - hi.z0) / hi.dz);
+      markHi(vx, vz); markHi(vx + 1, vz); markHi(vx, vz + 1); markHi(vx + 1, vz + 1);
+    }
+    const [bx0, bx1, bz0, bz1] = wp.bb;
+    const i0 = Math.max(0, Math.floor((bx0 - hi.x0) / hi.dx) - 1), i1 = Math.min(hi.nx - 2, Math.floor((bx1 - hi.x0) / hi.dx) + 1);
+    const j0 = Math.max(0, Math.floor((bz0 - hi.z0) / hi.dz) - 1), j1 = Math.min(hi.nz - 2, Math.floor((bz1 - hi.z0) / hi.dz) + 1);
+    for (let iz = j0; iz <= j1; iz++) for (let ix = i0; ix <= i1; ix++) {
+      const cx0 = hi.x0 + ix * hi.dx, cz0 = hi.z0 + iz * hi.dz;
+      let hit = false;
+      for (let a = 0; a < SN && !hit; a++) for (let b = 0; b < SN && !hit; b++) {
+        const X = cx0 + hi.dx * (a / (SN - 1)), Z = cz0 + hi.dz * (b / (SN - 1));
+        if (X < bx0 || X > bx1 || Z < bz0 || Z > bz1) continue;
+        if (inPoly(X, Z, wp.p)) hit = true;
+      }
+      if (hit) { markHi(ix, iz); markHi(ix + 1, iz); markHi(ix, iz + 1); markHi(ix + 1, iz + 1); }
+    }
+  }
+}
+// C5a：高密 10 m 口径统计（④压平率 / ④b地形硬闸 / 地标 r40 均接入；55 m 底图口径保留作对照）
+const hiStats = (() => {
+  if (!hi) return null;
+  let N = 0, landN = 0, flatLandN = 0, zeroDryN = 0, drop1 = 0, drop1Max = 0, drop1At = null, drop1Iso = 0, drop1Any = 0, dropIsoAny = 0;
+  for (let j = 0; j < hi.nz; j++) for (let i = 0; i < hi.nx; i++) {
+    const x = hi.x0 + i * hi.dx, z = hi.z0 + j * hi.dz;
+    if (x < ZILIUJING_ZONE.minX || x > ZILIUJING_ZONE.maxX || z < ZILIUJING_ZONE.minZ || z > ZILIUJING_ZONE.maxZ) continue;
+    const idx = j * hi.nx + i, h = hi.h[idx]; N++;
+    const b37 = triSample(H37, x, z), bIso = triSample(HIso, x, z);
+    if (b37 - h > 1.0) drop1Any++; if (bIso - h > 1.0) dropIsoAny++;
+    if (wCellHi[idx] === 1 || hitAny(waterP, x, z)) continue;
+    landN++;
+    if (h < 1.0) flatLandN++;
+    if (h < 0.05) zeroDryN++;
+    if (b37 - h > 1.0) { drop1++; if (b37 - h > drop1Max) { drop1Max = b37 - h; drop1At = [Math.round(x), Math.round(z)]; } }
+    if (bIso - h > 1.0) drop1Iso++;
+  }
+  return { N, landN, flatLandN, zeroDryN, zeroDryKm2: zeroDryN * hiCellKm2, drop1, drop1Max, drop1At, drop1Iso, drop1Any, dropIsoAny };
+})();
 const isWaterNode = (x, z, idx) => wCell[idx] === 1 || hitAny(waterP, x, z);
 let drop1 = 0, drop1Max = 0, drop1At = null, zeroDryN = 0, drop1Any = 0, drop1Iso = 0, dropIsoAny = 0;
-let rzLandN = 0, rzLandFlat = 0;
+let rzLandN = 0, rzLandFlat = 0, baseOutLandN = 0, baseOutFlatN = 0, baseOutZeroDryN = 0;
 for (let iz = 0; iz < T.nz; iz++) for (let ix = 0; ix < T.nx; ix++) {
   const idx = iz * T.nx + ix; const x = T.x0 + ix * T.dx, z = T.z0 + iz * T.dz;
   if (H37(idx) - H(idx) > 1.0) drop1Any++; if (HIso(idx) - H(idx) > 1.0) dropIsoAny++;
@@ -179,22 +229,43 @@ for (let iz = 0; iz < T.nz; iz++) for (let ix = 0; ix < T.nx; ix++) {
   if (d > 1.0) { drop1++; if (d > drop1Max) { drop1Max = d; drop1At = [Math.round(x), Math.round(z)]; } }
   if (HIso(idx) - cur > 1.0) drop1Iso++;
   if (cur < 0.05) zeroDryN++;
-  if (x >= ZILIUJING_ZONE.minX && x <= ZILIUJING_ZONE.maxX && z >= ZILIUJING_ZONE.minZ && z <= ZILIUJING_ZONE.maxZ) { rzLandN++; if (cur < 1.0) rzLandFlat++; }
+  if (x >= ZILIUJING_ZONE.minX && x <= ZILIUJING_ZONE.maxX && z >= ZILIUJING_ZONE.minZ && z <= ZILIUJING_ZONE.maxZ) {
+    rzLandN++; if (cur < 1.0) rzLandFlat++;
+    if (!inHiRect(x, z)) { baseOutLandN++; if (cur < 1.0) baseOutFlatN++; if (cur < 0.05) baseOutZeroDryN++; }
+  }
 }
 const cellKm2T = T.dx * T.dz / 1e6;
 const zeroDryKm2 = zeroDryN * cellKm2T;
 let waterAreaKm2 = 0; for (const w of D.water || []) waterAreaKm2 += area(w.p) / 1e6;
 const zeroRatio = zeroDryKm2 / waterAreaKm2;
+// 混合口径：街区高密 10 m + 红圈其余 55 m；零高度干地按各自网格单元面积分别累加
+const mixedLandN = (hiStats ? hiStats.landN : 0) + baseOutLandN;
+const mixedFlatN = (hiStats ? hiStats.flatLandN : 0) + baseOutFlatN;
+const mixedZeroDryKm2 = (hiStats ? hiStats.zeroDryKm2 : 0) + baseOutZeroDryN * cellKm2T;
+const flatMixedPct = mixedLandN ? (mixedFlatN / mixedLandN) * 100 : 0;
+const zeroRatioMixed = waterAreaKm2 > 0 ? mixedZeroDryKm2 / waterAreaKm2 : 0;
 let lmWorst = { id: '', range: 0 }; const lmTable = [];
 for (const l of LANDMARKS) {
-  let mn = 1e9, mx = -1e9;
-  const i0 = Math.max(0, Math.floor((l.x - 45 - T.x0) / T.dx)), i1 = Math.min(T.nx - 1, Math.ceil((l.x + 45 - T.x0) / T.dx));
-  const j0 = Math.max(0, Math.floor((l.z - 45 - T.z0) / T.dz)), j1 = Math.min(T.nz - 1, Math.ceil((l.z + 45 - T.z0) / T.dz));
-  for (let iz = j0; iz <= j1; iz++) for (let ix = i0; ix <= i1; ix++) {
-    const x = T.x0 + ix * T.dx, z = T.z0 + iz * T.dz;
-    if (Math.hypot(x - l.x, z - l.z) > 40) continue;
-    const h = H(iz * T.nx + ix); if (h < mn) mn = h; if (h > mx) mx = h;
+  let mn = 1e9, mx = -1e9, cnt = 0;
+  const useHi = hi && l.x - 40 >= hi.x0 && l.x + 40 <= hiX1 && l.z - 40 >= hi.z0 && l.z + 40 <= hiZ1;
+  if (useHi) {
+    const i0 = Math.max(0, Math.floor((l.x - 40 - hi.x0) / hi.dx)), i1 = Math.min(hi.nx - 1, Math.ceil((l.x + 40 - hi.x0) / hi.dx));
+    const j0 = Math.max(0, Math.floor((l.z - 40 - hi.z0) / hi.dz)), j1 = Math.min(hi.nz - 1, Math.ceil((l.z + 40 - hi.z0) / hi.dz));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = hi.x0 + i * hi.dx, z = hi.z0 + j * hi.dz;
+      if (Math.hypot(x - l.x, z - l.z) > 40) continue;
+      const h = hi.h[j * hi.nx + i]; cnt++; if (h < mn) mn = h; if (h > mx) mx = h;
+    }
+  } else {
+    const i0 = Math.max(0, Math.floor((l.x - 45 - T.x0) / T.dx)), i1 = Math.min(T.nx - 1, Math.ceil((l.x + 45 - T.x0) / T.dx));
+    const j0 = Math.max(0, Math.floor((l.z - 45 - T.z0) / T.dz)), j1 = Math.min(T.nz - 1, Math.ceil((l.z + 45 - T.z0) / T.dz));
+    for (let iz = j0; iz <= j1; iz++) for (let ix = i0; ix <= i1; ix++) {
+      const x = T.x0 + ix * T.dx, z = T.z0 + iz * T.dz;
+      if (Math.hypot(x - l.x, z - l.z) > 40) continue;
+      const h = H(iz * T.nx + ix); cnt++; if (h < mn) mn = h; if (h > mx) mx = h;
+    }
   }
+  if (!cnt) { mn = 0; mx = 0; }
   const rg = mx - mn; lmTable.push(`${l.id} ${mn.toFixed(1)}..${mx.toFixed(1)}`);
   if (!lmWorst.id || rg > lmWorst.range) lmWorst = { id: l.id, range: rg };
 }
@@ -249,16 +320,20 @@ console.log(`buildings total ${D.buildings.length} (block-infill r>=2e9: ${newB.
 console.log(`[覆盖] 原型区 ${cvProto.n} 栋 ${cvProto.km2.toFixed(3)} km² → ${cvProto.pct.toFixed(2)}% | 自流井核心 ${cvCore.n} 栋 ${cvCore.km2.toFixed(3)} km² → ${cvCore.pct.toFixed(2)}%`);
 console.log(`[四不压] 压路 ${pressRoad} (最差侵入 ${(-worst).toFixed(2)} m) / 压水 ${pressWater} / 压绿 ${pressGreen} / 越界 ${outBox} / 违规合计 ${nonZero}`);
 console.log(`[水域埋没] 采样 ${wTot} 点：超水面 h>wy+0.01 ${(wHi30 / wTot * 100).toFixed(1)}%  最高超出 ${wMax.toFixed(2)} m  | 水道 ${wpBad} 片重度被埋 / ${wpPart} 片部分 / ${wpOk} 片正常（参考：原始 h>0.15 为 ${(wHi15 / wTot * 100).toFixed(1)}%，含台地湖床本地水位）`);
-console.log(`[地形] 红圈节点 ${rzN}：h<0.05 ${(rzFlat / rzN * 100).toFixed(1)}%  (全图 flat ${(function () { let f = 0; for (let i = 0; i < q16.length; i++) if (q16[i] / 10 < 0.05) f++; return (f / q16.length * 100).toFixed(1); })()}%)`);
-console.log(`[地形硬闸] 陆地节点降幅>1m：隔离基线(同数据 V3.7 口径，水域外) ${drop1Iso} | 对比已提交 V3.7 hb ${drop1}（全量含水域 ${drop1Any}，最大 ${drop1Max.toFixed(2)} m @ ${JSON.stringify(drop1At)}）`);
+console.log(`[地形] 红圈节点(55m底图口径) ${rzN}：h<0.05 ${(rzFlat / rzN * 100).toFixed(1)}%  (全图 flat ${(function () { let f = 0; for (let i = 0; i < q16.length; i++) if (q16[i] / 10 < 0.05) f++; return (f / q16.length * 100).toFixed(1); })()}%)`);
+console.log(`[地形硬闸] 陆地节点降幅>1m（55m底图口径）：隔离基线(同数据 V3.7 口径，水域外) ${drop1Iso} | 对比已提交 V3.7 hb ${drop1}（全量含水域 ${drop1Any}，最大 ${drop1Max.toFixed(2)} m @ ${JSON.stringify(drop1At)}）`);
+if (hiStats) console.log(`[地形硬闸·10m] 街区高密节点 ${hiStats.N}（陆地 ${hiStats.landN}）：H37-hi>1m ${hiStats.drop1}（最大 ${hiStats.drop1Max.toFixed(2)} m @ ${JSON.stringify(hiStats.drop1At)}）| HIso-hi>1m ${hiStats.drop1Iso} | 全量含水域 H37-hi>1m ${hiStats.drop1Any} / HIso-hi>1m ${hiStats.dropIsoAny}（旧基线对照，不计入 STRICT）`);
 console.log(`[地形硬闸] 零高度干地 ${zeroDryKm2.toFixed(2)} km² / 水域 ${waterAreaKm2.toFixed(2)} km² = ${zeroRatio.toFixed(2)}× | 地标 r40 最大高差 ${lmWorst.range.toFixed(2)} m (${lmWorst.id}) | 建筑基底高程降幅>1m ${bldDropBase} 栋（有堡坎基底 b.y ${bldBaseN} 栋）| 原始地形采样降幅>1m ${bldDrop} 栋（水域单元内 ${bldDropInW} / 外 ${bldDropOut}，已由 b.y+堡坎补偿；>2m ${bldDrop2}）`);
-console.log(`[压平率·新口径] 红圈陆地节点(排除水域) ${rzLandN}: h<1.0 ${flatNewPct.toFixed(1)}%`);
+if (hiStats) console.log(`[压平率·10m口径] 街区高密节点(排除水域) ${hiStats.landN}: h<1.0 ${(hiStats.flatLandN / Math.max(1, hiStats.landN) * 100).toFixed(1)}% | h<0.05 ${(hiStats.zeroDryN / Math.max(1, hiStats.landN) * 100).toFixed(1)}%`);
+console.log(`[压平率·新口径] 红圈陆地节点(街区10m+其余55m，排除水域) ${mixedLandN}: h<1.0 ${flatMixedPct.toFixed(1)}%（55m底图口径 ${rzLandN}: ${flatNewPct.toFixed(1)}%）`);
 console.log('[地标 r40] ' + lmTable.join(' | '));
 console.log(`[硬地] 全图 ${uTotal} 格 ${(uTotal * cellKm2).toFixed(2)} km² | 红圈 ${uRed} 格 ${(uRed * cellKm2).toFixed(2)} km² / ${rzArea.toFixed(2)} km² = ${(uRed * cellKm2 / rzArea * 100).toFixed(1)}%`);
 
 // V4.0 A3（R5 口径）：旧 iso 基线闸门（drop1Iso / lmWorst r40 / bldDropBase）只对旧「压平=归零」地形成立，
 // 改自然层 ↔ 设计层混合后，设计格的高程变化是有意的 → 这三项只打印作对照，不参与 STRICT 判定；
 // 地形双向闸门改由 tools/nat-eng-gate.mjs（NAT/ENG 分类，闸门 A/B/C）负责。
+// C5a R33 P2：zeroRatio / flatNewPct 改按「街区 10m 高密 + 其余 55m」混合口径判定（阈值维持复核后的 1.2× / 40%）；
+//   55m 底图口径另起行打印作对照。
 const LEGACY_ISO_OK = drop1Iso === 0 && lmWorst.range <= 1.0 && bldDropBase === 0;
-const ok = pressRoad === 0 && pressWater === 0 && pressGreen === 0 && outBox === 0 && (wHi30 / wTot) <= 0.02 && zeroRatio <= 1.2 && flatNewPct <= 40;
+const ok = pressRoad === 0 && pressWater === 0 && pressGreen === 0 && outBox === 0 && (wHi30 / wTot) <= 0.02 && zeroRatioMixed <= 1.2 && flatMixedPct <= 40;
 if (STRICT) { console.log(`（旧 iso 对照闸门：${LEGACY_ISO_OK ? 'OK' : 'FAIL'} — 不计入 STRICT；地形闸门见 nat-eng-gate）`); console.log(ok ? 'STRICT OK' : 'STRICT FAIL'); process.exit(ok ? 0 : 1); }

@@ -464,11 +464,14 @@ if (districtHiOn && PAD_ON && !LEGACY) {
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const X0 = H0 + i * hdx, Z0 = HZ0 + j * hdz, X1 = X0 + hdx, Z1 = Z0 + hdz;
       let hit = false;
-      for (let a = 0; a < 3 && !hit; a++) for (let b = 0; b < 3 && !hit; b++) {
-        const X = X0 + (X1 - X0) * (a / 2), Z = Z0 + (Z1 - Z0) * (b / 2);
+      // 河道：保留 3×3 + 顶点落入兜底（河道水面 0，岸线外扩削低属既定河廊设计）；
+      // 小湖（本地高台湖床）：用 5×5 内部采样判相交，不用「多边形顶点落格」兜底，避免尖锐湖角把 10 m 外对角节点也压成湖床而挖出环沟。
+      const SN = wp.river ? 3 : 5;
+      for (let a = 0; a < SN && !hit; a++) for (let b = 0; b < SN && !hit; b++) {
+        const X = X0 + (X1 - X0) * (a / (SN - 1)), Z = Z0 + (Z1 - Z0) * (b / (SN - 1));
         if (X >= bx0 && X <= bx1 && Z >= bz0 && Z <= bz1 && pointInPoly(X, Z, wp.p)) hit = true;
       }
-      if (!hit) for (const [vx, vz] of verts) if (vx >= X0 && vx <= X1 && vz >= Z0 && vz <= Z1) { hit = true; break; }
+      if (!hit && wp.river) for (const [vx, vz] of verts) if (vx >= X0 && vx <= X1 && vz >= Z0 && vz <= Z1) { hit = true; break; }
       if (!hit) continue;
       for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
         const k = (j + dj) * hnx + (i + di);
@@ -477,12 +480,21 @@ if (districtHiOn && PAD_ON && !LEGACY) {
     }
   }
   const inWaterKind = (x, z) => { for (const wp of waterHi) { if (!inRect(x, z, wp)) continue; if (pointInPoly(x, z, wp.p)) return wp; } return null; };
+  // R33 P1：20 m 河廊只作用于「河道」（大水面），不作用于彩灯公园湖等本地高台湖床；
+  //   否则 hNat*smoothstep(0,20,dW) 会把湖岸外 0–20 m 从 0 起坡，在 40.9 m 湖床外挖出环沟。
+  const riverBuckets = new Map();
+  for (const wp of waterHi) {
+    if (!wp.river) continue;
+    const p = wp.p;
+    for (let i = 0; i + 3 < p.length; i += 2) addSegment(riverBuckets, p[i], p[i + 1], p[i + 2], p[i + 3], {});
+  }
   const CORRIDOR = 20, BLEND_HI = 60;
   const dNat = (x, z) => {
     const hNat = Math.max(0, refS(x, z) - Y0);
-    const dW = minDist(watBuckets, x, z, 1, CORRIDOR);
+    const dW = minDist(riverBuckets, x, z, 1, CORRIDOR);
+    if (dW >= CORRIDOR) return hNat;
     if (dW <= 0) return 0;
-    return hNat * (dW >= CORRIDOR ? 1 : smoothstep(0, CORRIDOR, dW));
+    return hNat * smoothstep(0, CORRIDOR, dW);
   };
   // 街区道路桶：保留 w，按“边距 = 距离 - 半幅”判定（flat = 半幅 + 2 m，blend 15 m）
   const dRoadBuckets = new Map();
@@ -562,10 +574,39 @@ if (districtHiOn && PAD_ON && !LEGACY) {
       // 窗口边界 60 m 与 55 m 底图混合（边界节点 == 底图对角采样，保证无缝）
       const edge = Math.min(x - H0, HX1 - x, z - HZ0, HZ1 - z);
       if (edge < BLEND_HI) { const t = smoothstep(0, BLEND_HI, edge); hh = baseSampleH(x, z) * (1 - t) + hh * t; }
-      if (!Number.isNaN(hiWaterVal[idx])) hh = hiWaterVal[idx];   // 水面值最后覆盖（边界处也保持 ≤ 水面）
+      if (!Number.isNaN(hiWaterVal[idx])) {
+        hh = hiWaterVal[idx];
+        // R33 P1：小湖 1 格掩膜会把湖岸外 1 格对角节点也压成湖床；多边形外节点保留为岸坡（相对参考削低 ≤4.9 m），
+        // 避免在 10 m 格尺度上形成 5 m 以上的环沟断坎；多边形内节点仍严格等于本地水面值。
+        if (hh > 0 && !inWaterKind(x, z)) {
+          const refRel = Math.max(0, refS(x, z) - Y0);
+          if (refRel - hh > 4.9) hh = refRel - 4.9;
+        }
+      }
       hiH[idx] = q10(hh);
       if (hiH[idx] > hiMax) hiMax = hiH[idx]; if (hiH[idx] < hiMin) hiMin = hiH[idx];
     }
+  }
+  // R33 P1 断言：本地高台湖（彩灯公园湖）湖外 25 m、台地圈外的岸坡不得被挖沟：
+  //   要求 min >= 35 m（湖床 40.9 - 约 5 m）且相对参考最大削低 <= 5 m；否则直接 throw，阻止带病数据入库。
+  const lakeShore = { n: 0, min: 1e9, minAt: null, maxDrop: 0, maxDropAt: null, minRef: 1e9 };
+  for (const wp of waterHi) {
+    if (wp.river || !wp.intersects) continue;
+    for (let j = 0; j < hnz; j++) for (let i = 0; i < hnx; i++) {
+      const x = H0 + i * hdx, z = HZ0 + j * hdz;
+      if (inRect(x, z, wp) && pointInPoly(x, z, wp.p)) continue;
+      const dEdge = polyDist(x, z, wp.p); if (dEdge > 25) continue;
+      if (LM_TERRACE.some((lt) => Math.hypot(x - lt.x, z - lt.z) <= lt.r + lt.blend)) continue;
+      const hh = hiH[j * hnx + i], refRel = Math.max(0, refS(x, z) - Y0), drop = refRel - hh;
+      lakeShore.n++;
+      if (hh < lakeShore.min) { lakeShore.min = hh; lakeShore.minAt = [+x.toFixed(1), +z.toFixed(1)]; }
+      if (refRel < lakeShore.minRef) lakeShore.minRef = refRel;
+      if (drop > lakeShore.maxDrop) { lakeShore.maxDrop = drop; lakeShore.maxDropAt = [+x.toFixed(1), +z.toFixed(1)]; }
+    }
+  }
+  lakeShore.min = +lakeShore.min.toFixed(1); lakeShore.maxDrop = +lakeShore.maxDrop.toFixed(1); lakeShore.minRef = +lakeShore.minRef.toFixed(1);
+  if (lakeShore.n > 0 && (lakeShore.min < 35 || lakeShore.maxDrop > 5)) {
+    throw new Error(`terrainHi 湖岸环异常：n=${lakeShore.n} min=${lakeShore.min} m (${lakeShore.minAt}) 最大削低=${lakeShore.maxDrop} m (${lakeShore.maxDropAt})，要求 min>=35 且削低<=5`);
   }
   const qh = new Int16Array(HN); for (let i = 0; i < HN; i++) qh[i] = Math.round(hiH[i] * 10);
   data.terrainHi = {
@@ -574,9 +615,10 @@ if (districtHiOn && PAD_ON && !LEGACY) {
     x0: +H0.toFixed(3), z0: +HZ0.toFixed(3), dx: +hdx.toFixed(5), dz: +hdz.toFixed(5), nx: hnx, nz: hnz,
     hb: Buffer.from(qh.buffer).toString('base64'),
   };
-  hiInfo = { x0: H0, z0: HZ0, x1: HX1, z1: HZ1, nx: hnx, nz: hnz, h: hiH, x2: hdx, z2: hdz, count: HN, hiWater, hiLake, hiRoad, hiBld, hiMin, hiMax, waterHi };
+  hiInfo = { x0: H0, z0: HZ0, x1: HX1, z1: HZ1, nx: hnx, nz: hnz, h: hiH, x2: hdx, z2: hdz, count: HN, hiWater, hiLake, hiRoad, hiBld, hiMin, hiMax, waterHi, lakeShore };
   console.log(`terrainHi[C5a] ${hnx}x${hnz} (${hdx.toFixed(2)} x ${hdz.toFixed(2)} m) 窗口 [${H0.toFixed(1)}, ${HZ0.toFixed(1)}]..[${HX1.toFixed(1)}, ${HZ1.toFixed(1)}] Y0=${Y0} 高密高度 ${hiMin.toFixed(1)}..${hiMax.toFixed(1)} m；水面节点 河道 ${hiWater}/湖 ${hiLake}；受路廊/建筑压平节点 ${hiRoad}/${hiBld}`);
   console.log('  terrainHi 水面: ' + waterHi.filter((w) => w.intersects && (w.river || w.lakeMed != null)).map((w) => `${w.river ? '河道' : '湖'}:${Math.round(w.area)}m²${w.river ? '' : ` ref中位=${w.lakeMed?.toFixed(1)}→bed=${w.bedRel}`}`).join(' | '));
+  console.log(`  terrainHi 湖岸环（湖外 25 m、台地圈外）n=${lakeShore.n} min=${lakeShore.min} m @${JSON.stringify(lakeShore.minAt)} 最大削低=${lakeShore.maxDrop} m @${JSON.stringify(lakeShore.maxDropAt)}（参考最低 ${lakeShore.minRef} m；门槛 min>=35 / 削低<=5）`);
   console.log('  terrainHi 地标局部台地: ' + LM_TERRACE.map((lt) => `${lt.id} r=${lt.r} base=${lt.base}m`).join(' | ') + '（其余三处跟随地形，不压平）');
 } else {
   delete data.terrainHi;
