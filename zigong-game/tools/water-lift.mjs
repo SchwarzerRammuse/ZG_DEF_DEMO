@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { decodeTerrain, sampleTerrain } from '../src/core/terrain.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.resolve(__dirname, '..', 'data');
@@ -32,19 +33,28 @@ const sampleRaw = (x, z) => {
 let riverSum = 0, riverN = 0;
 for (const w of D.waters || []) { if (w.w < 20) continue; for (let i = 0; i < w.p.length; i += 2) { riverSum += sampleRaw(w.p[i], w.p[i + 1]); riverN++; } }
 const BASE = riverN ? riverSum / riverN : 292;
-const hNat = (x, z) => Math.max(0, sampleRaw(x, z) - BASE);
+// C5a：模范街区高密窗口内自然参考改用 z15 参考网格 − Y0=288（与 terrainHi 同基准）；窗口外保持 raw−BASE
+let refS = null, refY0 = null, refW = null;
+try {
+  const rf = JSON.parse(fs.readFileSync(path.join(__dirname, 'district-dem-ref.json'), 'utf8'));
+  const b = Buffer.from(rf.grid.hb, 'base64'), w = rf.window, q = new Int16Array(w.nx * w.nz);
+  for (let i = 0; i < q.length; i++) q[i] = b.readInt16LE(i * 2);
+  refW = w; refY0 = rf.y0;
+  refS = (x, z) => {
+    let fx = Math.max(0, Math.min(w.nx - 1.001, (x - w.x0) / w.dx)), fz = Math.max(0, Math.min(w.nz - 1.001, (z - w.z0) / w.dz));
+    const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, i0 = iz * w.nx + ix;
+    const ha = q[i0] / 10, hb = q[i0 + w.nx] / 10, hc = q[i0 + 1] / 10, hd = q[i0 + w.nx + 1] / 10;
+    return u + v <= 1 ? ha + (hc - ha) * u + (hb - ha) * v : hd + (hb - hd) * (1 - u) + (hc - hd) * (1 - v);
+  };
+} catch { /* 参考网格缺失则退回 raw−BASE */ }
+const hNat = (x, z) => {
+  if (refS && x >= refW.x0 && x <= refW.x0 + (refW.nx - 1) * refW.dx && z >= refW.z0 && z <= refW.z0 + (refW.nz - 1) * refW.dz) return Math.max(0, refS(x, z) - refY0);
+  return Math.max(0, sampleRaw(x, z) - BASE);
+};
 
-// 运行时地形（对角线三角剖分）
-const T = D.terrain, { nx, nz, x0, z0, dx, dz } = T;
-const buf = Buffer.from(T.hb, 'base64'), q16 = new Int16Array(buf.buffer, buf.byteOffset, nx * nz);
-const H = (i) => q16[i] / 10;
-function terrSample(x, z) {
-  const fx = Math.max(0, Math.min(nx - 1.001, (x - x0) / dx)), fz = Math.max(0, Math.min(nz - 1.001, (z - z0) / dz));
-  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, i0 = iz * nx + ix;
-  const ha = H(i0), hb = H(i0 + nx), hc = H(i0 + 1), hd = H(i0 + nx + 1);
-  if (u + v <= 1) return ha + (hc - ha) * u + (hb - ha) * v;
-  return hd + (hb - hd) * (1 - u) + (hc - hd) * (1 - v);
-}
+// 运行时地形（对角线三角剖分；C5a 起自动走 terrainHi 高密覆盖层）
+const T = decodeTerrain(D.terrain, D.terrainHi);
+function terrSample(x, z) { return sampleTerrain(T, x, z); }
 const inPoly = (x, z, p) => { let ins = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) { const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) ins = !ins; } return ins; };
 const WATER_Y = 0.14;
 const padCl = (D.landmarkPads || []).filter((p) => p.pad && p.r > 0).map((p) => ({ id: p.id, x: p.x, z: p.z, r: p.r, base: p.base }));
@@ -88,7 +98,7 @@ rows.sort((x, y) => y.liftMedian - x.liftMedian);
 const warnRows = rows.filter((r) => r.warn);
 const out = {
   date: new Date().toISOString(), generatedBy: 'tools/water-lift.mjs',
-  baseline: { baseRiverM: +BASE.toFixed(2), note: 'hNat = raw 3×3 平滑 DEM − BASE（与 process-terrain 同口径）' },
+  baseline: { baseRiverM: +BASE.toFixed(2), refY0: refY0 ?? null, hiWindow: refW ? { x0: refW.x0, z0: refW.z0, x1: +(refW.x0 + (refW.nx - 1) * refW.dx).toFixed(1), z1: +(refW.z0 + (refW.nz - 1) * refW.dz).toFixed(1) } : null, note: '窗口内 hNat = z15 参考网格平滑 − Y0（C5a）；窗口外 = raw 3×3 平滑 DEM − BASE' },
   thresholds: { warnLiftMedianM: 2.0, warnLiftP90M: 4.0 },
   summary: { polygons: rows.length, warnCount: warnRows.length, maxLiftMedian: rows[0]?.liftMedian ?? null, maxLiftAt: rows[0] ?? null },
   warn: warnRows.slice(0, 20),

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer-core';
 import { LANDMARKS, ZILIUJING_ZONE } from './landmarks.mjs';
+import { decodeTerrain, sampleTerrain } from '../src/core/terrain.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -21,12 +22,11 @@ const DIST = arg('--url', path.join(root, 'dist', 'index.html'));
 const CHROME = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 
 const D = JSON.parse(fs.readFileSync(path.join(root, 'data/game-data.json'), 'utf8'));
-const T = D.terrain;
-const q = Buffer.from(T.hb, 'base64');
-const Q = new Int16Array(q.buffer, q.byteOffset, T.nx * T.nz);
-const Hd = Float64Array.from(Q, (v) => v / 10);
-const N = T.nx * T.nz;
-const nx = T.nx, nz = T.nz, cellKm2 = (T.dx * T.dz) / 1e6;
+// C5a：数据侧基准 = 底图 terrain + terrainHi 高密覆盖层（与运行时同一数据采样），不再只读 terrain.hb
+const T = decodeTerrain(D.terrain, D.terrainHi);
+const nx = T.nx, nz = T.nz, cellKm2 = (T.dx * T.dz) / 1e6, N = nx * nz;
+const Hd = new Float64Array(N);
+for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) Hd[j * nx + i] = sampleTerrain(T, T.x0 + i * T.dx, T.z0 + j * T.dz);
 
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: 'new',

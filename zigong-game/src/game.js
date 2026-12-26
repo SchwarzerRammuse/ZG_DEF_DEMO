@@ -96,7 +96,7 @@ const { buildings, bGrid, clusters, dirtyClusters, CELL, CLUSTER, hash01, prepar
 const spatialIndex = createSpatialIndex();   // V4.0 A4：72 m cell 建筑统计 + frustumCulled 审计
 // ---- 真实高程地形（SRTM → 山城台地高度场，见 tools/process-terrain.mjs）----
 // V3.7 起高程序列以 Int16(0.1 m) 小端 base64 存于 terrain.hb（省体积）；兼容旧版 terrain.h 数组
-const TERR = decodeTerrain(DATA.terrain);
+const TERR = decodeTerrain(DATA.terrain, new URLSearchParams(location.search).get('hi') === '0' ? null : DATA.terrainHi);   // C5a 调试：?hi=0 关闭高密覆盖层做旧地形 A/B
 function terrSample(x, z) { return sampleTerrain(TERR, x, z); }
 // ---- 桥梁：桥面段登记表 + 行走/行驶用地面高度（地形与桥面取较高者）----
 // 桥面段按 64 m 网格分桶，查询时只看 3×3 格，避免每帧全量扫描（实现见 core/bridge.js）

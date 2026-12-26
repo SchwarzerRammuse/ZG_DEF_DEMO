@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LANDMARKS, ZILIUJING_ZONE } from './landmarks.mjs';
+import { LANDMARKS, ZILIUJING_ZONE, MODEL_DISTRICT } from './landmarks.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.resolve(__dirname, '..', 'data');
@@ -395,6 +395,193 @@ for (let iz = 0; iz < nz; iz++) {
     }
   }
 }
+// ---------- 3b) C5a 试点：MODEL_DISTRICT 局部 10 m 高密网格（terrainHi） ----------
+// 只在固定 R=520 m 街区窗口内生效（窗口=若干完整 55 m 底图单元，边界与底图节点严格对齐）；
+// 真实 DEM 参考网格来自 tools/district-dem-ref.json（z15 3x3 像素均值 + 3x3 二项平滑），统一基准 Y0=288 m；
+// 街区内停用 VALLEY_H 台地剖面；道路只压 半幅+2 m、15 m 过渡；建筑只压 基底外 1 m、4 m 过渡；
+// 地标不做 r 圆盘压平（跟随真实台地标高）；水面多边形内河道=0、高处湖=本地湖床；窗口外侧 60 m 与 55 m 底图混合。
+const REF_PATH = process.env.ZG_T_DISTRICT_REF || path.join(__dirname, 'district-dem-ref.json');
+const districtHiOn = process.env.ZG_T_HI !== '0' && fs.existsSync(REF_PATH);
+const KEEP_BLD = districtHiOn || process.env.ZG_T_KEEP_BLD === '1';
+const q10 = (v) => Math.round(v * 10) / 10;
+const sampleGrid = (arr, gx0, gz0, gdx, gdz, gnx, gnz, x, z) => {
+  let fx = (x - gx0) / gdx, fz = (z - gz0) / gdz;
+  fx = Math.max(0, Math.min(gnx - 1.001, fx)); fz = Math.max(0, Math.min(gnz - 1.001, fz));
+  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, i0 = iz * gnx + ix;
+  const ha = arr[i0], hb = arr[i0 + gnx], hc = arr[i0 + 1], hd = arr[i0 + gnx + 1];
+  if (u + v <= 1) return ha + (hc - ha) * u + (hb - ha) * v;
+  return hd + (hb - hd) * (1 - u) + (hc - hd) * (1 - v);
+};
+const baseSampleH = (x, z) => sampleGrid(h, x0, z0, dx, dz, nx, nz, x, z);
+function polyDist(x, z, p) {
+  let inside = false, best = 1e9;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    const ex = xj - xi, ez = zj - zi, L2 = ex * ex + ez * ez;
+    let t = L2 > 0 ? ((x - xi) * ex + (z - zi) * ez) / L2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const d = Math.hypot(x - (xi + ex * t), z - (zi + ez * t)); if (d < best) best = d;
+  }
+  return inside ? 0 : best;
+}
+let hiInfo = null;
+if (districtHiOn && PAD_ON && !LEGACY) {
+  const ref = JSON.parse(fs.readFileSync(REF_PATH, 'utf8'));
+  const rg = ref.window, Y0 = ref.y0;
+  const hnx = rg.nx, hnz = rg.nz, H0 = rg.x0, HZ0 = rg.z0, HX1 = H0 + (hnx - 1) * rg.dx, HZ1 = HZ0 + (hnz - 1) * rg.dz;
+  const hdx = rg.dx, hdz = rg.dz, HN = hnx * hnz;
+  // 与底图 55 m 节点严格对齐校验（四角都应是底图节点）
+  const fi0 = (H0 - x0) / dx, fi1 = (HX1 - x0) / dx, fj0 = (HZ0 - z0) / dz, fj1 = (HZ1 - z0) / dz;
+  if (Math.abs(fi0 - Math.round(fi0)) > 1e-3 || Math.abs(fi1 - Math.round(fi1)) > 1e-3 || Math.abs(fj0 - Math.round(fj0)) > 1e-3 || Math.abs(fj1 - Math.round(fj1)) > 1e-3) throw new Error('terrainHi 窗口与 55m 底图未对齐');
+  const qb = Buffer.from(ref.grid.hb, 'base64'), qr = new Int16Array(HN);
+  for (let i = 0; i < HN; i++) qr[i] = qb.readInt16LE(i * 2);
+  const refAbs = new Float32Array(HN); for (let i = 0; i < HN; i++) refAbs[i] = qr[i] / 10;
+  const refS = (x, z) => sampleGrid(refAbs, H0, HZ0, hdx, hdz, hnx, hnz, x, z);
+  const HIC = { x0: H0, z0: HZ0, dx: hdx, dz: hdz, nx: hnx, nz: hnz };
+  const inRect = (x, z, a) => x >= a.bb[0] && x <= a.bb[2] && z >= a.bb[1] && z <= a.bb[3];
+  // 水体分类：大河面(≥8万m²)=河道平面；小湖(彩灯公园湖)=本地湖床（保留真实高台水位）
+  const waterHi = waterPolys.map((wp) => {
+    const area = (() => { let ar = 0; for (let i = 0, j = wp.p.length - 2; i < wp.p.length; j = i, i += 2) ar += wp.p[j] * wp.p[i + 1] - wp.p[i] * wp.p[j + 1]; return Math.abs(ar) / 2; })();
+    const river = area >= 80000; let bedRel = 0, lakeMed = null;
+    const intersects = !(wp.bb[2] < H0 || wp.bb[0] > HX1 || wp.bb[3] < HZ0 || wp.bb[1] > HZ1);
+    if (!river && intersects) {
+      const [bx0, bz0, bx1, bz1] = wp.bb, vals = [];
+      for (let z = bz0 + 4; z < bz1; z += 8) for (let x = bx0 + 4; x < bx1; x += 8) if (pointInPoly(x, z, wp.p)) vals.push(refS(x, z) - Y0);
+      if (vals.length) { vals.sort((a, b) => a - b); lakeMed = vals[vals.length >> 1]; bedRel = Math.max(P.LAND_FLOOR, q10(lakeMed - 0.3)); }
+    }
+    return { ...wp, area, river, bedRel, lakeMed, intersects };
+  });
+  // C5a 水掩膜：与水面多边形相交的 10 m 高密单元，4 角统一置为水面值（河道 0 / 湖床 bed），
+  // 保证任意落在多边形内的三角形插值都 ≤ 水面值；高密格下等效岸线外扩 ≤ 1 格（≈10 m），再由 20 m 河廊起坡。
+  const hiWaterVal = new Float32Array(HN); hiWaterVal.fill(NaN);
+  for (const wp of waterHi) {
+    if (!wp.intersects) continue;
+    const val = wp.river ? 0 : wp.bedRel;
+    const [bx0, bz0, bx1, bz1] = wp.bb;
+    const i0 = Math.max(0, Math.floor((bx0 - H0) / hdx) - 1), i1 = Math.min(hnx - 2, Math.floor((bx1 - H0) / hdx) + 1);
+    const j0 = Math.max(0, Math.floor((bz0 - HZ0) / hdz) - 1), j1 = Math.min(hnz - 2, Math.floor((bz1 - HZ0) / hdz) + 1);
+    const verts = []; for (let k = 0; k < wp.p.length; k += 2) verts.push([wp.p[k], wp.p[k + 1]]);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const X0 = H0 + i * hdx, Z0 = HZ0 + j * hdz, X1 = X0 + hdx, Z1 = Z0 + hdz;
+      let hit = false;
+      for (let a = 0; a < 3 && !hit; a++) for (let b = 0; b < 3 && !hit; b++) {
+        const X = X0 + (X1 - X0) * (a / 2), Z = Z0 + (Z1 - Z0) * (b / 2);
+        if (X >= bx0 && X <= bx1 && Z >= bz0 && Z <= bz1 && pointInPoly(X, Z, wp.p)) hit = true;
+      }
+      if (!hit) for (const [vx, vz] of verts) if (vx >= X0 && vx <= X1 && vz >= Z0 && vz <= Z1) { hit = true; break; }
+      if (!hit) continue;
+      for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+        const k = (j + dj) * hnx + (i + di);
+        if (Number.isNaN(hiWaterVal[k]) || (wp.river && hiWaterVal[k] !== 0)) hiWaterVal[k] = val;
+      }
+    }
+  }
+  const inWaterKind = (x, z) => { for (const wp of waterHi) { if (!inRect(x, z, wp)) continue; if (pointInPoly(x, z, wp.p)) return wp; } return null; };
+  const CORRIDOR = 20, BLEND_HI = 60;
+  const dNat = (x, z) => {
+    const hNat = Math.max(0, refS(x, z) - Y0);
+    const dW = minDist(watBuckets, x, z, 1, CORRIDOR);
+    if (dW <= 0) return 0;
+    return hNat * (dW >= CORRIDOR ? 1 : smoothstep(0, CORRIDOR, dW));
+  };
+  // 街区道路桶：保留 w，按“边距 = 距离 - 半幅”判定（flat = 半幅 + 2 m，blend 15 m）
+  const dRoadBuckets = new Map();
+  for (const r of data.roads || []) {
+    if (r.w < 3.5) continue;
+    for (let i = 0; i + 3 < r.p.length; i += 2) addSegment(dRoadBuckets, r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3], { w: r.w, c: r.c });
+  }
+  function nearestDistrictRoad(x, z) {
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    let best = 1e9, bx = x, bz = z, bw = 8;
+    for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
+      const arr = dRoadBuckets.get(keyOf(cx + ox, cz + oz)); if (!arr) continue;
+      for (const s of arr) {
+        const ddx = s.x2 - s.x1, ddz = s.z2 - s.z1, L2 = ddx * ddx + ddz * ddz;
+        let t = L2 > 0 ? ((x - s.x1) * ddx + (z - s.z1) * ddz) / L2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const qx = s.x1 + ddx * t, qz = s.z1 + ddz * t, edge = Math.hypot(x - qx, z - qz) - s.w / 2;
+        if (edge < best) { best = edge; bx = qx; bz = qz; bw = s.w; }
+      }
+    }
+    return { edge: best, tx: bx, tz: bz, w: bw };
+  }
+  // 街区建筑桶（质心 220 m 桶；逐节点只判同桶/邻桶）
+  const dBldBuckets = new Map();
+  for (const b of data.buildings || []) {
+    const p = b.p, n = p.length / 2; let sx = 0, sz = 0, bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
+    for (let i = 0; i < p.length; i += 2) { sx += p[i]; sz += p[i + 1]; bx0 = Math.min(bx0, p[i]); bx1 = Math.max(bx1, p[i]); bz0 = Math.min(bz0, p[i + 1]); bz1 = Math.max(bz1, p[i + 1]); }
+    const cx = sx / n, cz = sz / n;
+    if (bx1 < H0 - 10 || bx0 > HX1 + 10 || bz1 < HZ0 - 10 || bz0 > HZ1 + 10) continue;
+    let ty = dNat(cx, cz), tn = 1; for (let i = 0; i < p.length; i += 2) { ty += dNat(p[i], p[i + 1]); tn++; }
+    bucketAdd(dBldBuckets, Math.floor(cx / CELL), Math.floor(cz / CELL), { p, bb: [bx0 - 6, bz0 - 6, bx1 + 6, bz1 + 6], ty: ty / tn });
+  }
+  function nearestDistrictBld(x, z) {
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    let best = 1e9, ty = 0;
+    for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
+      const arr = dBldBuckets.get(keyOf(cx + ox, cz + oz)); if (!arr) continue;
+      for (const b of arr) {
+        if (x < b.bb[0] || x > b.bb[2] || z < b.bb[1] || z > b.bb[3]) continue;
+        const d = polyDist(x, z, b.p); if (d < best) { best = d; ty = b.ty; }
+      }
+    }
+    return { d: best, ty };
+  }
+  const hiH = new Float32Array(HN);
+  const BW = 15, BLD_FLAT = 1.0, BLD_BLEND = 4.0;
+  // C5a 地标局部台地（R32「跟随真实台地标高，逐个定 pad 标高」）：
+  //   · 仅山顶景区/博物馆这类建筑与广场模型本身自带大面积平广场（caideng 模型广场 r=52 m、cldmuseum 前广场 66×46 m）；
+  //   · 台地标高 = 参考 DEM 在地标中心的真实高程；半径只覆盖模型落地 + check-ground 0.6r 校验圈，边缘 10–14 m 堡坎过渡；
+  //   · 其余三处（salt / wangyemiao / zilaostreet）不压平，由台基/沿街自适应当前真实地形。
+  const LM_TERRACE = [
+    { id: 'caideng', x: -3772, z: 451, r: 68, blend: 14, base: Math.max(P.LAND_FLOOR, Math.round((refS(-3772, 451) - Y0) * 10) / 10) },
+    { id: 'cldmuseum', x: -3759, z: 623, r: 45, blend: 10, base: Math.max(P.LAND_FLOOR, Math.round((refS(-3759, 623) - Y0) * 10) / 10) },
+  ];
+  let hiWater = 0, hiLake = 0, hiRoad = 0, hiBld = 0, hiMax = 0, hiMin = 99;
+  for (let j = 0; j < hnz; j++) {
+    for (let i = 0; i < hnx; i++) {
+      const x = H0 + i * hdx, z = HZ0 + j * hdz, idx = j * hnx + i;
+      const wp = inWaterKind(x, z);
+      let hh;
+      if (wp) { hh = wp.river ? 0 : wp.bedRel; if (wp.river) hiWater++; else hiLake++; }
+      else {
+        hh = dNat(x, z);
+        const nr = nearestDistrictRoad(x, z);
+        const wR = nr.edge <= 2.0 ? 0 : nr.edge >= 2.0 + BW ? 1 : smoothstep(2.0, 2.0 + BW, nr.edge);
+        if (wR < 1) { hh = hh * wR + dNat(nr.tx, nr.tz) * (1 - wR); hiRoad++; }
+        const nb = nearestDistrictBld(x, z);
+        const wB = nb.d <= BLD_FLAT ? 0 : nb.d >= BLD_BLEND ? 1 : smoothstep(BLD_FLAT, BLD_BLEND, nb.d);
+        if (wB < 1) { hh = hh * wB + nb.ty * (1 - wB); hiBld++; }
+        hh = Math.max(P.LAND_FLOOR, hh);
+      }
+      // C5a 地标局部台地：覆盖道路/建筑压平结果，台地外按 blend 平滑回真实地形
+      for (const lt of LM_TERRACE) {
+        const d = Math.hypot(x - lt.x, z - lt.z);
+        if (d <= lt.r) hh = lt.base;
+        else if (d < lt.r + lt.blend) { const t = smoothstep(lt.r, lt.r + lt.blend, d); hh = lt.base * (1 - t) + hh * t; }
+      }
+      // 窗口边界 60 m 与 55 m 底图混合（边界节点 == 底图对角采样，保证无缝）
+      const edge = Math.min(x - H0, HX1 - x, z - HZ0, HZ1 - z);
+      if (edge < BLEND_HI) { const t = smoothstep(0, BLEND_HI, edge); hh = baseSampleH(x, z) * (1 - t) + hh * t; }
+      if (!Number.isNaN(hiWaterVal[idx])) hh = hiWaterVal[idx];   // 水面值最后覆盖（边界处也保持 ≤ 水面）
+      hiH[idx] = q10(hh);
+      if (hiH[idx] > hiMax) hiMax = hiH[idx]; if (hiH[idx] < hiMin) hiMin = hiH[idx];
+    }
+  }
+  const qh = new Int16Array(HN); for (let i = 0; i < HN; i++) qh[i] = Math.round(hiH[i] * 10);
+  data.terrainHi = {
+    id: 'model-district', ref: 'tools/district-dem-ref.json', source: ref.source?.name || 'AWS Terrain Tiles z15',
+    y0: Y0, corridorM: CORRIDOR, blendM: BLEND_HI, marginM: ref.marginM || 120,
+    x0: +H0.toFixed(3), z0: +HZ0.toFixed(3), dx: +hdx.toFixed(5), dz: +hdz.toFixed(5), nx: hnx, nz: hnz,
+    hb: Buffer.from(qh.buffer).toString('base64'),
+  };
+  hiInfo = { x0: H0, z0: HZ0, x1: HX1, z1: HZ1, nx: hnx, nz: hnz, h: hiH, x2: hdx, z2: hdz, count: HN, hiWater, hiLake, hiRoad, hiBld, hiMin, hiMax, waterHi };
+  console.log(`terrainHi[C5a] ${hnx}x${hnz} (${hdx.toFixed(2)} x ${hdz.toFixed(2)} m) 窗口 [${H0.toFixed(1)}, ${HZ0.toFixed(1)}]..[${HX1.toFixed(1)}, ${HZ1.toFixed(1)}] Y0=${Y0} 高密高度 ${hiMin.toFixed(1)}..${hiMax.toFixed(1)} m；水面节点 河道 ${hiWater}/湖 ${hiLake}；受路廊/建筑压平节点 ${hiRoad}/${hiBld}`);
+  console.log('  terrainHi 水面: ' + waterHi.filter((w) => w.intersects && (w.river || w.lakeMed != null)).map((w) => `${w.river ? '河道' : '湖'}:${Math.round(w.area)}m²${w.river ? '' : ` ref中位=${w.lakeMed?.toFixed(1)}→bed=${w.bedRel}`}`).join(' | '));
+  console.log('  terrainHi 地标局部台地: ' + LM_TERRACE.map((lt) => `${lt.id} r=${lt.r} base=${lt.base}m`).join(' | ') + '（其余三处跟随地形，不压平）');
+} else {
+  delete data.terrainHi;
+}
+const sampleHiH = (x, z) => hiInfo ? sampleGrid(hiInfo.h, hiInfo.x0, hiInfo.z0, hiInfo.x2, hiInfo.z2, hiInfo.nx, hiInfo.nz, x, z) : null;
 // ---------- 4) 地标台地（数据侧，运行时只读）----------
 //   V4.0 A3 R5 口径：地标平区已在上面的自然层混合里完成（r 内 = baseNat，r..r+LM_BLEND 过渡），
 //   这里只产出 landmarkPads（供运行时 PAD_BASE/PAD_CLUSTERS 与台基落位），不再改地形。
@@ -415,6 +602,16 @@ if (PAD_ON && !LEGACY) {
   console.log(`地标台地（R5 口径：r 内自然层中位数）：${lmPads.length} 处，平区节点 ${padAcc.nodes}，最大削低 ${padStats.maxCut} m，最大抬升 ${padStats.maxFill} m，削低 >10 m 节点 ${padAcc.cut10}`);
   console.log('  ' + lmPads.map((p) => `${p.id}=${p.base}(${p.pad ? `R${Math.round(p.lmR)}` : '无台地'},keepLow=${lmInfo.find((l) => l.id === p.id).keepLow})`).join(' '));
 }
+// C5a 街区地标：跟随真实台地标高，取消 r 圆盘压平（试点）
+if (hiInfo && lmPads.length) {
+  const inHi = (p) => p.x >= hiInfo.x0 && p.x <= hiInfo.x1 && p.z >= hiInfo.z0 && p.z <= hiInfo.z1;
+  for (const p of lmPads) {
+    if (!inHi(p)) continue;
+    p.base = q10(sampleHiH(p.x, p.z)); p.pad = false; p.r = 0; p.maxDelta = 0; p.cluster = [];
+  }
+  if (padStats && padStats.on) padStats.districtHi = { count: lmPads.filter(inHi).length, mode: 'follow-terrain-no-flatten' };
+  console.log('  C5a 街区地标跟随真实台地标高（不整平；caideng/cldmuseum 另设局部山顶台地 LM_TERRACE）: ' + lmPads.filter(inHi).map((p) => `${p.id}=${p.base}`).join(' '));
+}
 // 建筑基底高程 b.y：水掩膜前的地形（仅当水掩膜把建筑脚下削低 >0.3 m 时写入；游戏里配堡坎基座）
 const bilinear = (arr, x, z) => {
   let fx = (x - x0) / dx, fz = (z - z0) / dz;
@@ -424,7 +621,7 @@ const bilinear = (arr, x, z) => {
   return a + (b - a) * tz;
 };
 let bAdjusted = 0;
-if (!LEGACY) for (const b of data.buildings || []) {
+if (!LEGACY && !KEEP_BLD) for (const b of data.buildings || []) {
   const p = b.p; let sx = 0, sz = 0; const n = p.length / 2;
   for (let i = 0; i < p.length; i += 2) { sx += p[i]; sz += p[i + 1]; }
   const cx = sx / n, cz = sz / n;
@@ -437,7 +634,7 @@ if (!LEGACY) for (const b of data.buildings || []) {
     b.y = Math.round((ny / nc) * 10) / 10; bAdjusted++;
   } else if (b.y !== undefined) delete b.y;
 }
-console.log('building base y adjusted (plinth):', bAdjusted);
+console.log('building base y adjusted (plinth):', bAdjusted, KEEP_BLD ? '(C5a 试点保持建筑数据不变)' : '');
 let slopeMax = 0;
 for (let iz = 0; iz < nz - 1; iz++) for (let ix = 0; ix < nx - 1; ix++) {
   const a = h[iz * nx + ix], b = h[iz * nx + ix + 1];

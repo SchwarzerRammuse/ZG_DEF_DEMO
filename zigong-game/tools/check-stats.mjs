@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LANDMARKS, ZILIUJING_ZONE } from './landmarks.mjs';
+import { decodeTerrain, sampleTerrain } from '../src/core/terrain.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_PATH = process.env.ZG_DATA || path.resolve(__dirname, '..', 'data', 'game-data.json');
@@ -71,19 +72,12 @@ for (const b of newB) {
 }
 
 // ---- ③ 水域埋没 ----
-const T = D.terrain;
+const T = decodeTerrain(D.terrain, D.terrainHi);
 const hbBuf = Buffer.from(T.hb, 'base64');
 const q16 = new Int16Array(hbBuf.buffer, hbBuf.byteOffset, hbBuf.length / 2);
 const H = (i) => q16[i] / 10;
-// R9：与 src/game.js terrSample 同口径（网格三角剖分，对角线 b–c），不用双线性。
-function terrSample(x, z) {
-  let fx = (x - T.x0) / T.dx, fz = (z - T.z0) / T.dz;
-  fx = Math.max(0, Math.min(T.nx - 1.001, fx)); fz = Math.max(0, Math.min(T.nz - 1.001, fz));
-  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, i0 = iz * T.nx + ix;
-  const ha = H(i0), hb = H(i0 + T.nx), hc = H(i0 + 1), hd = H(i0 + T.nx + 1);
-  if (u + v <= 1) return ha + (hc - ha) * u + (hb - ha) * v;
-  return hd + (hb - hd) * (1 - u) + (hc - hd) * (1 - v);
-}
+// R9：与运行时 sampleTerrain 同口径（网格三角剖分，对角线 b–c），C5a 起自动走 terrainHi 高密覆盖层。
+function terrSample(x, z) { return sampleTerrain(T, x, z); }
 let wTot = 0, wHi15 = 0, wHi30 = 0, wMax = 0, wpBad = 0, wpPart = 0, wpOk = 0;
 // 进度 49：水域被埋改为按「该水面实际高程」判定（与 src/game.js waterYFor ①②③ 同口径），
 //   否则台地湖床（nanhu 11.5 / caideng 31.9 等本地水位）全部被误判成被埋。

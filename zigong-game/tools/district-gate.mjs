@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MODEL_DISTRICT, LANDMARKS } from './landmarks.mjs';
+import { decodeTerrain, sampleTerrain } from '../src/core/terrain.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -80,22 +81,90 @@ const water = polyStats(D.water);
 const greens = polyStats(D.greens);
 const parks = polyStats(D.parks);
 const forests = polyStats(D.forests);
-// 地形：圆内网格节点
-const T = D.terrain;
-const buf = Buffer.from(T.hb, 'base64');
-const q16 = new Int16Array(buf.buffer, buf.byteOffset, buf.length / 2);
-let tN = 0, tMin = 1e9, tMax = -1e9, tSum = 0, flatUnder1 = 0, steep20 = 0;
-for (let iz = 0; iz < T.nz; iz++) for (let ix = 0; ix < T.nx; ix++) {
-  const x = T.x0 + ix * T.dx, z = T.z0 + iz * T.dz;
-  if (!inCircle(x, z)) continue;
-  const h = q16[iz * T.nx + ix] / 10;
-  tN++; tSum += h; if (h < tMin) tMin = h; if (h > tMax) tMax = h;
-  if (h < 1.0) flatUnder1++;
-  if (ix + 1 < T.nx && iz + 1 < T.nz) {
-    const dhx = Math.abs(q16[iz * T.nx + ix + 1] / 10 - h), dhz = Math.abs(q16[(iz + 1) * T.nx + ix] / 10 - h);
-    if (Math.hypot(dhx / T.dx, dhz / T.dz) >= 0.2) steep20++;
-  }
+// 地形：C5a 起以高密 terrainHi 为主口径（R32 P1/P2：Y0 基准 + 形态门禁，不再用压平率当目标）
+const T = decodeTerrain(D.terrain, D.terrainHi);
+const HI = T.hi || null;
+const REF_PATH = path.join(root, 'tools/district-dem-ref.json');
+const ref = fs.existsSync(REF_PATH) ? JSON.parse(fs.readFileSync(REF_PATH, 'utf8')) : null;
+let refGrid = null;
+if (ref) {
+  const rb = Buffer.from(ref.grid.hb, 'base64'), rw = ref.window, rq = new Int16Array(rw.nx * rw.nz);
+  for (let i = 0; i < rq.length; i++) rq[i] = rb.readInt16LE(i * 2);
+  refGrid = { x0: rw.x0, z0: rw.z0, dx: rw.dx, dz: rw.dz, nx: rw.nx, nz: rw.nz, h: Float64Array.from(rq, (v) => v / 10) };
 }
+const refAt = (x, z) => {
+  const g = refGrid; let fx = (x - g.x0) / g.dx, fz = (z - g.z0) / g.dz;
+  fx = Math.max(0, Math.min(g.nx - 1.001, fx)); fz = Math.max(0, Math.min(g.nz - 1.001, fz));
+  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, i0 = iz * g.nx + ix;
+  const ha = g.h[i0], hb = g.h[i0 + g.nx], hc = g.h[i0 + 1], hd = g.h[i0 + g.nx + 1];
+  return u + v <= 1 ? ha + (hc - ha) * u + (hb - ha) * v : hd + (hb - hd) * (1 - u) + (hc - hd) * (1 - v);
+};
+const pointInPolyG = (x, z, p) => { let ins = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) { const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) ins = !ins; } return ins; };
+const waterPolys = (D.water || []).map((w) => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let i = 0; i < w.p.length; i += 2) { a = Math.min(a, w.p[i]); c = Math.max(c, w.p[i]); b = Math.min(b, w.p[i + 1]); d = Math.max(d, w.p[i + 1]); } return { p: w.p, bb: [a, b, c, d] }; });
+const isWater = (x, z) => waterPolys.some((w) => x >= w.bb[0] && x <= w.bb[2] && z >= w.bb[1] && z <= w.bb[3] && pointInPolyG(x, z, w.p));
+const Y0 = (ref && ref.y0) || (HI && HI.y0) || 288;
+let terrain, shape = null;
+if (HI) {
+  const hi = HI, b = Buffer.from(hi.hb, 'base64');
+  const hAt = (i, j) => { const k = (j * hi.nx + i) * 2; return b.readInt16LE(k) / 10; };
+  let tN = 0, tMin = 1e9, tMax = -1e9, tSum = 0, flatUnder1 = 0, steep20 = 0, waterNodes = 0;
+  const nodes = [];
+  for (let j = 0; j < hi.nz; j++) for (let i = 0; i < hi.nx; i++) {
+    const x = hi.x0 + i * hi.dx, z = hi.z0 + j * hi.dz;
+    if (!inCircle(x, z)) continue;
+    const h = hAt(i, j), land = !isWater(x, z);
+    nodes.push({ i, j, x, z, h, land });
+    tN++; tSum += h; if (h < tMin) tMin = h; if (h > tMax) tMax = h;
+    if (!land) { waterNodes++; continue; }
+    if (h < 1.0) flatUnder1++;
+    if (i > 0 && i < hi.nx - 1 && j > 0 && j < hi.nz - 1) {
+      const sx = (hAt(i + 1, j) - hAt(i - 1, j)) / (2 * hi.dx), sz = (hAt(i, j + 1) - hAt(i, j - 1)) / (2 * hi.dz);
+      if (Math.hypot(sx, sz) >= 0.2) steep20++;
+    }
+  }
+  terrain = { nodes: tN, waterNodes, min: +tMin.toFixed(1), max: +tMax.toFixed(1), mean: +(tSum / Math.max(1, tN)).toFixed(1), flatUnder1Pct: +((flatUnder1 / Math.max(1, tN - waterNodes)) * 100).toFixed(1), steepGE20Pct: +((steep20 / Math.max(1, tN - waterNodes)) * 100).toFixed(1) };
+  if (refGrid) {
+    const land = nodes.filter((n) => n.land);
+    const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+    const corr = (a, b) => { const ma = mean(a), mb = mean(b); let sa = 0, sb = 0, sab = 0; for (let i = 0; i < a.length; i++) { const da = a[i] - ma, db = b[i] - mb; sa += da * da; sb += db * db; sab += da * db; } return sab / Math.sqrt(sa * sb || 1); };
+    const pctl = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor((s.length - 1) * p))]; };
+    const slopeArr = (get) => { const out = []; for (const n of land) { if (n.i < 1 || n.i >= hi.nx - 1 || n.j < 1 || n.j >= hi.nz - 1) continue; const sx = (get(n.i + 1, n.j) - get(n.i - 1, n.j)) / (2 * hi.dx), sz = (get(n.i, n.j + 1) - get(n.i, n.j - 1)) / (2 * hi.dz); out.push(Math.hypot(sx, sz)); } return out; };
+    const mSlope = slopeArr((i, j) => hAt(i, j));
+    const rSlope = slopeArr((i, j) => Math.max(0, refAt(hi.x0 + i * hi.dx, hi.z0 + j * hi.dz) - Y0));
+    const ch = land.map((n) => n.h), rh = land.map((n) => Math.max(0, refAt(n.x, n.z) - Y0));
+    const flat5 = mSlope.filter((v) => v < 0.05).length, ge10 = mSlope.filter((v) => v >= 0.10).length;
+    let peakX = 0, peakZ = 0, peakH = -1e9, lowX = 0, lowZ = 0, lowH = 1e9;
+    for (const n of nodes) { if (n.h > peakH) { peakH = n.h; peakX = n.x; peakZ = n.z; } if (n.land && n.h < lowH) { lowH = n.h; lowX = n.x; lowZ = n.z; } }
+    shape = {
+      y0: Y0, refY0: ref.y0 || null,
+      corr: +corr(ch, rh).toFixed(4), rmseM: +Math.sqrt(mean(ch.map((v, i) => (v - rh[i]) ** 2))).toFixed(2),
+      northHillRelM: +peakH.toFixed(1), northHillAt: [+peakX.toFixed(0), +peakZ.toFixed(0)],
+      lowRelM: +lowH.toFixed(1), lowAt: [+lowX.toFixed(0), +lowZ.toFixed(0)],
+      slopeP50Pct: +(pctl(mSlope, 0.5) * 100).toFixed(1), slopeP90Pct: +(pctl(mSlope, 0.9) * 100).toFixed(1),
+      flatLt5Pct: +((flat5 / Math.max(1, mSlope.length)) * 100).toFixed(1), slopeGE10Pct: +((ge10 / Math.max(1, mSlope.length)) * 100).toFixed(1),
+      refSlopeP50Pct: +(pctl(rSlope, 0.5) * 100).toFixed(1), refFlatLt5Pct: +((rSlope.filter((v) => v < 0.05).length / Math.max(1, rSlope.length)) * 100).toFixed(1),
+      landNodes: land.length, slopeNodes: mSlope.length,
+    };
+  }
+} else {
+  const buf = Buffer.from(T.hb, 'base64');
+  const q16 = new Int16Array(buf.buffer, buf.byteOffset, buf.length / 2);
+  let tN = 0, tMin = 1e9, tMax = -1e9, tSum = 0, flatUnder1 = 0, steep20 = 0;
+  for (let iz = 0; iz < T.nz; iz++) for (let ix = 0; ix < T.nx; ix++) {
+    const x = T.x0 + ix * T.dx, z = T.z0 + iz * T.dz;
+    if (!inCircle(x, z)) continue;
+    const h = q16[iz * T.nx + ix] / 10;
+    tN++; tSum += h; if (h < tMin) tMin = h; if (h > tMax) tMax = h;
+    if (h < 1.0) flatUnder1++;
+    if (ix + 1 < T.nx && iz + 1 < T.nz) {
+      const dhx = Math.abs(q16[iz * T.nx + ix + 1] / 10 - h), dhz = Math.abs(q16[(iz + 1) * T.nx + ix] / 10 - h);
+      if (Math.hypot(dhx / T.dx, dhz / T.dz) >= 0.2) steep20++;
+    }
+  }
+  terrain = { nodes: tN, min: +tMin.toFixed(1), max: +tMax.toFixed(1), mean: +(tSum / Math.max(1, tN)).toFixed(1), flatUnder1Pct: +((flatUnder1 / Math.max(1, tN)) * 100).toFixed(1), steepGE20Pct: +((steep20 / Math.max(1, tN)) * 100).toFixed(1) };
+}
+// C5a 形态门禁（R32 口径；不再以 h<0.05 比例衡量“还原”）
+const SHAPE_MIN = { corr: 0.95, northHillRelM: 60, slopeP50Pct: 10, flatLt5MaxPct: 25 };
 const offline = {
   district: MODEL_DISTRICT,
   areaKm2: +(circleArea / 1e6).toFixed(4),
@@ -112,7 +181,8 @@ const offline = {
   landmarks: { inside: landmarks.filter((l) => l.inside), outside: landmarks.filter((l) => !l.inside), coreInside: coreIds.length - missingCore.length, missingCore },
   roads: { ways: roadWays, kmInside: +(roadMeters / 1000).toFixed(2) },
   water, greens, parks, forests,
-  terrain: { nodes: tN, min: +tMin.toFixed(1), max: +tMax.toFixed(1), mean: +(tSum / Math.max(1, tN)).toFixed(1), flatUnder1Pct: +((flatUnder1 / Math.max(1, tN)) * 100).toFixed(1), steepGE20Pct: +((steep20 / Math.max(1, tN)) * 100).toFixed(1) },
+  terrain,
+  terrainShape: shape,
 };
 
 let runtime = null;
@@ -135,13 +205,13 @@ if (RUNTIME) {
   const info = await page.evaluate(() => {
     const p = window.__zgCtl.perf ? window.__zgCtl.perf() : null;
     const u = window.__zgUrban || null;
-    return { perf: p && { fps: p.fps, calls: p.calls, callsAvg: p.callsAvg, tris: p.tris, trisAvg: p.trisAvg, meshes: p.meshes, geo: p.geo, quality: p.quality }, urban: u && { redZoneTiles: u.redZoneTiles, redZoneKm2: u.redZoneKm2, redZoneAreaKm2: u.redZoneAreaKm2 } };
+    return { perf: p && { fps: p.fps, calls: p.calls, callsAvg: p.callsAvg, tris: p.tris, trisAvg: p.trisAvg, meshes: p.meshes, geo: p.geo, quality: p.quality }, urban: u && { redZoneTiles: u.redZoneTiles, redZoneKm2: u.redZoneKm2, redZoneAreaKm2: u.redZoneAreaKm2, hiTiles: u.hiTiles } };
   });
   await browser.close();
   runtime = { camera: camQ, machine: process.env.COMPUTERNAME || '', perf: info.perf, urban: info.urban, errs };
 }
 
-const out = { date: new Date().toISOString(), schema: 'district-gate-v1', note: '建筑覆盖率按质心在圆内口径；与 check-stats 的 box 口径不同；离线统计与 runtime 混存仅作证据，runtime 非门禁基线', avgHeightBaseline: AVG_HEIGHT_BASELINE, offline, runtime };
+const out = { date: new Date().toISOString(), schema: 'district-gate-v2', note: '建筑覆盖率按质心在圆内口径；与 check-stats 的 box 口径不同；离线统计与 runtime 混存仅作证据，runtime 非门禁基线；v2 起 terrain 走 terrainHi + Y0 基准，terrainShape 为 C5a 形态门禁', avgHeightBaseline: AVG_HEIGHT_BASELINE, offline, runtime };
 const WRITE = !GATE || HAS_OUT;
 if (WRITE) fs.writeFileSync(OUT, JSON.stringify(out, null, 2) + '\n');
 
@@ -152,6 +222,7 @@ console.log(`地标圈内 ${offline.landmarks.inside.length} / 核心 ${offline.
 console.log(`道路 ${offline.roads.ways} 条 / ${offline.roads.kmInside} km；水面 ${water.n} 片 ${water.km2} km²；公园 ${parks.n} 片 ${parks.km2} km²；绿地 ${greens.n} 片 ${greens.km2} km²`);
 console.log(`均高基线 ${MIN.avgHeight} m 为${AVG_HEIGHT_BASELINE.kind}；恢复条件：${AVG_HEIGHT_BASELINE.recoveryCondition}`);
 console.log(`地形节点 ${offline.terrain.nodes}：${offline.terrain.min}..${offline.terrain.max} m（均 ${offline.terrain.mean}）；h<1.0 ${offline.terrain.flatUnder1Pct}%；坡度≥20% ${offline.terrain.steepGE20Pct}%`);
+if (shape) console.log(`C5a 形态（Y0=${shape.y0}）：相关 ${shape.corr} / RMSE ${shape.rmseM} m / 北山 ${shape.northHillRelM} m @ (${shape.northHillAt}) / 坡度 P50 ${shape.slopeP50Pct}% P90 ${shape.slopeP90Pct}% / 平地<5% ${shape.flatLt5Pct}%（参考 ${shape.refFlatLt5Pct}%）/ ≥10% ${shape.slopeGE10Pct}%（参考坡度P50 ${shape.refSlopeP50Pct}%）`);
 if (runtime) console.log(`运行期：${JSON.stringify(runtime.perf)} errs=${runtime.errs.length}`);
 console.log(WRITE ? `写入 ${path.relative(root, OUT)}` : '未写盘（--gate 无 --out；入库 JSON 保持不变）');
 
@@ -169,6 +240,15 @@ if (GATE) {
   if (offline.roads.ways < MIN.roadsWays) fail.push(`道路 ${offline.roads.ways} 条 < 基线 ${MIN.roadsWays}`);
   if (!(offline.roads.kmInside >= MIN.roadsKm)) fail.push(`道路长度 ${offline.roads.kmInside} km < 基线 ${MIN.roadsKm} km`);
   if (offline.terrain.nodes < MIN.terrainNodes) fail.push(`地形节点 ${offline.terrain.nodes} < 基线 ${MIN.terrainNodes}`);
+  if (!HI) fail.push('C5a 缺少 terrainHi 高密地形');
+  if (!shape) fail.push('C5a 缺少参考网格/形态统计（tools/district-dem-ref.json）');
+  else {
+    if (shape.y0 !== 288) fail.push(`Y0=${shape.y0} 偏离 C5a 基准 288 m`);
+    if (shape.corr < SHAPE_MIN.corr) fail.push(`与真实 DEM 相关 ${shape.corr} < ${SHAPE_MIN.corr}`);
+    if (shape.northHillRelM < SHAPE_MIN.northHillRelM) fail.push(`北山相对 Y0 ${shape.northHillRelM} m < ${SHAPE_MIN.northHillRelM} m`);
+    if (shape.slopeP50Pct < SHAPE_MIN.slopeP50Pct) fail.push(`坡度中位 ${shape.slopeP50Pct}% < ${SHAPE_MIN.slopeP50Pct}%`);
+    if (shape.flatLt5Pct > SHAPE_MIN.flatLt5MaxPct) fail.push(`平地(<5%) ${shape.flatLt5Pct}% > ${SHAPE_MIN.flatLt5MaxPct}%`);
+  }
   if (RUNTIME) {
     if (!runtime || !runtime.perf) fail.push('--runtime 未采到 perf');
     else {
@@ -177,5 +257,5 @@ if (GATE) {
     }
   }
   if (fail.length) { console.log('DISTRICT GATE FAIL: ' + fail.join('；')); process.exit(1); }
-  console.log(`DISTRICT GATE OK（基线：建筑≥${MIN.buildings} / 覆盖≥${MIN.coveragePct}% / 均高≥${MIN.avgHeight} m / ≥30 m≥${MIN.tall30} / 道路≥${MIN.roadsWays} 条 ≥${MIN.roadsKm} km / 地形节点≥${MIN.terrainNodes} / 核心 5/5）`);
+  console.log(`DISTRICT GATE OK（基线：建筑≥${MIN.buildings} / 覆盖≥${MIN.coveragePct}% / 均高≥${MIN.avgHeight} m / ≥30 m≥${MIN.tall30} / 道路≥${MIN.roadsWays} 条 ≥${MIN.roadsKm} km / 地形节点≥${MIN.terrainNodes} / 核心 5/5；C5a 形态：相关≥${SHAPE_MIN.corr}、北山≥${SHAPE_MIN.northHillRelM} m、坡度中位≥${SHAPE_MIN.slopeP50Pct}%、平地<5%≤${SHAPE_MIN.flatLt5MaxPct}%）`);
 }

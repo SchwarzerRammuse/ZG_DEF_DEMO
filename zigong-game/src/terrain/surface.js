@@ -1,6 +1,7 @@
 // V4.0 A1 模块拆分 · terrain/surface：地表基础几何构建器（ribbon / 非共形贴地多边形）
 // 从 src/game.js 迁出；裁剪工具与 pushQuad 统一复用 core/geom，运行期依赖通过 deps 注入（THREE/TERR/QUALITY 等）。
 import { simplifyPolyline, clipAxis, clipDiag, pushQuad } from '../core/geom.js';
+import { forEachTerrainCell } from '../core/terrain.js';
 
 export function buildRibbonGeometry(items, yBase, useUv, drape, { THREE, TERR, CONFORM_ON, terrSample }) {
   // items: [{p:[x,z,...], w, col:[r,g,b], y?}]；drape=true 时逐顶点贴合地形高度
@@ -23,16 +24,14 @@ export function buildRibbonGeometry(items, yBase, useUv, drape, { THREE, TERR, C
       if (drape && TERR && CONFORM_ON) {
         const quad = [[Ax, Az], [Bx, Bz], [Cx, Cz], [Ex, Ez]];
         const minX = Math.min(Ax, Bx, Cx, Ex), maxX = Math.max(Ax, Bx, Cx, Ex), minZ = Math.min(Az, Bz, Cz, Ez), maxZ = Math.max(Az, Bz, Cz, Ez);
-        const ci0 = Math.max(0, Math.floor((minX - TERR.x0) / TERR.dx)), ci1 = Math.min(TERR.nx - 2, Math.floor((maxX - TERR.x0) / TERR.dx));
-        const cj0 = Math.max(0, Math.floor((minZ - TERR.z0) / TERR.dz)), cj1 = Math.min(TERR.nz - 2, Math.floor((maxZ - TERR.z0) / TERR.dz));
         const cr = c[0] / 255, cg = c[1] / 255, cb = c[2] / 255;
-        for (let cj = cj0; cj <= cj1; cj++) for (let ci = ci0; ci <= ci1; ci++) {
-          const X0 = TERR.x0 + ci * TERR.dx, Z0 = TERR.z0 + cj * TERR.dz;
-          let piece = clipAxis(quad, 0, X0, true); if (piece.length < 3) continue;
-          piece = clipAxis(piece, 0, X0 + TERR.dx, false); if (piece.length < 3) continue;
-          piece = clipAxis(piece, 1, Z0, true); if (piece.length < 3) continue;
-          piece = clipAxis(piece, 1, Z0 + TERR.dz, false); if (piece.length < 3) continue;
-          const norm = piece.map(([x, z]) => [(x - X0) / TERR.dx, (z - Z0) / TERR.dz]);
+        forEachTerrainCell(TERR, minX, maxX, minZ, maxZ, (g, ci, cj) => {
+          const X0 = g.x0 + ci * g.dx, Z0 = g.z0 + cj * g.dz;
+          let piece = clipAxis(quad, 0, X0, true); if (piece.length < 3) return;
+          piece = clipAxis(piece, 0, X0 + g.dx, false); if (piece.length < 3) return;
+          piece = clipAxis(piece, 1, Z0, true); if (piece.length < 3) return;
+          piece = clipAxis(piece, 1, Z0 + g.dz, false); if (piece.length < 3) return;
+          const norm = piece.map(([x, z]) => [(x - X0) / g.dx, (z - Z0) / g.dz]);
           for (const side of [-1, 1]) {
             const pts = clipDiag(norm, side);
             if (pts.length < 3) continue;
@@ -41,7 +40,7 @@ export function buildRibbonGeometry(items, yBase, useUv, drape, { THREE, TERR, C
             if (area < 1e-7) continue;
             const b0 = pos.length / 3;
             for (const [u, v] of pts) {
-              const x = X0 + u * TERR.dx, z = Z0 + v * TERR.dz;
+              const x = X0 + u * g.dx, z = Z0 + v * g.dz;
               const t = ((x - x1) * dx + (z - z1) * dz) / len;                       // 沿路方向 0..1
               const wv = ((x - x1) * nx + (z - z1) * nz) / hw;                       // 横向 -1..1（+n 侧为 +1）
               pos.push(x, terrSample(x, z) + y, z); nor.push(0, 1, 0); col.push(cr, cg, cb);
@@ -53,7 +52,7 @@ export function buildRibbonGeometry(items, yBase, useUv, drape, { THREE, TERR, C
               if (ny >= 0) idx.push(a, b2, c2); else idx.push(a, c2, b2);
             }
           }
-        }
+        });
       } else {
         const ay = drape ? terrSample(Ax, Az) + y : y, by = drape ? terrSample(Bx, Bz) + y : y;
         const cy = drape ? terrSample(Cx, Cz) + y : y, ey = drape ? terrSample(Ex, Ez) + y : y;

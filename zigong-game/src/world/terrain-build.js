@@ -3,6 +3,7 @@
 // buildBridges / inTunnel / buildTunnels / buildWaterRibbon / buildNature 逐字迁出；scene / QUALITY 以 getter 注入。
 import { chunkStaticMesh, chunkingEnabled } from '../render/static-chunks.js';
 import { MATERIAL_IDS, tagMaterial } from '../render/material-id.js';
+import { forEachTerrainCell } from '../core/terrain.js';
 
 export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
   let waterMat = null;
@@ -159,7 +160,11 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       uv[k * 2] = x / 76.9; uv[k * 2 + 1] = z / 76.9;
     }
     const idx = [];
+    const hf = TERR.hiFoot;
     for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
+      // C5a：高密窗口覆盖的底图单元不绘制（由下方 ground-terrain-hi 取代）
+      const gi = i - 2, gj = j - 2;
+      if (hf && gi >= hf.ci0 && gi < hf.ci1 && gj >= hf.cj0 && gj < hf.cj1) continue;
       const a = j * W + i, b = (j + 1) * W + i, c = a + 1, d = b + 1;
       idx.push(a, b, c, b, d, c);
     }
@@ -175,6 +180,35 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
     getScene().add(mesh);
+    // C5a：局部 10 m 高密地形网格（与 55 m 底图窗口边界节点对齐，共用同一地面材质/顶点色公式）
+    const hi = TERR.hi;
+    if (hi) {
+      const hw = hi.nx, hh = hi.nz, n = hw * hh;
+      const hp = new Float32Array(n * 3), hc = new Float32Array(n * 3), hu = new Float32Array(n * 2);
+      for (let j = 0; j < hh; j++) for (let i = 0; i < hw; i++) {
+        const x = hi.x0 + i * hi.dx, z = hi.z0 + j * hi.dz, y = terrSample(x, z), k = j * hw + i;
+        hp[k * 3] = x; hp[k * 3 + 1] = y; hp[k * 3 + 2] = z;
+        const hN = clamp(y / 75, 0, 1), nn = hash01(x * 0.013 + z * 0.037) * 0.1 + 0.95, a = (1.0 + hN * 0.42) * nn;
+        hc[k * 3] = a * (0.94 + hN * 0.04); hc[k * 3 + 1] = a * 1.02; hc[k * 3 + 2] = a * 0.86;
+        hu[k * 2] = x / 76.9; hu[k * 2 + 1] = z / 76.9;
+      }
+      const hidx = [];
+      for (let j = 0; j < hh - 1; j++) for (let i = 0; i < hw - 1; i++) {
+        const a = j * hw + i, b = (j + 1) * hw + i, c = a + 1, d = b + 1;
+        hidx.push(a, b, c, b, d, c);
+      }
+      const hgeo = new THREE.BufferGeometry();
+      hgeo.setAttribute('position', new THREE.BufferAttribute(hp, 3));
+      hgeo.setAttribute('color', new THREE.BufferAttribute(hc, 3));
+      hgeo.setAttribute('uv', new THREE.BufferAttribute(hu, 2));
+      hgeo.setIndex(hidx);
+      hgeo.computeVertexNormals();
+      const hmat = tagMaterial(new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }), MATERIAL_IDS.GROUND);
+      const hmesh = new THREE.Mesh(hgeo, hmat);
+      hmesh.name = 'ground-terrain-hi';
+      hmesh.frustumCulled = false; hmesh.receiveShadow = true;
+      getScene().add(hmesh);
+    }
   }
 
   function buildUrbanGround() {
@@ -248,10 +282,10 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       const ny = (pos[b * 3 + 2] - pos[a * 3 + 2]) * (pos[c * 3] - pos[a * 3]) - (pos[b * 3] - pos[a * 3]) * (pos[c * 3 + 2] - pos[a * 3 + 2]);
       if (ny >= 0) idx.push(a, b, c); else idx.push(a, c, b);
     };
-    const emitPoly = (pts, X0, Z0, tone) => {   // pts 为地形格归一化坐标 [u,v]
+    const emitPoly = (pts, X0, Z0, g, tone) => {   // pts 为地形格归一化坐标 [u,v]
       const b0 = pos.length / 3;
       for (const [u, v] of pts) {
-        const x = X0 + u * TERR.dx, z = Z0 + v * TERR.dz;
+        const x = X0 + u * g.dx, z = Z0 + v * g.dz;
         pos.push(x, terrSample(x, z) + PAVE_Y, z);
         col.push(tone, tone * 0.985, tone * 0.955);
         uv.push(x / 30, z / 30);
@@ -270,29 +304,31 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       return out;
     };
     const subArea = (TERR.dx / SUB) * (TERR.dz / SUB);
-    for (let cj = 0; cj < TERR.nz - 1; cj++) {
-      for (let ci = 0; ci < TERR.nx - 1; ci++) {
-        const X0 = TERR.x0 + ci * TERR.dx, Z0 = TERR.z0 + cj * TERR.dz;
-        for (let sv = 0; sv < SUB; sv++) for (let su = 0; su < SUB; su++) {
-          const u0 = su / SUB, u1 = (su + 1) / SUB, v0 = sv / SUB, v1 = (sv + 1) / SUB;
-          const cx = X0 + (u0 + u1) / 2 * TERR.dx, cz = Z0 + (v0 + v1) / 2 * TERR.dz;
-          const ti = Math.floor(cx / CS), tj = Math.floor(cz / CS), key = ti * 100003 + tj;
-          const kind = cells.get(key);
-          if (!kind) continue;
-          if (insideAny(DATA.water || [], cx, cz) || insideAny(DATA.parks, cx, cz)) continue;
-          if (cx >= RZ.minX && cx <= RZ.maxX && cz >= RZ.minZ && cz <= RZ.maxZ) redTiles++;
-          okTiles++;
-          const n = hash01(ti * CS * 0.031 + tj * CS * 0.017);
-          // kind 1 沥青（暗冷灰）/ 2 混凝土院坝（浅暖灰）——整体压暗，避免过曝发白
-          const tone = (kind === 2 ? 0.60 : 0.46) * (0.86 + n * 0.24);
-          const rect = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
-          const dmin = u0 + v0, dmax = u1 + v1;   // 与对角线 u+v=1 的关系
-          if (dmax <= 1 + 1e-9) emitPoly(rect, X0, Z0, tone);
-          else if (dmin >= 1 - 1e-9) emitPoly(rect, X0, Z0, tone);
-          else { emitPoly(clipHalf(rect, -1), X0, Z0, tone); emitPoly(clipHalf(rect, 1), X0, Z0, tone); }
-        }
+    let okArea = 0, redArea = 0, hiTiles = 0;
+    const gx0 = TERR.x0, gx1 = TERR.x0 + (TERR.nx - 1) * TERR.dx, gz0 = TERR.z0, gz1 = TERR.z0 + (TERR.nz - 1) * TERR.dz;
+    forEachTerrainCell(TERR, gx0, gx1, gz0, gz1, (g, ci, cj) => {
+      const isHi = g !== TERR, SUBX = isHi ? 1 : SUB;
+      const X0 = g.x0 + ci * g.dx, Z0 = g.z0 + cj * g.dz;
+      const subA = (g.dx / SUBX) * (g.dz / SUBX);
+      for (let sv = 0; sv < SUBX; sv++) for (let su = 0; su < SUBX; su++) {
+        const u0 = su / SUBX, u1 = (su + 1) / SUBX, v0 = sv / SUBX, v1 = (sv + 1) / SUBX;
+        const cx = X0 + (u0 + u1) / 2 * g.dx, cz = Z0 + (v0 + v1) / 2 * g.dz;
+        const ti = Math.floor(cx / CS), tj = Math.floor(cz / CS), key = ti * 100003 + tj;
+        const kind = cells.get(key);
+        if (!kind) continue;
+        if (insideAny(DATA.water || [], cx, cz) || insideAny(DATA.parks, cx, cz)) continue;
+        if (cx >= RZ.minX && cx <= RZ.maxX && cz >= RZ.minZ && cz <= RZ.maxZ) { redTiles++; redArea += subA; }
+        okTiles++; okArea += subA; if (isHi) hiTiles++;
+        const n = hash01(ti * CS * 0.031 + tj * CS * 0.017);
+        // kind 1 沥青（暗冷灰）/ 2 混凝土院坝（浅暖灰）——整体压暗，避免过曝发白
+        const tone = (kind === 2 ? 0.60 : 0.46) * (0.86 + n * 0.24);
+        const rect = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+        const dmin = u0 + v0, dmax = u1 + v1;   // 与对角线 u+v=1 的关系
+        if (dmax <= 1 + 1e-9) emitPoly(rect, X0, Z0, g, tone);
+        else if (dmin >= 1 - 1e-9) emitPoly(rect, X0, Z0, g, tone);
+        else { emitPoly(clipHalf(rect, -1), X0, Z0, g, tone); emitPoly(clipHalf(rect, 1), X0, Z0, g, tone); }
       }
-    }
+    });
     if (!pos.length) return;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -304,7 +340,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     mesh.name = 'urban-ground';   // V4.0 B2a：拆块目标名
     mesh.frustumCulled = false; mesh.receiveShadow = true;
     getScene().add(mesh);
-    window.__zgUrban = { tiles: okTiles, km2: +(okTiles * subArea / 1e6).toFixed(2), cs: +(TERR.dx / SUB).toFixed(2), sub: SUB, conformal: true, redZoneTiles: redTiles, redZoneKm2: +(redTiles * subArea / 1e6).toFixed(2), redZoneAreaKm2: +rzAreaKm2.toFixed(2), zoneShare: +(redTiles * subArea / 1e6 / rzAreaKm2 * 100).toFixed(1) };
+    window.__zgUrban = { tiles: okTiles, km2: +(okArea / 1e6).toFixed(2), cs: +(TERR.dx / SUB).toFixed(2), sub: SUB, conformal: true, hiTiles, hiGrid: TERR.hi ? { nx: TERR.hi.nx, nz: TERR.hi.nz, dx: +TERR.hi.dx.toFixed(2), dz: +TERR.hi.dz.toFixed(2) } : null, redZoneTiles: redTiles, redZoneKm2: +(redArea / 1e6).toFixed(2), redZoneAreaKm2: +rzAreaKm2.toFixed(2), zoneShare: +(redArea / 1e6 / rzAreaKm2 * 100).toFixed(1) };
   }
 
   function buildRoads() {

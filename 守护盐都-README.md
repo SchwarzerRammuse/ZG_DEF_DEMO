@@ -593,3 +593,12 @@ node tools/build-data.mjs      # 仅在改了原始数据时需要
 - 建筑 523 栋（覆盖 11.55%、高度中位 10.5m、≥30m 4 栋）：**71%（373 栋）位于真实坡度≥10% 坡地，26%（138 栋）≥20%**；当前地形下仅 18%≥10%、43%<5%，质心高程中位偏 -11.2m。公开资料亦印证：自流井老街约 35m 落差+吊脚楼（“自贡小洪崖洞”）、彩灯公园“两山夹一湖”北陡南缓、西秦会馆背靠龙凤山前临解放路、解放路旧时陡坡梯坎七八处。
 - C 阶段顺序修订为：C0 基线 → **C5a 地形骨架恢复（前置）** → C2 地形适应型建筑补齐 → C3/C4/C5/C6/C7/C8。方案：街区 10m 局部高密网格（约 22KB Int16）叠加 55m 全局网格保持 A3；街区内停用 `VALLEY_H=11` 台地剖面，道路压平收窄到路廊+短过渡、建筑只压基底外 0.5–1m、地标跟随真实台地标高；陡坎做堡坎/挡墙、步行高差做梯坎；C2 先地后楼、随坡就势（老街 35m 落差吊脚楼、彩灯公园山体湖面不补、老城低台 2–4 层为主、主街 5–7 层、≥30m 仅低台主街节点）。本轮只读，未改地形/建筑数据，待确认后开工 C5a 试点。
 - 同轮修复 R31 P3×2：文档 gate hygiene 52→46；`setLayerBias` 增 `scene.traverse` 覆盖拆块网格（`layers('off')` 后 94 个 zgLayer 网格 renderOrder 全 0，`layers(true)` 全恢复，`layers('bogus')=false`）；`check` 全绿、`smoke` 8/8，新构建 stamp `092de776ab7c2ee0`。
+
+## C5a 试点：模范街区 10 m 局部高密地形（2026-12-26，响应 R32）
+
+- R32 前置修订已完成：统一 `Y0=288 m` 水面基准；严格 10 m 水掩膜（河道 0、彩灯公园湖床 40.9 m，河道内 8 m 采样被抬升 0/546）；z15 口径改为像素约 4.16 m / 源约 30 m / 10 m 为插值采样；`tools/district-terrain-study.mjs` 与参考网格 `tools/district-dem-ref.json` 入库；统一对角线三角剖分；`红圈片区城市设计导则.md` §1 改为 C5a 口径并撤回旧压平率指标。
+- `data.terrainHi`（`id=model-district`，133×130=17,290 节点，10.009×10.029 m，窗口 x[-4296.55,-2975.35] z[187.5,1481.25]，Y0=288）叠加在全局 55 m `terrain` 上；街区内停用 `VALLEY_H=11`；路廊压平 `edge≤2.0 m` / blend 15 m，建筑压平 `polyDist≤1.0 m` / blend 4 m；窗口边界 60 m smoothstep 混合；地标 5 处 `pad:false,r:0` 跟真实台地，仅彩灯（r=68, base=48.8）与彩灯博物馆（r=45, base=45.7）设小范围山顶台地；**建筑数据本轮未改**（buildings sha256 未变）。
+- 运行时：`terrain.js` 解码/采样 `terrainHi`，`conformal/surface/terrain-build` 共形使用 hi，`game.js` 默认加载并支持 `?hi=0` 切回旧地形 A/B；`ground-terrain-hi` mesh 34,056 tris / 17,290 verts。
+- 实测（最终构建 stamp `13b12e104e9f754b`，单文件 5.57 MB / gzip 1.63 MB）：`district-gate --gate` **OK**：相关 **0.9898** / RMSE 2.37 m / 北山 **63.8 m @(-3756,368)** / 坡度 P50 14.4% / P90 35.2% / 平地<5% 16.3%（参考同点 11.3%）/ ≥10% 66.5%；`npm run check` 全绿（gate hygiene 47 工具）、`smoke` 8/8、`verify:ground` GATE OK、`pad-diff-probe --mode data` 0 节点被改。参考网格 275.06–351.77 m（高差 76.71 m），旧 55 m 同口径高差 43.16 m / 坡度中位 5.0% / 平地 48.8% / r=0.865。
+- 证据：`模范街区地形建筑研究_2026-12-26.md` 已按 R32 P1/P2/P3 + C5a 实测修订；配图 `模范街区地形地貌对比_2026-12-26.png` 重出；`C5a_地形恢复对比截图/` 7 张新旧对比（`?hi=0` vs 默认）全部目检。
+- 遗留：建筑未改导致部分建筑与新地形悬空/半埋（C2/C5 处理）；`nat-eng-gate`/`cliff-diagnose`/`cliff-handoff-c5` 未接 `terrainHi`（C2 对齐）；待提交推送、同步在线主文件并报 WB R33。
