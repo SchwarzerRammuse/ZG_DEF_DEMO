@@ -61,30 +61,38 @@ export function createTextures({ THREE, document }) {
   }
 
   // C3-A R38：绿地/公园贴地程序化地表（中性浅色底，乘顶点色后成草地；含草簇/枯草/落叶/土斑）
-  function makeGreenTexture() {
+  // R39：种子化程序化地表（周期 7 m，可复现；大斑块按 256 环绕绘制避免接缝）
+  function makeGreenTexture(seed) {
+    let s = ((seed === undefined ? 20261239 : seed) >>> 0) || 1;
+    const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
     const c = makeCanvas(256, 256), x = c.getContext('2d');
-    x.fillStyle = '#d9decf'; x.fillRect(0, 0, 256, 256);
-    // 大尺度色块（草皮/枯黄/林下土斑）
-    for (let i = 0; i < 70; i++) {
-      const gx = Math.random() * 256, gy = Math.random() * 256, r = 10 + Math.random() * 30;
-      const grd = x.createRadialGradient(gx, gy, 1, gx, gy, r);
-      const k = Math.random();
-      const col = k < 0.45 ? '92,122,64' : k < 0.8 ? '150,146,88' : '112,98,72';
-      grd.addColorStop(0, `rgba(${col},${0.18 + Math.random() * 0.16})`); grd.addColorStop(1, `rgba(${col},0)`);
-      x.fillStyle = grd; x.fillRect(gx - r, gy - r, r * 2, r * 2);
+    x.fillStyle = '#c4c2ad'; x.fillRect(0, 0, 256, 256);
+    // 大尺度色块（草皮/枯黄/林下土斑/落叶层）
+    for (let i = 0; i < 90; i++) {
+      const gx = rnd() * 256, gy = rnd() * 256, r = 10 + rnd() * 34;
+      const k = rnd();
+      const col = k < 0.42 ? '76,104,54' : k < 0.68 ? '132,126,74' : k < 0.88 ? '96,84,58' : '58,78,42';
+      const al = 0.16 + rnd() * 0.18;
+      for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+        if (gx + ox + r < 0 || gx + ox - r > 256 || gy + oy + r < 0 || gy + oy - r > 256) continue;
+        const grd = x.createRadialGradient(gx + ox, gy + oy, 1, gx + ox, gy + oy, r);
+        grd.addColorStop(0, `rgba(${col},${al})`); grd.addColorStop(1, `rgba(${col},0)`);
+        x.fillStyle = grd; x.fillRect(gx + ox - r, gy + oy - r, r * 2, r * 2);
+      }
     }
     // 草叶细笔触
-    for (let i = 0; i < 2600; i++) {
-      const g = 70 + Math.random() * 80 | 0;
-      x.strokeStyle = `rgba(${g},${g + 20},${g - 8},${0.22 + Math.random() * 0.3})`;
-      x.lineWidth = 0.8 + Math.random() * 0.8;
-      const px = Math.random() * 256, py = Math.random() * 256, a = Math.random() * Math.PI, L = 2 + Math.random() * 4;
+    for (let i = 0; i < 3200; i++) {
+      const g = 54 + rnd() * 78 | 0;
+      x.strokeStyle = `rgba(${g},${g + 20},${Math.max(24, g - 12)},${0.22 + rnd() * 0.3})`;
+      x.lineWidth = 0.8 + rnd() * 0.8;
+      const px = rnd() * 256, py = rnd() * 256, a = rnd() * Math.PI, L = 2 + rnd() * 4;
       x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * L, py + Math.sin(a) * L); x.stroke();
     }
-    // 落叶/土粒
-    for (let i = 0; i < 320; i++) {
-      x.fillStyle = Math.random() < 0.5 ? 'rgba(128,104,62,.34)' : 'rgba(64,74,42,.30)';
-      x.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2.2, 1 + Math.random() * 1.8);
+    // 落叶/土粒/小石子
+    for (let i = 0; i < 380; i++) {
+      const k = rnd();
+      x.fillStyle = k < 0.45 ? 'rgba(118,94,54,.34)' : k < 0.8 ? 'rgba(50,62,34,.32)' : 'rgba(150,142,118,.26)';
+      x.fillRect(rnd() * 256, rnd() * 256, 1 + rnd() * 2.2, 1 + rnd() * 1.8);
     }
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;

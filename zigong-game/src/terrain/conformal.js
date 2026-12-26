@@ -13,15 +13,18 @@ export function buildConformalPolygons(list, y, colorFn, material, { THREE, TERR
     const ny = (pos[b * 3 + 2] - pos[a * 3 + 2]) * (pos[c * 3] - pos[a * 3]) - (pos[b * 3] - pos[a * 3]) * (pos[c * 3 + 2] - pos[a * 3 + 2]);
     if (ny >= 0) idx.push(a, b, c); else idx.push(a, c, b);
   };
-  const emit = (pts, X0, Z0, g, cr, cg, cb) => {
+  const emit = (pts, X0, Z0, g, cr, cg, cb, poly) => {
     if (pts.length < 3) return;
     let area = 0;
     for (let i = 1; i + 1 < pts.length; i++) area += Math.abs((pts[i][0] - pts[0][0]) * (pts[i + 1][1] - pts[0][1]) - (pts[i][1] - pts[0][1]) * (pts[i + 1][0] - pts[0][0])) / 2;
     if (area < 1e-4) return;
     const b0 = pos.length / 3;
+    const perV = colorFn.length >= 2 && poly;
     for (const [u, v] of pts) {
       const x = X0 + u * g.dx, z = Z0 + v * g.dz;
-      pos.push(x, drapeCut(x, z, y), z); nor.push(0, 1, 0); col.push(cr, cg, cb); uv.push(x / 16, z / 16);
+      pos.push(x, drapeCut(x, z, y), z); nor.push(0, 1, 0);
+      if (perV) { const cv = colorFn(poly, x, z); col.push(cv[0] / 255, cv[1] / 255, cv[2] / 255); } else col.push(cr, cg, cb);
+      uv.push(x / 7, z / 7); // R39：绿地地表周期 7 m（原 16 m 周期明显）
     }
     for (let q = 1; q + 1 < pts.length; q++) tri(b0, b0 + q, b0 + q + 1);
   };
@@ -44,8 +47,8 @@ export function buildConformalPolygons(list, y, colorFn, material, { THREE, TERR
         piece = clipAxis(piece, 1, Z0, true); if (piece.length < 3) return;
         piece = clipAxis(piece, 1, Z1, false); if (piece.length < 3) return;
         const norm = piece.map(([x, z]) => [(x - X0) / g.dx, (z - Z0) / g.dz]);
-        emit(clipDiag(norm, -1), X0, Z0, g, cr, cg, cb);
-        emit(clipDiag(norm, 1), X0, Z0, g, cr, cg, cb);
+        emit(clipDiag(norm, -1), X0, Z0, g, cr, cg, cb, poly);
+        emit(clipDiag(norm, 1), X0, Z0, g, cr, cg, cb, poly);
       });
     }
   }

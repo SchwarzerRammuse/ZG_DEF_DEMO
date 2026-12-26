@@ -55,6 +55,7 @@ export function createCaidengPark(ctx) {
     function distToRing(x, z, r) { let d = 1e9; for (let i = 0; i < r.length; i++) d = Math.min(d, segDist(x, z, r[i], r[(i + 1) % r.length])); return d; }
     function terrain(x, z) { return terrainMeshY ? terrainMeshY(x, z) : terrSample(x, z); }
     function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+    let _texSeed = 20261239; function trand() { _texSeed = (_texSeed * 1664525 + 1013904223) >>> 0; return _texSeed / 4294967296; }
     function rng(seed) { let s = seed >>> 0; return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
     // 湖面：按 37 点卫星重描轮廓匹配（原 OSM 10475 m² 改为 5286 m²）
@@ -66,6 +67,14 @@ export function createCaidengPark(ctx) {
       if (Math.hypot(c[0] + 3739, c[1] - 529) < 30 && r.length >= 30) { lakePoly = w; lakeRaw = ensureCCW(r); break; }
     }
     if (!lakePoly) { console.warn('[caideng-park] 未找到彩灯公园湖面多边形，跳过整园精修'); return; }
+    // R39：真实 OSM 公园多边形（106,831 m²）作为林冠/地被分块边界
+    let parkRing = null, parkArea = 0;
+    for (const p of DATA.parks || []) {
+      const r = ringFrom(p.p || []); if (r.length < 4) continue;
+      const a = Math.abs(polyArea(r));
+      if (a > parkArea && pointInRing(-3739, 529, r)) { parkArea = a; parkRing = ensureCCW(r); }
+    }
+    if (!parkRing) parkRing = ensureCCW([[-3910, 435], [-3860, 400], [-3800, 365], [-3740, 350], [-3735, 400], [-3680, 455], [-3645, 520], [-3645, 590], [-3720, 635], [-3800, 630], [-3885, 570], [-3900, 500]]);
     const WATER = waterYFor(lakePoly);
     const TOPY = WATER + 1.35;   // 街景 04：红砂岩驳岸高出水面约 1.5~2.0 m；DEM 岸区已被压平至 40.9，取 1.35 m 折中并做外坡裙衔接
     const lakeRing = subdivideRing(lakeRaw, 4.8);
@@ -82,7 +91,7 @@ export function createCaidengPark(ctx) {
       return t;
     }
     function speckle(x, W, H, n, base, v) {
-      for (let i = 0; i < n; i++) { const g = base + (Math.random() * v - v / 2) | 0; x.fillStyle = `rgba(${g},${g},${g - 4},${0.10 + Math.random() * 0.16})`; x.fillRect(Math.random() * W, Math.random() * H, 1 + Math.random() * 4, 1 + Math.random() * 3); }
+      for (let i = 0; i < n; i++) { const g = base + (trand() * v - v / 2) | 0; x.fillStyle = `rgba(${g},${g},${g - 4},${0.10 + trand() * 0.16})`; x.fillRect(trand() * W, trand() * H, 1 + trand() * 4, 1 + trand() * 3); }
     }
     // 红褐色园路（含两侧红砖收边）——strip 材质，v=0..1 跨路宽
     const redPathTex = makeTex((x, W, H) => {
@@ -136,9 +145,9 @@ export function createCaidengPark(ctx) {
         const y = r * 64; x.fillStyle = r % 2 ? '#a1745f' : '#8f6250'; x.fillRect(0, y, W, 64);
         x.strokeStyle = 'rgba(54,34,26,.55)'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, y + 1); x.lineTo(W, y + 1); x.stroke();
         for (let cx2 = (r % 2) * 64; cx2 < W; cx2 += 128) { x.beginPath(); x.moveTo(cx2, y); x.lineTo(cx2, y + 64); x.stroke(); }
-        for (let i = 0; i < 8; i++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? '64,86,54' : '48,38,32'},${0.10 + Math.random() * 0.22})`; x.fillRect(Math.random() * W, y + Math.random() * 60, 12 + Math.random() * 50, 6 + Math.random() * 22); }
+        for (let i = 0; i < 8; i++) { x.fillStyle = `rgba(${trand() < 0.5 ? '64,86,54' : '48,38,32'},${0.10 + trand() * 0.22})`; x.fillRect(trand() * W, y + trand() * 60, 12 + trand() * 50, 6 + trand() * 22); }
       }
-      for (let i = 0; i < 22; i++) { x.strokeStyle = `rgba(48,78,44,${0.10 + Math.random() * 0.18})`; x.lineWidth = 2 + Math.random() * 5; const px = Math.random() * W; x.beginPath(); x.moveTo(px, Math.random() * H * 0.4); x.lineTo(px + (Math.random() - 0.5) * 16, H); x.stroke(); }
+      for (let i = 0; i < 22; i++) { x.strokeStyle = `rgba(48,78,44,${0.10 + trand() * 0.18})`; x.lineWidth = 2 + trand() * 5; const px = trand() * W; x.beginPath(); x.moveTo(px, trand() * H * 0.4); x.lineTo(px + (trand() - 0.5) * 16, H); x.stroke(); }
       speckle(x, W, H, 300, 120, 80);
     });
     // 蓝绿琉璃瓦（筒瓦垄 + 横向搭接）
@@ -164,19 +173,19 @@ export function createCaidengPark(ctx) {
     const matSand = areaMat(sandstoneTex);
     const matGlazed = new THREE.MeshLambertMaterial({ map: glazedTex });
     const matGrayTile = new THREE.MeshLambertMaterial({ map: grayTileTex });
-    const matLawn = new THREE.MeshLambertMaterial({ map: makeGreenLikeTex() });
+    const matLawn = new THREE.MeshLambertMaterial({ map: makeGreenLikeTex(), side: THREE.DoubleSide });
     function makeGreenLikeTex() {
       const t = makeTex((x, W, H) => {
-        x.fillStyle = '#5f8e4a'; x.fillRect(0, 0, W, H);
-        for (let i = 0; i < 160; i++) { const g = 100 + Math.random() * 60 | 0; x.fillStyle = `rgba(${g},${g + 30},${g - 20},${0.16 + Math.random() * 0.22})`; const px = Math.random() * W, py = Math.random() * H, r = 6 + Math.random() * 22; x.beginPath(); x.arc(px, py, r, 0, 6.3); x.fill(); }
-        for (let i = 0; i < 500; i++) { x.strokeStyle = `rgba(${70 + Math.random() * 50 | 0},${120 + Math.random() * 50 | 0},${52 + Math.random() * 40 | 0},.4)`; x.lineWidth = 1; const px = Math.random() * W, py = Math.random() * H; x.beginPath(); x.moveTo(px, py); x.lineTo(px + (Math.random() - .5) * 5, py - 2 - Math.random() * 4); x.stroke(); }
+        x.fillStyle = '#345a2b'; x.fillRect(0, 0, W, H);
+        for (let i = 0; i < 180; i++) { const g = 56 + trand() * 46 | 0; x.fillStyle = `rgba(${g},${g + 30},${Math.max(18, g - 26)},${0.20 + trand() * 0.22})`; const px = trand() * W, py = trand() * H, r = 6 + trand() * 24; for (const ox of [-W, 0, W]) for (const oy of [-H, 0, H]) { x.beginPath(); x.arc(px + ox, py + oy, r, 0, 6.3); x.fill(); } }
+        for (let i = 0; i < 700; i++) { x.strokeStyle = `rgba(${44 + trand() * 38 | 0},${82 + trand() * 42 | 0},${34 + trand() * 28 | 0},.42)`; x.lineWidth = 1; const px = trand() * W, py = trand() * H; x.beginPath(); x.moveTo(px, py); x.lineTo(px + (trand() - .5) * 5, py - 2 - trand() * 4); x.stroke(); }
       });
       return t;
     }
     const redWood = lambert(0xb13a2d), darkRed = lambert(0x8e2f26), trimGreen = lambert(0x2a6459), paleStone = lambert(0xd2cbbb);
     const whiteWall = lambert(0xeeeae0), grayStone = lambert(0x8f9394), darkGranite = lambert(0x565c60), bronze = lambert(0x7a6a4a);
-    const blueFence = lambert(0x2f5f9c), hedge = lambert(0x3f6a3c), leafA = lambert(0x4f8444), leafB = lambert(0x699b54), leafC = lambert(0x3f753c);
-    const willowA = lambert(0x83ad62), willowB = lambert(0x6d9850), trunkCol = lambert(0x5a4632), redBandSolid = lambert(0xa85743), concrete = lambert(0xb9b2a2);
+    const blueFence = lambert(0x2f5f9c), hedge = lambert(0x3f6a3c), leafA = lambert(0x3c6538), leafB = lambert(0x4c7841), leafC = lambert(0x2f5631);
+    const willowA = lambert(0x5e8c4c), willowB = lambert(0x4d7740), trunkCol = lambert(0x5a4632), redBandSolid = lambert(0xa85743), concrete = lambert(0xb9b2a2);
     const flowerRed = lambert(0xc8423b), flowerYel = lambert(0xe0c24a), flowerPink = lambert(0xd58ab0), flowerWhite = lambert(0xeee8dd);
     const waterBlue = lambert(0x3f7e8a), blueRoof = lambert(0x4d6570), ticketRed = lambert(0xc2362d), ticketYellow = lambert(0xe6c55a);
     const darkIron = lambert(0x2e3235), glowWarm = basicGlow(0xffd9a0);
@@ -308,7 +317,7 @@ export function createCaidengPark(ctx) {
       const m = new THREE.Mesh(annulusGeo(cx, cz, r0, r1, lift, rep, segs, rings), mat);
       m.receiveShadow = true; g.add(m); return m;
     }
-    function addDisk(cx, cz, r, mat, lift, rep) { return addAnnulus(cx, cz, 0, r, mat, lift, rep, 40, 2); }
+    function addDisk(cx, cz, r, mat, lift, rep, segs, rings) { return addAnnulus(cx, cz, 0, r, mat, lift, rep, segs || 64, rings || 10); }
     // 平台式平铺圆盘/圆环（抬平到 max(terrain)+0.18，裙墙落地，避免粗地形网格穿出铺装）
     function flatAnnulusGeo(cx, cz, r0, r1, y, rep, segs, rings) {
       const S = segs || 64, R = rings || 4, pos = [], uv = [], ind = [];
@@ -536,18 +545,15 @@ export function createCaidengPark(ctx) {
     const MON = { x: -3828, z: 553, height: 9.4 };
     (function buildMonument() {
       const cx = MON.x, cz = MON.z;
-      const Y = terrainRange(cx, cz, 20.8)[1] + 0.22, base = Y + 0.02;
-      // 圆形铺装广场：抬平台式米色方砖 + 红砖同心环带 + 砂岩挡墙裙
-      addTerraceSkirt(cx, cz, 20.88, Y, matSand);
-      addFlatDisk(cx, cz, 20.8, Y, matBeige, 3.2, 72, 2);
-      for (const [r0, r1] of [[19.2, 20.8], [15.2, 16.2], [11.2, 12.4], [7.6, 8.8]]) addFlatAnnulus(cx, cz, r0, r1, Y + 0.03, matBrick, 2.2, 72, 1);
-      // 4 条放射红砖嵌带（通向入口）
+      // R39 P2-R38-4：取消高台鼓形裙墙，铺装顺坡共形加密（S96×R14），仅构件按中心地面落位
+      const base = terrain(cx, cz) + 0.16;
+      addDisk(cx, cz, 20.8, matBeige, 0.13, 3.2, 96, 14);
+      for (const [r0, r1] of [[19.2, 20.8], [15.2, 16.2], [11.2, 12.4], [7.6, 8.8]]) addAnnulus(cx, cz, r0, r1, matBrick, 0.16, 2.2, 96, 5);
+      // 4 条放射红砖嵌带（通向入口，贴地共形）
       for (let k = 0; k < 4; k++) {
         const a = k * Math.PI / 2 + Math.PI / 4;
         const x0 = cx + Math.cos(a) * 3.6, z0 = cz + Math.sin(a) * 3.6, x1 = cx + Math.cos(a) * 19.2, z1 = cz + Math.sin(a) * 19.2;
-        const fr = frameFromX(g, (x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, 0);
-        const m = addBox(fr, Math.hypot(x1 - x0, z1 - z0), 0.05, 0.55, matBrick, 0, base + 0.07, 0, 0, false);
-        m.receiveShadow = true;
+        addPath([[x0, z0], [x1, z1]], 0.55, matBrick, 0.18);
       }
       // 红褐色弧形花坛（四段，低墙+土台+花卉）
       for (let k = 0; k < 4; k++) {
@@ -556,13 +562,15 @@ export function createCaidengPark(ctx) {
         for (let i = 0; i < nSeg; i++) {
           const a0 = mid - span / 2 + span * i / nSeg, a1 = mid - span / 2 + span * (i + 1) / nSeg, am = (a0 + a1) / 2;
           const px = cx + Math.cos(am) * r, pz = cz + Math.sin(am) * r, segL = r * (a1 - a0) + 0.08;
-          const wall = addBox(g, 0.42, 0.62, segL, redBandSolid, px, base + 0.26, pz, 0, true);
+          const wy = terrain(px, pz) + 0.24;
+          const wall = addBox(g, 0.42, 0.82, segL, redBandSolid, px, wy, pz, 0, true);
           wall.rotation.y = -am;
-          addBox(g, 0.34, 0.16, segL - 0.1, paleStone, px, base + 0.65, pz, -am, false);
+          addBox(g, 0.34, 0.16, segL - 0.1, paleStone, px, wy + 0.48, pz, -am, false);
           const fx = cx + Math.cos(am) * (r + 0.75), fz = cz + Math.sin(am) * (r + 0.75);
-          addCyl(g, 0.12, 0.14, 0.34, 6, i % 2 ? leafB : leafA, fx, base + 0.16, fz, false);
+          const fy = terrain(fx, fz) + 0.12;
+          addCyl(g, 0.12, 0.14, 0.34, 6, i % 2 ? leafB : leafA, fx, fy + 0.17, fz, false);
           const petal = [flowerRed, flowerYel, flowerPink, flowerWhite][(k + i) % 4];
-          const fl = new THREE.Mesh(new THREE.SphereGeometry(0.22, 5, 3), petal); fl.position.set(fx, base + 0.50, fz); g.add(fl);
+          const fl = new THREE.Mesh(new THREE.SphereGeometry(0.22, 5, 3), petal); fl.position.set(fx, fy + 0.50, fz); g.add(fl);
         }
       }
       // 三层红褐八角台阶座
@@ -595,27 +603,27 @@ export function createCaidengPark(ctx) {
       addCyl(g, 0.10, 0.62, 0.52, 4, darkGranite, cx, topY + shaftH + 0.55, cz, true).rotation.y = Math.PI / 4;
       MON.height = +(topY + shaftH + 0.8 - base).toFixed(2);
       MON.base = +base.toFixed(2);
-      MON.plazaY = +Y.toFixed(2);
+      MON.plazaY = +terrain(cx, cz).toFixed(2);
       // 广场周边坐凳与路灯
     })();
 
     // ---------- 7. 西侧同心圆花园（卫星：红砖环带 + 中心圆形花坛/水池） ----------
     (function buildCircleGarden() {
-      const cx = -3856, cz = 470;
-      const Y = terrainRange(cx, cz, 11.2)[1] + 0.22, base = Y + 0.02;
-      addTerraceSkirt(cx, cz, 11.28, Y, matSand);
-      addFlatDisk(cx, cz, 11.2, Y, matBeige, 3.0, 56, 1);
-      addFlatAnnulus(cx, cz, 8.2, 10.0, Y + 0.03, matBrick, 2.2, 56, 1);
-      addFlatAnnulus(cx, cz, 3.0, 4.1, Y + 0.03, matBrick, 2.2, 56, 1);
-      addFlatDisk(cx, cz, 3.0, Y + 0.04, matLawn, 1.8, 40, 1);
-      // 中心石砌水池/花钵
-      addCyl(g, 2.0, 2.15, 0.62, 12, paleStone, cx, base + 0.31, cz, true);
-      addCyl(g, 2.25, 2.3, 0.14, 12, matBrick ? redBandSolid : paleStone, cx, base + 0.66, cz, false);
-      addCyl(g, 1.65, 1.65, 0.10, 12, waterBlue, cx, base + 0.55, cz, false);
-      addCyl(g, 0.35, 0.5, 0.85, 8, paleStone, cx, base + 0.85, cz, true);
+      // R39 P2-R38-3：按卫星圆心移到 (−3843,470)，外圈铺装扩到 r14.5（直径约 29 m）；顺坡共形，无高裙墙
+      const cx = -3843, cz = 470, R = 14.5;
+      addDisk(cx, cz, R, matBeige, 0.13, 3.0, 96, 16);
+      addAnnulus(cx, cz, 12.6, 14.3, matBrick, 0.16, 2.2, 96, 4);
+      addAnnulus(cx, cz, 5.0, 6.2, matBrick, 0.16, 2.2, 72, 3);
+      addDisk(cx, cz, 4.8, matLawn, 0.17, 1.8, 56, 4);
+      // 中心石砌水池/花钵（基座下沉入坡地）
+      const by = terrain(cx, cz) + 0.06;
+      addCyl(g, 2.5, 2.7, 0.95, 16, paleStone, cx, by + 0.12, cz, true);
+      addCyl(g, 2.78, 2.85, 0.14, 16, redBandSolid, cx, by + 0.62, cz, false);
+      addCyl(g, 2.3, 2.3, 0.08, 16, waterBlue, cx, by + 0.71, cz, false);
+      addCyl(g, 0.42, 0.6, 0.95, 8, paleStone, cx, by + 0.88, cz, true);
       // 四向连接小路（红褐铺装）
       const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-      for (const [dx, dz] of dirs) addPath([[cx + dx * 9.6, cz + dz * 9.6], [cx + dx * 15.0, cz + dz * 15.0]], 2.2, matRedPath, 0.09);
+      for (const [dx, dz] of dirs) addPath([[cx + dx * R - dx * 0.4, cz + dz * R - dz * 0.4], [cx + dx * (R + 5.2), cz + dz * (R + 5.2)]], 2.2, matRedPath, 0.09);
     })();
 
     // ---------- 8. 北侧方形花坛园（卫星：规整方形绿篱园，约 34×28 m） ----------
@@ -667,21 +675,21 @@ export function createCaidengPark(ctx) {
       // 台阶两侧红砂岩矮挡墙
       for (const sx of [-1, 1]) addBox(g, 0.9, 1.2, 6.2, matSand, gx + sx * 10.45, gateY - 0.8, gz - 6.2, 0, true);
       // 红柱（4 根）+ 柱础
-      const beamY = gateY + 4.75;
+      const beamY = gateY + 6.10, colH = 7.25;   // R39 P2-R38-2：按街景 01_h180 加高：白墙到檐口约 5.4 m、总高约 9 m
       for (const cx of [-8.4, -3.8, 3.8, 8.4]) {
-        addCyl(g, 0.36, 0.40, 4.9, 10, redWood, gx + cx, gateY + 2.45, gz, 0, true);
-        addCyl(g, 0.62, 0.68, 0.35, 10, paleStone, gx + cx, gateY + 0.175, gz, 0, false);
+        addCyl(g, 0.36, 0.40, colH, 10, redWood, gx + cx, gateY + colH / 2, gz, 0, true);
+        addCyl(g, 0.62, 0.68, 0.40, 10, paleStone, gx + cx, gateY + 0.20, gz, 0, false);
       }
-      // 两侧白墙
+      // 两侧白墙（加高到 5.4 m 到檐口）
       for (const sx of [-1, 1]) {
-        addBox(g, 2.7, 3.3, 0.5, whiteWall, gx + sx * 9.9, gateY + 1.65, gz + 0.2, 0, true);
-        addBox(g, 3.1, 0.35, 0.8, matGrayTile, gx + sx * 9.9, gateY + 3.42, gz + 0.2, 0, true);
+        addBox(g, 2.7, 5.35, 0.5, whiteWall, gx + sx * 9.9, gateY + 2.675, gz + 0.2, 0, true);
+        addBox(g, 3.1, 0.38, 0.82, matGrayTile, gx + sx * 9.9, gateY + 5.45, gz + 0.2, 0, true);
       }
-      // 白色横梁 + 匾额
-      addBox(g, 19.2, 1.15, 0.62, whiteWall, gx, beamY, gz, 0, true);
-      addBox(g, 19.6, 0.30, 0.9, matGrayTile, gx, beamY + 0.66, gz, 0, true);
-      const plaque = signPlane('自贡彩灯公园', null, 5.2, 0.86, 'rgba(44,28,14,.95)', '#f0cc72');
-      plaque.position.set(gx, beamY - 0.02, gz - 0.34); plaque.rotation.y = Math.PI; g.add(plaque);
+      // 白色横梁墙 + 瓦檐线 + 匾额
+      addBox(g, 19.2, 1.45, 0.62, whiteWall, gx, beamY, gz, 0, true);
+      addBox(g, 19.6, 0.32, 0.94, matGrayTile, gx, beamY + 0.82, gz, 0, true);
+      const plaque = signPlane('自贡彩灯公园', null, 5.6, 0.96, 'rgba(44,28,14,.95)', '#f0cc72');
+      plaque.position.set(gx, beamY + 0.02, gz - 0.34); plaque.rotation.y = Math.PI; g.add(plaque);
       // 蓝色铁栅门（柱间下段）
       for (const [x0, x1] of [[-8.1, -4.1], [-3.5, 3.5], [4.1, 8.1]]) {
         const xm = (x0 + x1) / 2, w = x1 - x0;
@@ -692,14 +700,16 @@ export function createCaidengPark(ctx) {
       // 灰瓦起翘门楼顶（中 1 + 边 2）
       // 灰瓦双坡门楼顶（长跨度矩形屋顶，脊端微翘）
       {
-        const roof = gableRoof(21.8, 3.7, 1.38, matGrayTile);
-        roof.position.set(gx, beamY + 0.60, gz); g.add(roof);
-        for (const zSide of [-1, 1]) addBox(g, 22.0, 0.18, 0.22, grayStone, gx, beamY + 0.60, gz + zSide * 1.86, 0, true);
-        addBox(g, 21.2, 0.30, 0.42, grayStone, gx, beamY + 0.60 + 1.38 + 0.06, gz, 0, true);
+        const roofBase = beamY + 0.86;
+        const roof = gableRoof(22.2, 4.0, 1.72, matGrayTile);
+        roof.position.set(gx, roofBase + 0.18, gz); g.add(roof);
+        for (const zSide of [-1, 1]) addBox(g, 22.4, 0.20, 0.24, grayStone, gx, roofBase + 0.16, gz + zSide * 2.01, 0, true);
+        addBox(g, 21.4, 0.32, 0.44, grayStone, gx, roofBase + 0.18 + 1.72 + 0.06, gz, 0, true);
         for (const sx of [-1, 1]) {
-          const tip = addBox(g, 1.2, 0.26, 0.36, grayStone, gx + sx * 11.0, beamY + 0.60 + 1.38 + 0.42, gz, 0, true);
+          const tip = addBox(g, 1.25, 0.28, 0.38, grayStone, gx + sx * 11.1, roofBase + 0.18 + 1.72 + 0.46, gz, 0, true);
           tip.rotation.z = sx * 0.55;
         }
+        GATE.totalH = +(roofBase + 0.18 + 1.72 + 0.76 - gateY).toFixed(2);
       }
       // 门前广场铺装 + 红砖嵌带（街景 01：米色方砖 + 红砖带）
       addDrapeRect(-3733, 344, 40, 22, matBeige, 0.16, 0, 3.0);
@@ -721,7 +731,7 @@ export function createCaidengPark(ctx) {
 
     // ---------- 10. 园路网络（卫星可见红褐色铺装路网，贴地形） ----------
     const PATHS = [
-      { pts: [[-3738, 369], [-3750, 372], [-3762, 380], [-3778, 395], [-3800, 414], [-3820, 434], [-3840, 450], [-3852, 460]], w: 3.2 },
+      { pts: [[-3738, 369], [-3750, 372], [-3762, 380], [-3778, 395], [-3800, 414], [-3814, 436], [-3818, 452], [-3825, 465], [-3827.5, 470]], w: 2.8 },
       { pts: [[-3856, 481], [-3848, 498], [-3838, 520], [-3829, 536]], w: 3.2 },
       { pts: [[-3760, 352], [-3746, 366], [-3732, 388], [-3715, 415], [-3696, 447], [-3678, 480], [-3664, 505], [-3660, 524]], w: 3.0 },
       { pts: [[-3808, 553], [-3795, 551], [-3782, 549], [-3768, 546], [-3756, 540]], w: 2.8 },
@@ -742,13 +752,36 @@ export function createCaidengPark(ctx) {
       if (bad) { flushLoop(); } else seg.push(p);
     }
     flushLoop();
+    // R39 P2-R38-1：公园多边形内 OSM 道路（占比≥50%）改绘红褐园路，不再由城市道路系统渲染灰色车行道/人行道
+    const parkRoadSet = new Set(), parkRoads = [], parkRoadSegs = [];
+    for (const r of DATA.roads || []) {
+      if ((r.c ?? 0) < 2) continue;
+      const flat = r.p || []; if (flat.length < 4) continue;
+      const pts = []; for (let i = 0; i + 1 < flat.length; i += 2) pts.push([flat[i], flat[i + 1]]);
+      let ins = 0; for (const q of pts) if (pointInRing(q[0], q[1], parkRing)) ins++;
+      if (ins / pts.length < 0.5) continue;
+      const samples = resampleLine(pts, 3.4, 2);
+      parkRoadSet.add(r); parkRoads.push({ c: r.c, w: r.w || 0 });
+      const ww = clamp((r.w || 0) <= 3 ? 2.4 : (r.w || 0) <= 5 ? 2.6 : 2.8, 2.2, 3.0);
+      let cur = [];
+      const fl = () => { if (cur.length >= 3) { addPath(cur, ww, matRedPath, 0.10); parkRoadSegs.push({ pts: cur.slice(), w: ww }); } cur = []; };
+      for (const s of samples) {
+        const inPark = pointInRing(s[0], s[1], parkRing);
+        const slope = Math.max(Math.abs(terrain(s[0] + 1.5, s[1]) - terrain(s[0] - 1.5, s[1])), Math.abs(terrain(s[0], s[1] + 1.5) - terrain(s[0], s[1] - 1.5))) / 3;
+        const clearOfPlaza = Math.hypot(s[0] + 3843, s[1] - 470) >= 28.0 && Math.hypot(s[0] - MON.x, s[1] - MON.z) >= 23.0 && !(s[0] > -3760 && s[0] < -3706 && s[1] > 329 && s[1] < 360) && slope <= 0.30;
+        if (inPark && clearOfPlaza) cur.push(s); else fl();
+      }
+      fl();
+    }
     // 园路作为乔木/路灯避让
     const allPathPts = []; for (const p of PATHS) allPathPts.push({ pts: p.pts, w: p.w });
     for (let i = 0; i < loopRing.length - 1; i++) allPathPts.push({ pts: [loopRing[i], loopRing[i + 1]], w: 2.4 });
+    for (const s of parkRoadSegs) allPathPts.push(s);
 
     // ---------- 11. 植被：滨水垂柳 + 成熟乔木密集林 + 灌木/花卉 ----------
     const nearRoads = [];
     for (const r of DATA.roads || []) {
+      if (parkRoadSet.has(r)) continue;
       const flat = r.p || [];
       for (let i = 0; i + 3 < flat.length; i += 2) {
         const ax = flat[i], az = flat[i + 1], bx = flat[i + 2], bz = flat[i + 3];
@@ -768,8 +801,8 @@ export function createCaidengPark(ctx) {
       return false;
     }
     function nearRoad(x, z) { for (const r of nearRoads) if (segDist(x, z, r.a, r.b) < r.hw) return true; return false; }
-    // 公园真实乔木覆盖范围（卫星林冠外轮廓，OSM 旧园界明显偏北，不采用）
-    const plantPoly = [[-3878, 462], [-3868, 425], [-3848, 392], [-3815, 365], [-3785, 345], [-3758, 341], [-3738, 346], [-3732, 368], [-3742, 395], [-3722, 420], [-3695, 442], [-3672, 468], [-3658, 492], [-3648, 512], [-3644, 540], [-3645, 574], [-3660, 592], [-3685, 604], [-3712, 628], [-3748, 640], [-3788, 632], [-3810, 600], [-3842, 584], [-3876, 566], [-3888, 530], [-3886, 495]];
+    // R39 P1-R38-1：真实 OSM 公园多边形作种植边界（卫星林冠覆盖全区）
+    const plantPoly = parkRing;
     function nearAnyPath(x, z, extra) {
       for (const pp of allPathPts) if (distToLine(x, z, pp.pts) < pp.w / 2 + (extra || 1.5)) return true;
       return false;
@@ -778,10 +811,10 @@ export function createCaidengPark(ctx) {
       if (!pointInRing(x, z, plantPoly)) return false;
       if (pointInRing(x, z, lakeRaw) || distToRing(x, z, lakeRaw) < (isWillow ? 6.6 : 8.2)) return false;
       if (Math.hypot(x - MON.x, z - MON.z) < 23.5) return false;
-      if (Math.hypot(x + 3856, z - 470) < 12.5) return false;
-      if (Math.abs(x + 3778) < 20 && Math.abs(z - 348) < 16.5) return false;
-      if (Math.abs(x + 3733) < 22 && Math.abs(z - 344) < 13) return false;
-      if (Math.abs(x + 3738) < 13 && Math.abs(z - 361) < 9) return false;
+      if (Math.hypot(x + 3843, z - 470) < 23.5) return false;
+      if (Math.abs(x + 3778) < 23.5 && Math.abs(z - 348) < 19.5) return false;
+      if (Math.abs(x + 3733) < 27 && Math.abs(z - 344) < 15) return false;
+      if (Math.abs(x + 3738) < 14 && Math.abs(z - 361) < 10) return false;
       if (Math.abs(x + 3694) < 19 && Math.abs(z - 568.5) < 12) return false;
       if (Math.abs(x + 3694) < 10 && z > 575 && z < 602) return false;
       if (segDist(x, z, [-3698, 532], [-3648, 555]) < 5.2) return false;
@@ -813,35 +846,66 @@ export function createCaidengPark(ctx) {
       if (willows >= 26) break;
       if (clearForTree(p[0], p[1], true)) { addWillow(p[0], p[1]); willows++; }
     }
-    let trees = 0; const treePts = [];
+    let trees = 0, canopyArea = 0; const treePts = [];
+    // R39 P1-R38-1：成熟乔木 8~13 m、冠幅 r4.2~5.8 m，林冠覆盖 ≥45%；共享低段数几何控制三角形预算
+    const trunkGeo = new THREE.CylinderGeometry(0.20, 0.46, 1, 6, 1);
+    const blobGeoA = new THREE.SphereGeometry(1, 6, 4), blobGeoB = new THREE.SphereGeometry(1, 5, 3);
     function addTree(x, z, rnd) {
-      const y = terrain(x, z), h = 3.9 + rnd() * 3.1, s = 2.15 + rnd() * 1.25;
-      addCyl(g, 0.22, 0.42 + rnd() * 0.15, h, 6, trunkCol, x, y + h / 2, z, true);
+      const y = terrain(x, z), h = 8.0 + rnd() * 5.0, s = 4.2 + rnd() * 1.6;
+      const tr = new THREE.Mesh(trunkGeo, trunkCol); tr.scale.set(1, h, 1); tr.position.set(x, y + h / 2, z); tr.castShadow = true; g.add(tr);
       const m1 = [leafA, leafB, leafC][Math.floor(rnd() * 3)];
-      const c1 = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 5), m1);
-      c1.scale.set(s, s * 0.78, s); c1.position.set(x, y + h + s * 0.25, z); c1.castShadow = true; g.add(c1);
-      const c2 = new THREE.Mesh(new THREE.SphereGeometry(1, 7, 4), rnd() > 0.5 ? leafB : leafC);
-      c2.scale.set(s * 0.65, s * 0.55, s * 0.65); c2.position.set(x + (rnd() - 0.5) * s * 1.1, y + h + s * 0.55, z + (rnd() - 0.5) * s * 1.1); c2.castShadow = true; g.add(c2);
-      if (rnd() > 0.5) { const c3 = new THREE.Mesh(new THREE.SphereGeometry(1, 6, 4), leafC); c3.scale.set(s * 0.55, s * 0.5, s * 0.55); c3.position.set(x + (rnd() - 0.5) * s * 1.2, y + h + s * 0.2, z + (rnd() - 0.5) * s * 1.2); g.add(c3); }
+      const c1 = new THREE.Mesh(blobGeoA, m1);
+      c1.scale.set(s, s * 0.72, s); c1.position.set(x, y + h + s * 0.25, z); c1.castShadow = true; g.add(c1);
+      const c2 = new THREE.Mesh(blobGeoB, rnd() > 0.5 ? leafB : leafC);
+      c2.scale.set(s * 0.68, s * 0.55, s * 0.68); c2.position.set(x + (rnd() - 0.5) * s * 1.05, y + h + s * 0.55, z + (rnd() - 0.5) * s * 1.05); c2.castShadow = true; g.add(c2);
+      if (rnd() > 0.45) { const c3 = new THREE.Mesh(blobGeoB, leafC); c3.scale.set(s * 0.58, s * 0.48, s * 0.58); c3.position.set(x + (rnd() - 0.5) * s * 1.15, y + h + s * 0.18, z + (rnd() - 0.5) * s * 1.15); c3.castShadow = true; g.add(c3); }
+      canopyArea += Math.PI * s * s;   // 按主冠幅投影计林冠面积
     }
     const rndTree = rng(20261226);
     let tries = 0;
-    while (trees < 210 && tries < 9000) {
+    while (trees < 760 && tries < 80000) {
       tries++;
-      const x = -3900 + rndTree() * 270, z = 335 + rndTree() * 310;
+      const x = -3940 + rndTree() * 320, z = 330 + rndTree() * 330;
       if (!clearForTree(x, z, false)) continue;
-      if (treePts.some((q) => Math.hypot(q[0] - x, q[1] - z) < 5.4)) continue;
-      const dens = 0.75 + 0.25 * (pointInRing(x, z, plantPoly) ? 1 : 0); if (rndTree() > dens) continue;
+      if (treePts.some((q) => Math.hypot(q[0] - x, q[1] - z) < 4.55)) continue;
       addTree(x, z, rndTree); treePts.push([x, z]); trees++;
     }
-    // 园路/广场灌木球与地被
-    const rndShrub = rng(7712);
-    for (let i = 0; i < 150; i++) {
-      const x = -3890 + rndShrub() * 250, z = 345 + rndShrub() * 280;
-      if (!pointInRing(x, z, plantPoly) || !clearForTree(x, z, false)) continue;
-      const y = terrain(x, z);
-      const m = new THREE.Mesh(new THREE.SphereGeometry(1, 6, 4), rndShrub() > 0.5 ? leafA : leafB);
-      const s = 0.55 + rndShrub() * 0.6; m.scale.set(s, s * 0.8, s); m.position.set(x, y + s * 0.55, z); m.castShadow = true; g.add(m);
+    // 林下灌木 / 棕榈 / 竹丛 340+（优先绕树根分布，避湖/铺装/建筑/道路）
+    let shrubs = 0; const rndShrub = rng(7712);
+    function shrubClear(x, z) {
+      if (!pointInRing(x, z, parkRing)) return false;
+      if (pointInRing(x, z, lakeRaw) || distToRing(x, z, lakeRaw) < 4.2) return false;
+      if (Math.hypot(x - MON.x, z - MON.z) < 21.5) return false;
+      if (Math.hypot(x + 3843, z - 470) < 18.5) return false;
+      if (Math.abs(x + 3778) < 21 && Math.abs(z - 348) < 17.5) return false;
+      if (Math.abs(x + 3733) < 25 && Math.abs(z - 344) < 13.5) return false;
+      if (Math.abs(x + 3694) < 16 && Math.abs(z - 568.5) < 9.5) return false;
+      if (segDist(x, z, [-3698, 532], [-3648, 555]) < 4.4) return false;
+      if (segDist(x, z, [bridge.x, bridge.z - 15], [bridge.x, bridge.z + 15]) < 4.6) return false;
+      if (distToRing(x, z, quayOut) < 0.8) return false;
+      if (nearAnyPath(x, z, 0.35)) return false;
+      if (nearRoad(x, z)) return false;
+      if (inBuilding(x, z)) return false;
+      return true;
+    }
+    for (let i = 0; i < 1400 && shrubs < 360; i++) {
+      const tp = treePts[Math.floor(rndShrub() * treePts.length)];
+      const ang = rndShrub() * TAU, rr = 1.4 + rndShrub() * 2.4;
+      const x = tp[0] + Math.cos(ang) * rr, z = tp[1] + Math.sin(ang) * rr;
+      if (!shrubClear(x, z)) continue;
+      const y = terrain(x, z), type = rndShrub();
+      const s = 0.62 + rndShrub() * 0.55;
+      if (type < 0.14) {           // 棕榈：细干 + 伞叶
+        const ph = 1.7 + rndShrub() * 1.0;
+        addCyl(g, 0.12, 0.18, ph, 5, trunkCol, x, y + ph / 2, z, false);
+        for (let k = 0; k < 5; k++) { const a = k / 5 * TAU + rndShrub() * 0.3; const lf = new THREE.Mesh(blobGeoB, leafB); lf.scale.set(1.15, 0.16, 0.42); lf.position.set(x + Math.cos(a) * 0.78, y + ph + 0.08, z + Math.sin(a) * 0.78); lf.rotation.y = -a; lf.rotation.z = 0.32; lf.castShadow = true; g.add(lf); }
+      } else if (type < 0.30) {    // 竹丛：细竿 + 叶团
+        for (let k = 0; k < 3; k++) { const bx = x + (rndShrub() - .5) * 0.7, bz = z + (rndShrub() - .5) * 0.7, bh = 2.2 + rndShrub() * 1.2; addCyl(g, 0.045, 0.055, bh, 4, leafB, bx, y + bh / 2, bz, false); const lf = new THREE.Mesh(blobGeoB, k % 2 ? leafA : leafB); lf.scale.set(0.55, 0.42, 0.55); lf.position.set(bx, y + bh, bz); g.add(lf); }
+      } else {                      // 灌木球
+        const m = new THREE.Mesh(blobGeoB, rndShrub() > 0.5 ? leafA : leafB);
+        m.scale.set(s, s * 0.78, s); m.position.set(x, y + s * 0.55, z); m.castShadow = true; g.add(m);
+      }
+      shrubs++;
     }
     // 水下/岸边芦苇丛（湖岸外扩 0.5m）
     const rndReed = rng(991);
@@ -864,7 +928,9 @@ export function createCaidengPark(ctx) {
     for (const pp of PATHS) {
       for (const p of resampleLine(pp.pts, 30, 14)) {
         if (pointInRing(p[0], p[1], lakeRaw) || distToRing(p[0], p[1], lakeRaw) < 4.5) continue;
-        if (Math.hypot(p[0] - MON.x, p[1] - MON.z) < 21 || Math.hypot(p[0] + 3856, p[1] - 470) < 11) continue;
+        if (Math.hypot(p[0] - MON.x, p[1] - MON.z) < 21 || Math.hypot(p[0] + 3843, p[1] - 470) < 19.5) continue;
+        // R39 P2-R38-5：门前广场中轴不放园灯（避免遮挡门楼）
+        if (p[0] > -3758 && p[0] < -3710 && p[1] > 331 && p[1] < 362) continue;
         addLamp(p[0], p[1], terrain(p[0], p[1]) + 0.06); lamps++;
       }
     }
@@ -881,9 +947,8 @@ export function createCaidengPark(ctx) {
       addBox(fr, 1.85, 0.40, 0.10, paleStone, 0, 0.74, -0.24, 0, false).rotation.x = -0.14;
       for (const sx of [-0.72, 0.72]) addBox(fr, 0.16, 0.42, 0.42, concrete, sx, 0.21, 0, 0, false);
     }
-    for (let k = 0; k < 8; k++) { const a = k / 8 * TAU + 0.2, x = MON.x + Math.cos(a) * 19.8, z = MON.z + Math.sin(a) * 19.8; addBench(x, z, MON.plazaY + 0.03, -a + Math.PI / 2); }
-    const CIRCLE_Y = terrainRange(-3856, 470, 11.2)[1] + 0.22;
-    for (let k = 0; k < 4; k++) { const a = k / 4 * TAU + Math.PI / 4, x = -3856 + Math.cos(a) * 10.0, z = 470 + Math.sin(a) * 10.0; addBench(x, z, CIRCLE_Y + 0.03, -a + Math.PI / 2); }
+    for (let k = 0; k < 8; k++) { const a = k / 8 * TAU + 0.2, x = MON.x + Math.cos(a) * 19.8, z = MON.z + Math.sin(a) * 19.8; addBench(x, z, terrain(x, z) + 0.16, -a + Math.PI / 2); }
+    for (let k = 0; k < 4; k++) { const a = k / 4 * TAU + Math.PI / 4, x = -3843 + Math.cos(a) * 11.4, z = 470 + Math.sin(a) * 11.4; addBench(x, z, terrain(x, z) + 0.16, -a + Math.PI / 2); }
     let benches = 8 + 4;
     for (const p of resampleRing(offsetRingClosed(lakeRing, quayW - 0.75), 34, 21)) {
       if (benches >= 28) break;
@@ -907,12 +972,14 @@ export function createCaidengPark(ctx) {
       corridor: { a: [-3698, 532], b: [-3648, 555], len: +Math.hypot(50, 23).toFixed(1) },
       southHall: { x: -3694, z: 568.5 },
       monument: { x: MON.x, z: MON.z, height: MON.height, base: MON.base },
-      gate: { x: GATE.x, z: GATE.z, y: +gateY.toFixed(2) },
-      parterre: { x: -3778, z: 348 }, circleGarden: { x: -3856, z: 470 },
-      trees, willows, shrubs: 150, lamps, benches, removed: ['三孔石拱桥', '50.8m木构风雨长廊', '白色方尖碑', '北山百级石阶', '转马/海盗船/大象梭梭板', '芙蓉亭', '四门牌楼', '游船码头'],
+      gate: { x: GATE.x, z: GATE.z, y: +gateY.toFixed(2), totalH: GATE.totalH },
+      parterre: { x: -3778, z: 348 }, circleGarden: { x: -3843, z: 470, r: 14.5 },
+      parkArea: +parkArea.toFixed(0), trees, willows, shrubs, canopyArea: Math.round(canopyArea), canopyPct: +(canopyArea / parkArea * 100).toFixed(1),
+      parkRoadsReplaced: parkRoads.length, lamps, benches, removed: ['三孔石拱桥', '50.8m木构风雨长廊', '白色方尖碑', '北山百级石阶', '转马/海盗船/大象梭梭板', '芙蓉亭', '四门牌楼', '游船码头'],
       merged: { static: st0.merged, color: st1.merged },
     };
     if (typeof window !== 'undefined') window.__zgCaidengPark = g.userData.zgCaidengPark;
   }
   return { buildCaidengPark };
 }
+

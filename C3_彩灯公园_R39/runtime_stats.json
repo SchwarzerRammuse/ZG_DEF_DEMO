@@ -1,0 +1,127 @@
+{
+ "park": {
+  "source": "Esri World Imagery z18 (2026-12-26) + Baidu panorama 2015-05 + DEM cross-check",
+  "waterY": 41.25,
+  "quayTop": 42.6,
+  "lakeArea": 5286,
+  "lakePts": 37,
+  "bridge": {
+   "x": -3710.5,
+   "z": 543.8,
+   "len": 29,
+   "deckY": 42.9
+  },
+  "corridor": {
+   "a": [
+    -3698,
+    532
+   ],
+   "b": [
+    -3648,
+    555
+   ],
+   "len": 55
+  },
+  "southHall": {
+   "x": -3694,
+   "z": 568.5
+  },
+  "monument": {
+   "x": -3828,
+   "z": 553,
+   "height": 9.66,
+   "base": 48.68
+  },
+  "gate": {
+   "x": -3738,
+   "z": 364,
+   "y": 62.69,
+   "totalH": 9.62
+  },
+  "parterre": {
+   "x": -3778,
+   "z": 348
+  },
+  "circleGarden": {
+   "x": -3843,
+   "z": 470,
+   "r": 14.5
+  },
+  "parkArea": 106831,
+  "trees": 760,
+  "willows": 22,
+  "shrubs": 360,
+  "canopyArea": 60341,
+  "canopyPct": 56.5,
+  "parkRoadsReplaced": 13,
+  "lamps": 36,
+  "benches": 22,
+  "removed": [
+   "三孔石拱桥",
+   "50.8m木构风雨长廊",
+   "白色方尖碑",
+   "北山百级石阶",
+   "转马/海盗船/大象梭梭板",
+   "芙蓉亭",
+   "四门牌楼",
+   "游船码头"
+  ],
+  "merged": {
+   "static": 41,
+   "color": 2
+  }
+ },
+ "errors": "",
+ "perf": {
+  "fps": 60,
+  "calls": 212,
+  "tris": 1789655,
+  "callsAvg": 213,
+  "callsMax": 220,
+  "trisAvg": 1830963,
+  "trisMax": 2285351,
+  "perfWindow": 60,
+  "shadowFrames": 5,
+  "callsAvgCached": 212,
+  "trisAvgCached": 1789655,
+  "callsAvgShadow": 220,
+  "trisAvgShadow": 2285351,
+  "shadow": true,
+  "shadowCache": {
+   "enabled": true,
+   "autoUpdate": false,
+   "updates": 10,
+   "frames": 108,
+   "skipped": 98,
+   "updateRatio": 0.0926,
+   "dirtyReason": null,
+   "lastDirtyReason": "time",
+   "lastUpdateReason": "interval",
+   "lastReason": "interval",
+   "byReason": {
+    "time": 2,
+    "interval": 8
+   },
+   "speed": 0,
+   "currentInterval": 0.2,
+   "maxInterval": 0.2,
+   "minInterval": 0.0167,
+   "lagBudget": 0.5,
+   "moveStep": 4,
+   "followLag": 0
+  },
+  "directMeshes": 648,
+  "childGroups": 141,
+  "inst": 33,
+  "caster": 350,
+  "carMeshes": 0,
+  "grpMeshes": 535,
+  "meshes": 1183,
+  "geo": 179,
+  "tex": 35,
+  "pr": 1,
+  "post": true,
+  "quality": "high",
+  "mergeRemoved": 18892
+ }
+}

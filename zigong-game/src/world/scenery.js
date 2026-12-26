@@ -28,6 +28,8 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
     const trees = [];
     const addTrees = (list, density, capPer, minScale, maxScale) => {
       for (const poly of list) {
+        // R39：彩灯公园多边形内植被由 city/caideng-park.js 按卫星实景统一栽植（含纪念塔/圆花园/门楼净空），不再叠撒全局行道树
+        if (list === DATA.parks && pointInPoly(-3739, 529, poly.p)) continue;
         const p = poly.p;
         let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
         for (let i = 0; i < p.length; i += 2) { a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 1]); d = Math.max(d, p[i + 1]); }

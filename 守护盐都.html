@@ -6637,18 +6637,22 @@ void main() {
       if (ny >= 0) idx.push(a, b, c);
       else idx.push(a, c, b);
     };
-    const emit = (pts, X0, Z0, g, cr, cg, cb) => {
+    const emit = (pts, X0, Z0, g, cr, cg, cb, poly) => {
       if (pts.length < 3) return;
       let area = 0;
       for (let i = 1; i + 1 < pts.length; i++) area += Math.abs((pts[i][0] - pts[0][0]) * (pts[i + 1][1] - pts[0][1]) - (pts[i][1] - pts[0][1]) * (pts[i + 1][0] - pts[0][0])) / 2;
       if (area < 1e-4) return;
       const b0 = pos.length / 3;
+      const perV = colorFn.length >= 2 && poly;
       for (const [u, v] of pts) {
         const x = X0 + u * g.dx, z = Z0 + v * g.dz;
         pos.push(x, drapeCut(x, z, y), z);
         nor.push(0, 1, 0);
-        col.push(cr, cg, cb);
-        uv.push(x / 16, z / 16);
+        if (perV) {
+          const cv = colorFn(poly, x, z);
+          col.push(cv[0] / 255, cv[1] / 255, cv[2] / 255);
+        } else col.push(cr, cg, cb);
+        uv.push(x / 7, z / 7);
       }
       for (let q = 1; q + 1 < pts.length; q++) tri(b0, b0 + q, b0 + q + 1);
     };
@@ -6679,8 +6683,8 @@ void main() {
           piece = clipAxis(piece, 1, Z1, false);
           if (piece.length < 3) return;
           const norm = piece.map(([x, z]) => [(x - X0) / g.dx, (z - Z0) / g.dz]);
-          emit(clipDiag(norm, -1), X0, Z0, g, cr, cg, cb);
-          emit(clipDiag(norm, 1), X0, Z0, g, cr, cg, cb);
+          emit(clipDiag(norm, -1), X0, Z0, g, cr, cg, cb, poly);
+          emit(clipDiag(norm, 1), X0, Z0, g, cr, cg, cb, poly);
         });
       }
     }
@@ -7000,33 +7004,43 @@ void main() {
       t.anisotropy = 4;
       return t;
     }
-    function makeGreenTexture() {
+    function makeGreenTexture(seed) {
+      let s = (seed === void 0 ? 20261239 : seed) >>> 0 || 1;
+      const rnd = () => {
+        s = s * 1664525 + 1013904223 >>> 0;
+        return s / 4294967296;
+      };
       const c = makeCanvas(256, 256), x = c.getContext("2d");
-      x.fillStyle = "#d9decf";
+      x.fillStyle = "#c4c2ad";
       x.fillRect(0, 0, 256, 256);
-      for (let i = 0; i < 70; i++) {
-        const gx = Math.random() * 256, gy = Math.random() * 256, r = 10 + Math.random() * 30;
-        const grd = x.createRadialGradient(gx, gy, 1, gx, gy, r);
-        const k = Math.random();
-        const col = k < 0.45 ? "92,122,64" : k < 0.8 ? "150,146,88" : "112,98,72";
-        grd.addColorStop(0, `rgba(${col},${0.18 + Math.random() * 0.16})`);
-        grd.addColorStop(1, `rgba(${col},0)`);
-        x.fillStyle = grd;
-        x.fillRect(gx - r, gy - r, r * 2, r * 2);
+      for (let i = 0; i < 90; i++) {
+        const gx = rnd() * 256, gy = rnd() * 256, r = 10 + rnd() * 34;
+        const k = rnd();
+        const col = k < 0.42 ? "76,104,54" : k < 0.68 ? "132,126,74" : k < 0.88 ? "96,84,58" : "58,78,42";
+        const al = 0.16 + rnd() * 0.18;
+        for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+          if (gx + ox + r < 0 || gx + ox - r > 256 || gy + oy + r < 0 || gy + oy - r > 256) continue;
+          const grd = x.createRadialGradient(gx + ox, gy + oy, 1, gx + ox, gy + oy, r);
+          grd.addColorStop(0, `rgba(${col},${al})`);
+          grd.addColorStop(1, `rgba(${col},0)`);
+          x.fillStyle = grd;
+          x.fillRect(gx + ox - r, gy + oy - r, r * 2, r * 2);
+        }
       }
-      for (let i = 0; i < 2600; i++) {
-        const g = 70 + Math.random() * 80 | 0;
-        x.strokeStyle = `rgba(${g},${g + 20},${g - 8},${0.22 + Math.random() * 0.3})`;
-        x.lineWidth = 0.8 + Math.random() * 0.8;
-        const px = Math.random() * 256, py = Math.random() * 256, a = Math.random() * Math.PI, L = 2 + Math.random() * 4;
+      for (let i = 0; i < 3200; i++) {
+        const g = 54 + rnd() * 78 | 0;
+        x.strokeStyle = `rgba(${g},${g + 20},${Math.max(24, g - 12)},${0.22 + rnd() * 0.3})`;
+        x.lineWidth = 0.8 + rnd() * 0.8;
+        const px = rnd() * 256, py = rnd() * 256, a = rnd() * Math.PI, L = 2 + rnd() * 4;
         x.beginPath();
         x.moveTo(px, py);
         x.lineTo(px + Math.cos(a) * L, py + Math.sin(a) * L);
         x.stroke();
       }
-      for (let i = 0; i < 320; i++) {
-        x.fillStyle = Math.random() < 0.5 ? "rgba(128,104,62,.34)" : "rgba(64,74,42,.30)";
-        x.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2.2, 1 + Math.random() * 1.8);
+      for (let i = 0; i < 380; i++) {
+        const k = rnd();
+        x.fillStyle = k < 0.45 ? "rgba(118,94,54,.34)" : k < 0.8 ? "rgba(50,62,34,.32)" : "rgba(150,142,118,.26)";
+        x.fillRect(rnd() * 256, rnd() * 256, 1 + rnd() * 2.2, 1 + rnd() * 1.8);
       }
       const t = new THREE2.CanvasTexture(c);
       t.wrapS = t.wrapT = THREE2.RepeatWrapping;
@@ -11779,6 +11793,11 @@ vec3 winGlow = vec3(0.0);
       function clamp(v, a, b) {
         return v < a ? a : v > b ? b : v;
       }
+      let _texSeed = 20261239;
+      function trand() {
+        _texSeed = _texSeed * 1664525 + 1013904223 >>> 0;
+        return _texSeed / 4294967296;
+      }
       function rng(seed) {
         let s = seed >>> 0;
         return function() {
@@ -11801,6 +11820,17 @@ vec3 winGlow = vec3(0.0);
         console.warn("[caideng-park] \u672A\u627E\u5230\u5F69\u706F\u516C\u56ED\u6E56\u9762\u591A\u8FB9\u5F62\uFF0C\u8DF3\u8FC7\u6574\u56ED\u7CBE\u4FEE");
         return;
       }
+      let parkRing = null, parkArea = 0;
+      for (const p of DATA.parks || []) {
+        const r = ringFrom(p.p || []);
+        if (r.length < 4) continue;
+        const a = Math.abs(polyArea(r));
+        if (a > parkArea && pointInRing(-3739, 529, r)) {
+          parkArea = a;
+          parkRing = ensureCCW(r);
+        }
+      }
+      if (!parkRing) parkRing = ensureCCW([[-3910, 435], [-3860, 400], [-3800, 365], [-3740, 350], [-3735, 400], [-3680, 455], [-3645, 520], [-3645, 590], [-3720, 635], [-3800, 630], [-3885, 570], [-3900, 500]]);
       const WATER = waterYFor(lakePoly);
       const TOPY = WATER + 1.35;
       const lakeRing = subdivideRing(lakeRaw, 4.8);
@@ -11817,9 +11847,9 @@ vec3 winGlow = vec3(0.0);
       }
       function speckle(x, W2, H, n, base, v) {
         for (let i = 0; i < n; i++) {
-          const g2 = base + (Math.random() * v - v / 2) | 0;
-          x.fillStyle = `rgba(${g2},${g2},${g2 - 4},${0.1 + Math.random() * 0.16})`;
-          x.fillRect(Math.random() * W2, Math.random() * H, 1 + Math.random() * 4, 1 + Math.random() * 3);
+          const g2 = base + (trand() * v - v / 2) | 0;
+          x.fillStyle = `rgba(${g2},${g2},${g2 - 4},${0.1 + trand() * 0.16})`;
+          x.fillRect(trand() * W2, trand() * H, 1 + trand() * 4, 1 + trand() * 3);
         }
       }
       const redPathTex = makeTex((x, W2, H) => {
@@ -11947,17 +11977,17 @@ vec3 winGlow = vec3(0.0);
             x.stroke();
           }
           for (let i = 0; i < 8; i++) {
-            x.fillStyle = `rgba(${Math.random() < 0.5 ? "64,86,54" : "48,38,32"},${0.1 + Math.random() * 0.22})`;
-            x.fillRect(Math.random() * W2, y + Math.random() * 60, 12 + Math.random() * 50, 6 + Math.random() * 22);
+            x.fillStyle = `rgba(${trand() < 0.5 ? "64,86,54" : "48,38,32"},${0.1 + trand() * 0.22})`;
+            x.fillRect(trand() * W2, y + trand() * 60, 12 + trand() * 50, 6 + trand() * 22);
           }
         }
         for (let i = 0; i < 22; i++) {
-          x.strokeStyle = `rgba(48,78,44,${0.1 + Math.random() * 0.18})`;
-          x.lineWidth = 2 + Math.random() * 5;
-          const px = Math.random() * W2;
+          x.strokeStyle = `rgba(48,78,44,${0.1 + trand() * 0.18})`;
+          x.lineWidth = 2 + trand() * 5;
+          const px = trand() * W2;
           x.beginPath();
-          x.moveTo(px, Math.random() * H * 0.4);
-          x.lineTo(px + (Math.random() - 0.5) * 16, H);
+          x.moveTo(px, trand() * H * 0.4);
+          x.lineTo(px + (trand() - 0.5) * 16, H);
           x.stroke();
         }
         speckle(x, W2, H, 300, 120, 80);
@@ -12007,26 +12037,28 @@ vec3 winGlow = vec3(0.0);
       const matSand = areaMat(sandstoneTex);
       const matGlazed = new THREE2.MeshLambertMaterial({ map: glazedTex });
       const matGrayTile = new THREE2.MeshLambertMaterial({ map: grayTileTex });
-      const matLawn = new THREE2.MeshLambertMaterial({ map: makeGreenLikeTex() });
+      const matLawn = new THREE2.MeshLambertMaterial({ map: makeGreenLikeTex(), side: THREE2.DoubleSide });
       function makeGreenLikeTex() {
         const t = makeTex((x, W2, H) => {
-          x.fillStyle = "#5f8e4a";
+          x.fillStyle = "#345a2b";
           x.fillRect(0, 0, W2, H);
-          for (let i = 0; i < 160; i++) {
-            const g2 = 100 + Math.random() * 60 | 0;
-            x.fillStyle = `rgba(${g2},${g2 + 30},${g2 - 20},${0.16 + Math.random() * 0.22})`;
-            const px = Math.random() * W2, py = Math.random() * H, r = 6 + Math.random() * 22;
-            x.beginPath();
-            x.arc(px, py, r, 0, 6.3);
-            x.fill();
+          for (let i = 0; i < 180; i++) {
+            const g2 = 56 + trand() * 46 | 0;
+            x.fillStyle = `rgba(${g2},${g2 + 30},${Math.max(18, g2 - 26)},${0.2 + trand() * 0.22})`;
+            const px = trand() * W2, py = trand() * H, r = 6 + trand() * 24;
+            for (const ox of [-W2, 0, W2]) for (const oy of [-H, 0, H]) {
+              x.beginPath();
+              x.arc(px + ox, py + oy, r, 0, 6.3);
+              x.fill();
+            }
           }
-          for (let i = 0; i < 500; i++) {
-            x.strokeStyle = `rgba(${70 + Math.random() * 50 | 0},${120 + Math.random() * 50 | 0},${52 + Math.random() * 40 | 0},.4)`;
+          for (let i = 0; i < 700; i++) {
+            x.strokeStyle = `rgba(${44 + trand() * 38 | 0},${82 + trand() * 42 | 0},${34 + trand() * 28 | 0},.42)`;
             x.lineWidth = 1;
-            const px = Math.random() * W2, py = Math.random() * H;
+            const px = trand() * W2, py = trand() * H;
             x.beginPath();
             x.moveTo(px, py);
-            x.lineTo(px + (Math.random() - 0.5) * 5, py - 2 - Math.random() * 4);
+            x.lineTo(px + (trand() - 0.5) * 5, py - 2 - trand() * 4);
             x.stroke();
           }
         });
@@ -12034,8 +12066,8 @@ vec3 winGlow = vec3(0.0);
       }
       const redWood = lambert(11614765), darkRed = lambert(9318182), trimGreen = lambert(2778201), paleStone = lambert(13814715);
       const whiteWall = lambert(15657696), grayStone = lambert(9409428), darkGranite = lambert(5659744), bronze = lambert(8022602);
-      const blueFence = lambert(3104668), hedge = lambert(4155964), leafA = lambert(5211204), leafB = lambert(6921044), leafC = lambert(4158780);
-      const willowA = lambert(8629602), willowB = lambert(7182416), trunkCol = lambert(5916210), redBandSolid = lambert(11032387), concrete = lambert(12169890);
+      const blueFence = lambert(3104668), hedge = lambert(4155964), leafA = lambert(3958072), leafB = lambert(5011521), leafC = lambert(3102257);
+      const willowA = lambert(6196300), willowB = lambert(5076800), trunkCol = lambert(5916210), redBandSolid = lambert(11032387), concrete = lambert(12169890);
       const flowerRed = lambert(13124155), flowerYel = lambert(14729802), flowerPink = lambert(13994672), flowerWhite = lambert(15657181);
       const waterBlue = lambert(4161162), blueRoof = lambert(5072240), ticketRed = lambert(12727853), ticketYellow = lambert(15123802);
       const darkIron = lambert(3027509), glowWarm = basicGlow(16767392);
@@ -12226,8 +12258,8 @@ vec3 winGlow = vec3(0.0);
         g.add(m);
         return m;
       }
-      function addDisk(cx, cz, r, mat, lift, rep) {
-        return addAnnulus(cx, cz, 0, r, mat, lift, rep, 40, 2);
+      function addDisk(cx, cz, r, mat, lift, rep, segs, rings) {
+        return addAnnulus(cx, cz, 0, r, mat, lift, rep, segs || 64, rings || 10);
       }
       function flatAnnulusGeo(cx, cz, r0, r1, y, rep, segs, rings) {
         const S = segs || 64, R = rings || 4, pos = [], uv = [], ind = [];
@@ -12476,16 +12508,13 @@ vec3 winGlow = vec3(0.0);
       const MON = { x: -3828, z: 553, height: 9.4 };
       (function buildMonument() {
         const cx = MON.x, cz = MON.z;
-        const Y = terrainRange(cx, cz, 20.8)[1] + 0.22, base = Y + 0.02;
-        addTerraceSkirt(cx, cz, 20.88, Y, matSand);
-        addFlatDisk(cx, cz, 20.8, Y, matBeige, 3.2, 72, 2);
-        for (const [r0, r1] of [[19.2, 20.8], [15.2, 16.2], [11.2, 12.4], [7.6, 8.8]]) addFlatAnnulus(cx, cz, r0, r1, Y + 0.03, matBrick, 2.2, 72, 1);
+        const base = terrain(cx, cz) + 0.16;
+        addDisk(cx, cz, 20.8, matBeige, 0.13, 3.2, 96, 14);
+        for (const [r0, r1] of [[19.2, 20.8], [15.2, 16.2], [11.2, 12.4], [7.6, 8.8]]) addAnnulus(cx, cz, r0, r1, matBrick, 0.16, 2.2, 96, 5);
         for (let k = 0; k < 4; k++) {
           const a = k * Math.PI / 2 + Math.PI / 4;
           const x0 = cx + Math.cos(a) * 3.6, z0 = cz + Math.sin(a) * 3.6, x1 = cx + Math.cos(a) * 19.2, z1 = cz + Math.sin(a) * 19.2;
-          const fr = frameFromX(g, (x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, 0);
-          const m = addBox(fr, Math.hypot(x1 - x0, z1 - z0), 0.05, 0.55, matBrick, 0, base + 0.07, 0, 0, false);
-          m.receiveShadow = true;
+          addPath([[x0, z0], [x1, z1]], 0.55, matBrick, 0.18);
         }
         for (let k = 0; k < 4; k++) {
           const mid = k * Math.PI / 2 + Math.PI / 4, r = 12.2, span = 0.72;
@@ -12493,14 +12522,16 @@ vec3 winGlow = vec3(0.0);
           for (let i = 0; i < nSeg; i++) {
             const a0 = mid - span / 2 + span * i / nSeg, a1 = mid - span / 2 + span * (i + 1) / nSeg, am = (a0 + a1) / 2;
             const px = cx + Math.cos(am) * r, pz = cz + Math.sin(am) * r, segL = r * (a1 - a0) + 0.08;
-            const wall = addBox(g, 0.42, 0.62, segL, redBandSolid, px, base + 0.26, pz, 0, true);
+            const wy = terrain(px, pz) + 0.24;
+            const wall = addBox(g, 0.42, 0.82, segL, redBandSolid, px, wy, pz, 0, true);
             wall.rotation.y = -am;
-            addBox(g, 0.34, 0.16, segL - 0.1, paleStone, px, base + 0.65, pz, -am, false);
+            addBox(g, 0.34, 0.16, segL - 0.1, paleStone, px, wy + 0.48, pz, -am, false);
             const fx = cx + Math.cos(am) * (r + 0.75), fz = cz + Math.sin(am) * (r + 0.75);
-            addCyl(g, 0.12, 0.14, 0.34, 6, i % 2 ? leafB : leafA, fx, base + 0.16, fz, false);
+            const fy = terrain(fx, fz) + 0.12;
+            addCyl(g, 0.12, 0.14, 0.34, 6, i % 2 ? leafB : leafA, fx, fy + 0.17, fz, false);
             const petal = [flowerRed, flowerYel, flowerPink, flowerWhite][(k + i) % 4];
             const fl = new THREE2.Mesh(new THREE2.SphereGeometry(0.22, 5, 3), petal);
-            fl.position.set(fx, base + 0.5, fz);
+            fl.position.set(fx, fy + 0.5, fz);
             g.add(fl);
           }
         }
@@ -12542,22 +12573,21 @@ vec3 winGlow = vec3(0.0);
         addCyl(g, 0.1, 0.62, 0.52, 4, darkGranite, cx, topY + shaftH + 0.55, cz, true).rotation.y = Math.PI / 4;
         MON.height = +(topY + shaftH + 0.8 - base).toFixed(2);
         MON.base = +base.toFixed(2);
-        MON.plazaY = +Y.toFixed(2);
+        MON.plazaY = +terrain(cx, cz).toFixed(2);
       })();
       (function buildCircleGarden() {
-        const cx = -3856, cz = 470;
-        const Y = terrainRange(cx, cz, 11.2)[1] + 0.22, base = Y + 0.02;
-        addTerraceSkirt(cx, cz, 11.28, Y, matSand);
-        addFlatDisk(cx, cz, 11.2, Y, matBeige, 3, 56, 1);
-        addFlatAnnulus(cx, cz, 8.2, 10, Y + 0.03, matBrick, 2.2, 56, 1);
-        addFlatAnnulus(cx, cz, 3, 4.1, Y + 0.03, matBrick, 2.2, 56, 1);
-        addFlatDisk(cx, cz, 3, Y + 0.04, matLawn, 1.8, 40, 1);
-        addCyl(g, 2, 2.15, 0.62, 12, paleStone, cx, base + 0.31, cz, true);
-        addCyl(g, 2.25, 2.3, 0.14, 12, matBrick ? redBandSolid : paleStone, cx, base + 0.66, cz, false);
-        addCyl(g, 1.65, 1.65, 0.1, 12, waterBlue, cx, base + 0.55, cz, false);
-        addCyl(g, 0.35, 0.5, 0.85, 8, paleStone, cx, base + 0.85, cz, true);
+        const cx = -3843, cz = 470, R = 14.5;
+        addDisk(cx, cz, R, matBeige, 0.13, 3, 96, 16);
+        addAnnulus(cx, cz, 12.6, 14.3, matBrick, 0.16, 2.2, 96, 4);
+        addAnnulus(cx, cz, 5, 6.2, matBrick, 0.16, 2.2, 72, 3);
+        addDisk(cx, cz, 4.8, matLawn, 0.17, 1.8, 56, 4);
+        const by = terrain(cx, cz) + 0.06;
+        addCyl(g, 2.5, 2.7, 0.95, 16, paleStone, cx, by + 0.12, cz, true);
+        addCyl(g, 2.78, 2.85, 0.14, 16, redBandSolid, cx, by + 0.62, cz, false);
+        addCyl(g, 2.3, 2.3, 0.08, 16, waterBlue, cx, by + 0.71, cz, false);
+        addCyl(g, 0.42, 0.6, 0.95, 8, paleStone, cx, by + 0.88, cz, true);
         const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-        for (const [dx, dz] of dirs) addPath([[cx + dx * 9.6, cz + dz * 9.6], [cx + dx * 15, cz + dz * 15]], 2.2, matRedPath, 0.09);
+        for (const [dx, dz] of dirs) addPath([[cx + dx * R - dx * 0.4, cz + dz * R - dz * 0.4], [cx + dx * (R + 5.2), cz + dz * (R + 5.2)]], 2.2, matRedPath, 0.09);
       })();
       (function buildParterre() {
         const cx = -3778, cz = 348, W2 = 34, D2 = 27;
@@ -12600,19 +12630,19 @@ vec3 winGlow = vec3(0.0);
           addBox(g, 20, stepH + 0.16, stepRun + 0.06, matBeige, gx, y - 0.08, z, 0, true);
         }
         for (const sx of [-1, 1]) addBox(g, 0.9, 1.2, 6.2, matSand, gx + sx * 10.45, gateY - 0.8, gz - 6.2, 0, true);
-        const beamY = gateY + 4.75;
+        const beamY = gateY + 6.1, colH = 7.25;
         for (const cx of [-8.4, -3.8, 3.8, 8.4]) {
-          addCyl(g, 0.36, 0.4, 4.9, 10, redWood, gx + cx, gateY + 2.45, gz, 0, true);
-          addCyl(g, 0.62, 0.68, 0.35, 10, paleStone, gx + cx, gateY + 0.175, gz, 0, false);
+          addCyl(g, 0.36, 0.4, colH, 10, redWood, gx + cx, gateY + colH / 2, gz, 0, true);
+          addCyl(g, 0.62, 0.68, 0.4, 10, paleStone, gx + cx, gateY + 0.2, gz, 0, false);
         }
         for (const sx of [-1, 1]) {
-          addBox(g, 2.7, 3.3, 0.5, whiteWall, gx + sx * 9.9, gateY + 1.65, gz + 0.2, 0, true);
-          addBox(g, 3.1, 0.35, 0.8, matGrayTile, gx + sx * 9.9, gateY + 3.42, gz + 0.2, 0, true);
+          addBox(g, 2.7, 5.35, 0.5, whiteWall, gx + sx * 9.9, gateY + 2.675, gz + 0.2, 0, true);
+          addBox(g, 3.1, 0.38, 0.82, matGrayTile, gx + sx * 9.9, gateY + 5.45, gz + 0.2, 0, true);
         }
-        addBox(g, 19.2, 1.15, 0.62, whiteWall, gx, beamY, gz, 0, true);
-        addBox(g, 19.6, 0.3, 0.9, matGrayTile, gx, beamY + 0.66, gz, 0, true);
-        const plaque = signPlane("\u81EA\u8D21\u5F69\u706F\u516C\u56ED", null, 5.2, 0.86, "rgba(44,28,14,.95)", "#f0cc72");
-        plaque.position.set(gx, beamY - 0.02, gz - 0.34);
+        addBox(g, 19.2, 1.45, 0.62, whiteWall, gx, beamY, gz, 0, true);
+        addBox(g, 19.6, 0.32, 0.94, matGrayTile, gx, beamY + 0.82, gz, 0, true);
+        const plaque = signPlane("\u81EA\u8D21\u5F69\u706F\u516C\u56ED", null, 5.6, 0.96, "rgba(44,28,14,.95)", "#f0cc72");
+        plaque.position.set(gx, beamY + 0.02, gz - 0.34);
         plaque.rotation.y = Math.PI;
         g.add(plaque);
         for (const [x0, x1] of [[-8.1, -4.1], [-3.5, 3.5], [4.1, 8.1]]) {
@@ -12622,15 +12652,17 @@ vec3 winGlow = vec3(0.0);
           addBox(g, w, 0.12, 0.1, blueFence, gx + xm, gateY + 0.9, gz + 0.05, 0, false);
         }
         {
-          const roof = gableRoof(21.8, 3.7, 1.38, matGrayTile);
-          roof.position.set(gx, beamY + 0.6, gz);
+          const roofBase = beamY + 0.86;
+          const roof = gableRoof(22.2, 4, 1.72, matGrayTile);
+          roof.position.set(gx, roofBase + 0.18, gz);
           g.add(roof);
-          for (const zSide of [-1, 1]) addBox(g, 22, 0.18, 0.22, grayStone, gx, beamY + 0.6, gz + zSide * 1.86, 0, true);
-          addBox(g, 21.2, 0.3, 0.42, grayStone, gx, beamY + 0.6 + 1.38 + 0.06, gz, 0, true);
+          for (const zSide of [-1, 1]) addBox(g, 22.4, 0.2, 0.24, grayStone, gx, roofBase + 0.16, gz + zSide * 2.01, 0, true);
+          addBox(g, 21.4, 0.32, 0.44, grayStone, gx, roofBase + 0.18 + 1.72 + 0.06, gz, 0, true);
           for (const sx of [-1, 1]) {
-            const tip = addBox(g, 1.2, 0.26, 0.36, grayStone, gx + sx * 11, beamY + 0.6 + 1.38 + 0.42, gz, 0, true);
+            const tip = addBox(g, 1.25, 0.28, 0.38, grayStone, gx + sx * 11.1, roofBase + 0.18 + 1.72 + 0.46, gz, 0, true);
             tip.rotation.z = sx * 0.55;
           }
+          GATE.totalH = +(roofBase + 0.18 + 1.72 + 0.76 - gateY).toFixed(2);
         }
         addDrapeRect(-3733, 344, 40, 22, matBeige, 0.16, 0, 3);
         for (const z of [337.5, 341, 345, 349.5]) addPath([[-3752, z], [-3713, z]], 0.45, matRedPathArea, 0.19);
@@ -12652,7 +12684,7 @@ vec3 winGlow = vec3(0.0);
         g.add(wax);
       })();
       const PATHS = [
-        { pts: [[-3738, 369], [-3750, 372], [-3762, 380], [-3778, 395], [-3800, 414], [-3820, 434], [-3840, 450], [-3852, 460]], w: 3.2 },
+        { pts: [[-3738, 369], [-3750, 372], [-3762, 380], [-3778, 395], [-3800, 414], [-3814, 436], [-3818, 452], [-3825, 465], [-3827.5, 470]], w: 2.8 },
         { pts: [[-3856, 481], [-3848, 498], [-3838, 520], [-3829, 536]], w: 3.2 },
         { pts: [[-3760, 352], [-3746, 366], [-3732, 388], [-3715, 415], [-3696, 447], [-3678, 480], [-3664, 505], [-3660, 524]], w: 3 },
         { pts: [[-3808, 553], [-3795, 551], [-3782, 549], [-3768, 546], [-3756, 540]], w: 2.8 },
@@ -12677,11 +12709,44 @@ vec3 winGlow = vec3(0.0);
         } else seg.push(p);
       }
       flushLoop();
+      const parkRoadSet = /* @__PURE__ */ new Set(), parkRoads = [], parkRoadSegs = [];
+      for (const r of DATA.roads || []) {
+        if ((r.c ?? 0) < 2) continue;
+        const flat = r.p || [];
+        if (flat.length < 4) continue;
+        const pts = [];
+        for (let i = 0; i + 1 < flat.length; i += 2) pts.push([flat[i], flat[i + 1]]);
+        let ins = 0;
+        for (const q of pts) if (pointInRing(q[0], q[1], parkRing)) ins++;
+        if (ins / pts.length < 0.5) continue;
+        const samples = resampleLine(pts, 3.4, 2);
+        parkRoadSet.add(r);
+        parkRoads.push({ c: r.c, w: r.w || 0 });
+        const ww = clamp((r.w || 0) <= 3 ? 2.4 : (r.w || 0) <= 5 ? 2.6 : 2.8, 2.2, 3);
+        let cur = [];
+        const fl = () => {
+          if (cur.length >= 3) {
+            addPath(cur, ww, matRedPath, 0.1);
+            parkRoadSegs.push({ pts: cur.slice(), w: ww });
+          }
+          cur = [];
+        };
+        for (const s of samples) {
+          const inPark = pointInRing(s[0], s[1], parkRing);
+          const slope = Math.max(Math.abs(terrain(s[0] + 1.5, s[1]) - terrain(s[0] - 1.5, s[1])), Math.abs(terrain(s[0], s[1] + 1.5) - terrain(s[0], s[1] - 1.5))) / 3;
+          const clearOfPlaza = Math.hypot(s[0] + 3843, s[1] - 470) >= 28 && Math.hypot(s[0] - MON.x, s[1] - MON.z) >= 23 && !(s[0] > -3760 && s[0] < -3706 && s[1] > 329 && s[1] < 360) && slope <= 0.3;
+          if (inPark && clearOfPlaza) cur.push(s);
+          else fl();
+        }
+        fl();
+      }
       const allPathPts = [];
       for (const p of PATHS) allPathPts.push({ pts: p.pts, w: p.w });
       for (let i = 0; i < loopRing.length - 1; i++) allPathPts.push({ pts: [loopRing[i], loopRing[i + 1]], w: 2.4 });
+      for (const s of parkRoadSegs) allPathPts.push(s);
       const nearRoads = [];
       for (const r of DATA.roads || []) {
+        if (parkRoadSet.has(r)) continue;
         const flat = r.p || [];
         for (let i = 0; i + 3 < flat.length; i += 2) {
           const ax = flat[i], az = flat[i + 1], bx = flat[i + 2], bz = flat[i + 3];
@@ -12714,7 +12779,7 @@ vec3 winGlow = vec3(0.0);
         for (const r of nearRoads) if (segDist(x, z, r.a, r.b) < r.hw) return true;
         return false;
       }
-      const plantPoly = [[-3878, 462], [-3868, 425], [-3848, 392], [-3815, 365], [-3785, 345], [-3758, 341], [-3738, 346], [-3732, 368], [-3742, 395], [-3722, 420], [-3695, 442], [-3672, 468], [-3658, 492], [-3648, 512], [-3644, 540], [-3645, 574], [-3660, 592], [-3685, 604], [-3712, 628], [-3748, 640], [-3788, 632], [-3810, 600], [-3842, 584], [-3876, 566], [-3888, 530], [-3886, 495]];
+      const plantPoly = parkRing;
       function nearAnyPath(x, z, extra) {
         for (const pp of allPathPts) if (distToLine(x, z, pp.pts) < pp.w / 2 + (extra || 1.5)) return true;
         return false;
@@ -12723,10 +12788,10 @@ vec3 winGlow = vec3(0.0);
         if (!pointInRing(x, z, plantPoly)) return false;
         if (pointInRing(x, z, lakeRaw) || distToRing(x, z, lakeRaw) < (isWillow ? 6.6 : 8.2)) return false;
         if (Math.hypot(x - MON.x, z - MON.z) < 23.5) return false;
-        if (Math.hypot(x + 3856, z - 470) < 12.5) return false;
-        if (Math.abs(x + 3778) < 20 && Math.abs(z - 348) < 16.5) return false;
-        if (Math.abs(x + 3733) < 22 && Math.abs(z - 344) < 13) return false;
-        if (Math.abs(x + 3738) < 13 && Math.abs(z - 361) < 9) return false;
+        if (Math.hypot(x + 3843, z - 470) < 23.5) return false;
+        if (Math.abs(x + 3778) < 23.5 && Math.abs(z - 348) < 19.5) return false;
+        if (Math.abs(x + 3733) < 27 && Math.abs(z - 344) < 15) return false;
+        if (Math.abs(x + 3738) < 14 && Math.abs(z - 361) < 10) return false;
         if (Math.abs(x + 3694) < 19 && Math.abs(z - 568.5) < 12) return false;
         if (Math.abs(x + 3694) < 10 && z > 575 && z < 602) return false;
         if (segDist(x, z, [-3698, 532], [-3648, 555]) < 5.2) return false;
@@ -12764,53 +12829,103 @@ vec3 winGlow = vec3(0.0);
           willows++;
         }
       }
-      let trees = 0;
+      let trees = 0, canopyArea = 0;
       const treePts = [];
+      const trunkGeo = new THREE2.CylinderGeometry(0.2, 0.46, 1, 6, 1);
+      const blobGeoA = new THREE2.SphereGeometry(1, 6, 4), blobGeoB = new THREE2.SphereGeometry(1, 5, 3);
       function addTree(x, z, rnd) {
-        const y = terrain(x, z), h = 3.9 + rnd() * 3.1, s = 2.15 + rnd() * 1.25;
-        addCyl(g, 0.22, 0.42 + rnd() * 0.15, h, 6, trunkCol, x, y + h / 2, z, true);
+        const y = terrain(x, z), h = 8 + rnd() * 5, s = 4.2 + rnd() * 1.6;
+        const tr = new THREE2.Mesh(trunkGeo, trunkCol);
+        tr.scale.set(1, h, 1);
+        tr.position.set(x, y + h / 2, z);
+        tr.castShadow = true;
+        g.add(tr);
         const m1 = [leafA, leafB, leafC][Math.floor(rnd() * 3)];
-        const c1 = new THREE2.Mesh(new THREE2.SphereGeometry(1, 8, 5), m1);
-        c1.scale.set(s, s * 0.78, s);
+        const c1 = new THREE2.Mesh(blobGeoA, m1);
+        c1.scale.set(s, s * 0.72, s);
         c1.position.set(x, y + h + s * 0.25, z);
         c1.castShadow = true;
         g.add(c1);
-        const c2 = new THREE2.Mesh(new THREE2.SphereGeometry(1, 7, 4), rnd() > 0.5 ? leafB : leafC);
-        c2.scale.set(s * 0.65, s * 0.55, s * 0.65);
-        c2.position.set(x + (rnd() - 0.5) * s * 1.1, y + h + s * 0.55, z + (rnd() - 0.5) * s * 1.1);
+        const c2 = new THREE2.Mesh(blobGeoB, rnd() > 0.5 ? leafB : leafC);
+        c2.scale.set(s * 0.68, s * 0.55, s * 0.68);
+        c2.position.set(x + (rnd() - 0.5) * s * 1.05, y + h + s * 0.55, z + (rnd() - 0.5) * s * 1.05);
         c2.castShadow = true;
         g.add(c2);
-        if (rnd() > 0.5) {
-          const c3 = new THREE2.Mesh(new THREE2.SphereGeometry(1, 6, 4), leafC);
-          c3.scale.set(s * 0.55, s * 0.5, s * 0.55);
-          c3.position.set(x + (rnd() - 0.5) * s * 1.2, y + h + s * 0.2, z + (rnd() - 0.5) * s * 1.2);
+        if (rnd() > 0.45) {
+          const c3 = new THREE2.Mesh(blobGeoB, leafC);
+          c3.scale.set(s * 0.58, s * 0.48, s * 0.58);
+          c3.position.set(x + (rnd() - 0.5) * s * 1.15, y + h + s * 0.18, z + (rnd() - 0.5) * s * 1.15);
+          c3.castShadow = true;
           g.add(c3);
         }
+        canopyArea += Math.PI * s * s;
       }
       const rndTree = rng(20261226);
       let tries = 0;
-      while (trees < 210 && tries < 9e3) {
+      while (trees < 760 && tries < 8e4) {
         tries++;
-        const x = -3900 + rndTree() * 270, z = 335 + rndTree() * 310;
+        const x = -3940 + rndTree() * 320, z = 330 + rndTree() * 330;
         if (!clearForTree(x, z, false)) continue;
-        if (treePts.some((q) => Math.hypot(q[0] - x, q[1] - z) < 5.4)) continue;
-        const dens = 0.75 + 0.25 * (pointInRing(x, z, plantPoly) ? 1 : 0);
-        if (rndTree() > dens) continue;
+        if (treePts.some((q) => Math.hypot(q[0] - x, q[1] - z) < 4.55)) continue;
         addTree(x, z, rndTree);
         treePts.push([x, z]);
         trees++;
       }
+      let shrubs = 0;
       const rndShrub = rng(7712);
-      for (let i = 0; i < 150; i++) {
-        const x = -3890 + rndShrub() * 250, z = 345 + rndShrub() * 280;
-        if (!pointInRing(x, z, plantPoly) || !clearForTree(x, z, false)) continue;
-        const y = terrain(x, z);
-        const m = new THREE2.Mesh(new THREE2.SphereGeometry(1, 6, 4), rndShrub() > 0.5 ? leafA : leafB);
-        const s = 0.55 + rndShrub() * 0.6;
-        m.scale.set(s, s * 0.8, s);
-        m.position.set(x, y + s * 0.55, z);
-        m.castShadow = true;
-        g.add(m);
+      function shrubClear(x, z) {
+        if (!pointInRing(x, z, parkRing)) return false;
+        if (pointInRing(x, z, lakeRaw) || distToRing(x, z, lakeRaw) < 4.2) return false;
+        if (Math.hypot(x - MON.x, z - MON.z) < 21.5) return false;
+        if (Math.hypot(x + 3843, z - 470) < 18.5) return false;
+        if (Math.abs(x + 3778) < 21 && Math.abs(z - 348) < 17.5) return false;
+        if (Math.abs(x + 3733) < 25 && Math.abs(z - 344) < 13.5) return false;
+        if (Math.abs(x + 3694) < 16 && Math.abs(z - 568.5) < 9.5) return false;
+        if (segDist(x, z, [-3698, 532], [-3648, 555]) < 4.4) return false;
+        if (segDist(x, z, [bridge.x, bridge.z - 15], [bridge.x, bridge.z + 15]) < 4.6) return false;
+        if (distToRing(x, z, quayOut) < 0.8) return false;
+        if (nearAnyPath(x, z, 0.35)) return false;
+        if (nearRoad(x, z)) return false;
+        if (inBuilding(x, z)) return false;
+        return true;
+      }
+      for (let i = 0; i < 1400 && shrubs < 360; i++) {
+        const tp = treePts[Math.floor(rndShrub() * treePts.length)];
+        const ang = rndShrub() * TAU, rr = 1.4 + rndShrub() * 2.4;
+        const x = tp[0] + Math.cos(ang) * rr, z = tp[1] + Math.sin(ang) * rr;
+        if (!shrubClear(x, z)) continue;
+        const y = terrain(x, z), type = rndShrub();
+        const s = 0.62 + rndShrub() * 0.55;
+        if (type < 0.14) {
+          const ph = 1.7 + rndShrub() * 1;
+          addCyl(g, 0.12, 0.18, ph, 5, trunkCol, x, y + ph / 2, z, false);
+          for (let k = 0; k < 5; k++) {
+            const a = k / 5 * TAU + rndShrub() * 0.3;
+            const lf = new THREE2.Mesh(blobGeoB, leafB);
+            lf.scale.set(1.15, 0.16, 0.42);
+            lf.position.set(x + Math.cos(a) * 0.78, y + ph + 0.08, z + Math.sin(a) * 0.78);
+            lf.rotation.y = -a;
+            lf.rotation.z = 0.32;
+            lf.castShadow = true;
+            g.add(lf);
+          }
+        } else if (type < 0.3) {
+          for (let k = 0; k < 3; k++) {
+            const bx = x + (rndShrub() - 0.5) * 0.7, bz = z + (rndShrub() - 0.5) * 0.7, bh = 2.2 + rndShrub() * 1.2;
+            addCyl(g, 0.045, 0.055, bh, 4, leafB, bx, y + bh / 2, bz, false);
+            const lf = new THREE2.Mesh(blobGeoB, k % 2 ? leafA : leafB);
+            lf.scale.set(0.55, 0.42, 0.55);
+            lf.position.set(bx, y + bh, bz);
+            g.add(lf);
+          }
+        } else {
+          const m = new THREE2.Mesh(blobGeoB, rndShrub() > 0.5 ? leafA : leafB);
+          m.scale.set(s, s * 0.78, s);
+          m.position.set(x, y + s * 0.55, z);
+          m.castShadow = true;
+          g.add(m);
+        }
+        shrubs++;
       }
       const rndReed = rng(991);
       for (const p of resampleRing(offsetRingClosed(lakeRing, 0.7), 13, 6)) {
@@ -12834,7 +12949,8 @@ vec3 winGlow = vec3(0.0);
       for (const pp of PATHS) {
         for (const p of resampleLine(pp.pts, 30, 14)) {
           if (pointInRing(p[0], p[1], lakeRaw) || distToRing(p[0], p[1], lakeRaw) < 4.5) continue;
-          if (Math.hypot(p[0] - MON.x, p[1] - MON.z) < 21 || Math.hypot(p[0] + 3856, p[1] - 470) < 11) continue;
+          if (Math.hypot(p[0] - MON.x, p[1] - MON.z) < 21 || Math.hypot(p[0] + 3843, p[1] - 470) < 19.5) continue;
+          if (p[0] > -3758 && p[0] < -3710 && p[1] > 331 && p[1] < 362) continue;
           addLamp(p[0], p[1], terrain(p[0], p[1]) + 0.06);
           lamps++;
         }
@@ -12857,12 +12973,11 @@ vec3 winGlow = vec3(0.0);
       }
       for (let k = 0; k < 8; k++) {
         const a = k / 8 * TAU + 0.2, x = MON.x + Math.cos(a) * 19.8, z = MON.z + Math.sin(a) * 19.8;
-        addBench(x, z, MON.plazaY + 0.03, -a + Math.PI / 2);
+        addBench(x, z, terrain(x, z) + 0.16, -a + Math.PI / 2);
       }
-      const CIRCLE_Y = terrainRange(-3856, 470, 11.2)[1] + 0.22;
       for (let k = 0; k < 4; k++) {
-        const a = k / 4 * TAU + Math.PI / 4, x = -3856 + Math.cos(a) * 10, z = 470 + Math.sin(a) * 10;
-        addBench(x, z, CIRCLE_Y + 0.03, -a + Math.PI / 2);
+        const a = k / 4 * TAU + Math.PI / 4, x = -3843 + Math.cos(a) * 11.4, z = 470 + Math.sin(a) * 11.4;
+        addBench(x, z, terrain(x, z) + 0.16, -a + Math.PI / 2);
       }
       let benches = 8 + 4;
       for (const p of resampleRing(offsetRingClosed(lakeRing, quayW - 0.75), 34, 21)) {
@@ -12890,12 +13005,16 @@ vec3 winGlow = vec3(0.0);
         corridor: { a: [-3698, 532], b: [-3648, 555], len: +Math.hypot(50, 23).toFixed(1) },
         southHall: { x: -3694, z: 568.5 },
         monument: { x: MON.x, z: MON.z, height: MON.height, base: MON.base },
-        gate: { x: GATE.x, z: GATE.z, y: +gateY.toFixed(2) },
+        gate: { x: GATE.x, z: GATE.z, y: +gateY.toFixed(2), totalH: GATE.totalH },
         parterre: { x: -3778, z: 348 },
-        circleGarden: { x: -3856, z: 470 },
+        circleGarden: { x: -3843, z: 470, r: 14.5 },
+        parkArea: +parkArea.toFixed(0),
         trees,
         willows,
-        shrubs: 150,
+        shrubs,
+        canopyArea: Math.round(canopyArea),
+        canopyPct: +(canopyArea / parkArea * 100).toFixed(1),
+        parkRoadsReplaced: parkRoads.length,
         lamps,
         benches,
         removed: ["\u4E09\u5B54\u77F3\u62F1\u6865", "50.8m\u6728\u6784\u98CE\u96E8\u957F\u5ECA", "\u767D\u8272\u65B9\u5C16\u7891", "\u5317\u5C71\u767E\u7EA7\u77F3\u9636", "\u8F6C\u9A6C/\u6D77\u76D7\u8239/\u5927\u8C61\u68AD\u68AD\u677F", "\u8299\u84C9\u4EAD", "\u56DB\u95E8\u724C\u697C", "\u6E38\u8239\u7801\u5934"],
@@ -13856,6 +13975,58 @@ vec3 winGlow = vec3(0.0);
   // src/world/terrain-build.js
   function createTerrainBuild({ chunkCuller, THREE: THREE2, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeGreenTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
     let waterMat = null;
+    const _cdRingFrom = (flat) => {
+      const r = [];
+      for (let i = 0; i + 1 < flat.length; i += 2) r.push([flat[i], flat[i + 1]]);
+      return r;
+    };
+    const _cdPin = (x, z, r) => {
+      let c = false;
+      for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+        const xi = r[i][0], zi = r[i][1], xj = r[j][0], zj = r[j][1];
+        if (zi > z !== zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c;
+      }
+      return c;
+    };
+    let _cdParkCache;
+    function cdPark() {
+      if (_cdParkCache !== void 0) return _cdParkCache;
+      let best = null, bestA = 0;
+      for (const p of DATA.parks || []) {
+        const r = _cdRingFrom(p.p || []);
+        if (r.length < 4) continue;
+        let a = 0;
+        for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1];
+        a = Math.abs(a / 2);
+        if (a > bestA && _cdPin(-3739, 529, r)) {
+          bestA = a;
+          best = { poly: p, ring: r };
+        }
+      }
+      _cdParkCache = best;
+      return best;
+    }
+    function cdParkRoad(r) {
+      const cd = cdPark();
+      if (!cd || r.b || r.c < 2 || !r.p || r.p.length < 4) return false;
+      let n = 0, tot = 0;
+      for (let i = 0; i + 1 < r.p.length; i += 2) {
+        tot++;
+        if (_cdPin(r.p[i], r.p[i + 1], cd.ring)) n++;
+      }
+      return tot > 0 && n / tot >= 0.5;
+    }
+    function cdParkColor(poly, x, z) {
+      if (x > -3800 && x < -3756 && z > 330 && z < 366) return [98, 126, 68];
+      if (Math.hypot(x + 3843, z - 470) < 18) return [100, 128, 70];
+      if (x > -3672 && x < -3638 && z > 535 && z < 588) return [94, 122, 66];
+      if (x > -3732 && x < -3688 && z > 584 && z < 628) return [92, 120, 64];
+      const gx = Math.floor((x + 3910) / 7), gz = Math.floor((z - 330) / 7);
+      const n = hash01 ? hash01(gx * 73856093 ^ gz * 19349663) : 0.5;
+      const n2 = hash01 ? hash01(gx * 83492791 ^ gz * 2971215073) : 0.3;
+      if (n2 > 0.66) return [Math.round(60 + n * 16), Math.round(52 + n * 14), Math.round(38 + n * 10)];
+      return [Math.round(34 + n * 16), Math.round(50 + n * 16), Math.round(26 + n * 10)];
+    }
     const LAYER = { pave: 1, green: 2, walk: 3, road: 4, rail: 5, water: 6 };
     const LAYER_MAT_ID = { 1: MATERIAL_IDS.URBAN_PAVE, 2: MATERIAL_IDS.GREEN, 3: MATERIAL_IDS.WALK, 4: MATERIAL_IDS.ROAD_LOCAL, 5: MATERIAL_IDS.RAIL, 6: MATERIAL_IDS.WATER };
     const LAYERED = [];
@@ -14209,6 +14380,7 @@ vec3 winGlow = vec3(0.0);
       const walks = [];
       for (const r of DATA.roads) {
         if (r.b && r.c <= 2 && r.w >= 6) continue;
+        if (cdParkRoad(r)) continue;
         const inTun = r.tn && r.c <= 2 && r.w >= 6;
         groups[r.c].push({ p: r.p, w: r.w, col: ROAD_COL[r.c], y: 0.09 - r.c * 6e-3 });
         if (inTun) continue;
@@ -14763,9 +14935,12 @@ vec3 winGlow = vec3(0.0);
           getScene().add(layerize(m, LAYER.green));
         }
       };
-      if (DATA.parks.length) addGreen(DATA.parks, 0.06, () => [100, 180, 108], "green-parks");
-      if (DATA.greens.length) addGreen(DATA.greens, 0.05, (p) => p.n ? [114, 180, 102] : [106, 176, 106], "green-greens");
-      if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [84, 152, 96], "green-forests");
+      if (DATA.parks.length) addGreen(DATA.parks, 0.06, (p, x, z) => {
+        const cd = cdPark();
+        return cd && p === cd.poly && x !== void 0 ? cdParkColor(p, x, z) : [104, 156, 92];
+      }, "green-parks");
+      if (DATA.greens.length) addGreen(DATA.greens, 0.05, (p) => p.n ? [100, 150, 88] : [94, 148, 90], "green-greens");
+      if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [76, 128, 82], "green-forests");
       chunkStaticScene();
     }
     const CHUNK_PLAN = {
@@ -14918,6 +15093,7 @@ vec3 winGlow = vec3(0.0);
       const trees = [];
       const addTrees = (list, density, capPer, minScale, maxScale) => {
         for (const poly of list) {
+          if (list === DATA.parks && pointInPoly2(-3739, 529, poly.p)) continue;
           const p = poly.p;
           let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
           for (let i = 0; i < p.length; i += 2) {

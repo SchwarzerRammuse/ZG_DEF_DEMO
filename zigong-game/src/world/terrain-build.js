@@ -7,6 +7,39 @@ import { forEachTerrainCell } from '../core/terrain.js';
 
 export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeGreenTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
   let waterMat = null;
+  // R39：彩灯公园多边形识别（供园内 OSM 道路改红褐园路跳过、绿地分块着色）
+  const _cdRingFrom = (flat) => { const r = []; for (let i = 0; i + 1 < flat.length; i += 2) r.push([flat[i], flat[i + 1]]); return r; };
+  const _cdPin = (x, z, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const xi = r[i][0], zi = r[i][1], xj = r[j][0], zj = r[j][1]; if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) c = !c; } return c; };
+  let _cdParkCache;
+  function cdPark() {
+    if (_cdParkCache !== undefined) return _cdParkCache;
+    let best = null, bestA = 0;
+    for (const p of DATA.parks || []) {
+      const r = _cdRingFrom(p.p || []); if (r.length < 4) continue;
+      let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1];
+      a = Math.abs(a / 2);
+      if (a > bestA && _cdPin(-3739, 529, r)) { bestA = a; best = { poly: p, ring: r }; }
+    }
+    _cdParkCache = best; return best;
+  }
+  function cdParkRoad(r) {
+    const cd = cdPark(); if (!cd || r.b || r.c < 2 || !r.p || r.p.length < 4) return false;
+    let n = 0, tot = 0;
+    for (let i = 0; i + 1 < r.p.length; i += 2) { tot++; if (_cdPin(r.p[i], r.p[i + 1], cd.ring)) n++; }
+    return tot > 0 && n / tot >= 0.5;
+  }
+  function cdParkColor(poly, x, z) {
+    // 卫星色块：草坪仅限花坛园周边/圆花园外环/东岸局部/南草坪，其余为林下暗绿-褐土
+    if (x > -3800 && x < -3756 && z > 330 && z < 366) return [98, 126, 68];
+    if (Math.hypot(x + 3843, z - 470) < 18) return [100, 128, 70];
+    if (x > -3672 && x < -3638 && z > 535 && z < 588) return [94, 122, 66];
+    if (x > -3732 && x < -3688 && z > 584 && z < 628) return [92, 120, 64];
+    const gx = Math.floor((x + 3910) / 7), gz = Math.floor((z - 330) / 7);
+    const n = hash01 ? hash01((gx * 73856093) ^ (gz * 19349663)) : 0.5;
+    const n2 = hash01 ? hash01((gx * 83492791) ^ (gz * 2971215073)) : 0.3;
+    if (n2 > 0.66) return [Math.round(60 + n * 16), Math.round(52 + n * 14), Math.round(38 + n * 10)];   // 林下枯叶褐土斑块
+    return [Math.round(34 + n * 16), Math.round(50 + n * 16), Math.round(26 + n * 10)];
+  }
   // V3.8.2 S1：地表分层深度策略（polygonOffset + renderOrder），消除多层贴地贴图的 z-fighting。
   // V4.5 B7：新增 clip-space 深度偏移替代方案（顶点着色器 gl_Position.z -= k_layer * gl_Position.w），
   //   polygonOffset 保留为 A/B 对照与回退路径；?bias=po|clip|both|off 或 __zgCtl.layers(mode) 切换。
@@ -355,6 +388,8 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     for (const r of DATA.roads) {
       // 可通行桥梁由 buildBridges 单独绘制（桥面、护墙、桥墩），这里跳过
       if (r.b && r.c <= 2 && r.w >= 6) continue;
+      // R39 P2-R38-1：彩灯公园内 OSM 车行道/步道不再走灰色车行道 + 人行道，改由 caideng-park.js 同线生成红褐园路
+      if (cdParkRoad(r)) continue;
       // 隧道段只保留路面（隧道罩自带宽高截面，不再另铺人行道）
       const inTun = r.tn && r.c <= 2 && r.w >= 6;
       groups[r.c].push({ p: r.p, w: r.w, col: ROAD_COL[r.c], y: 0.09 - r.c * 0.006 });
@@ -814,9 +849,12 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     // C3-A R38：绿地/公园由纯色片改为程序化地表贴图（UV 由 conformal 按世界坐标生成，顶点色做色相/明度调制）
     const greenMat = new THREE.MeshLambertMaterial({ map: makeGreenTexture(), vertexColors: true, side: THREE.DoubleSide });
     const addGreen = (list, y, colorFn, name) => { const m = buildConformalPolygons(list, y, colorFn, greenMat); if (m) { m.name = name; m.receiveShadow = true; getScene().add(layerize(m, LAYER.green)); } };
-    if (DATA.parks.length) addGreen(DATA.parks, 0.06, () => [100, 180, 108], 'green-parks');
-    if (DATA.greens.length) addGreen(DATA.greens, 0.05, (p) => (p.n ? [114, 180, 102] : [106, 176, 106]), 'green-greens');
-    if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [84, 152, 96], 'green-forests');
+    if (DATA.parks.length) addGreen(DATA.parks, 0.06, (p, x, z) => {
+      const cd = cdPark();
+      return (cd && p === cd.poly && x !== undefined) ? cdParkColor(p, x, z) : [104, 156, 92];
+    }, 'green-parks');
+    if (DATA.greens.length) addGreen(DATA.greens, 0.05, (p) => (p.n ? [100, 150, 88] : [94, 148, 90]), 'green-greens');
+    if (DATA.forests.length) addGreen(DATA.forests, 0.055, () => [76, 128, 82], 'green-forests');
     chunkStaticScene();
   }
 
