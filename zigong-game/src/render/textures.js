@@ -36,7 +36,7 @@ export function createTextures({ THREE, document }) {
       }
     }
     const map = new THREE.CanvasTexture(a);
-    map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 4;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 8;
     const em = new THREE.CanvasTexture(e);
     em.wrapS = em.wrapT = THREE.RepeatWrapping;
     return [map, em];
@@ -56,7 +56,7 @@ export function createTextures({ THREE, document }) {
       x.beginPath(); x.moveTo(Math.random() * 256, Math.random() * 256); x.lineTo(Math.random() * 256, Math.random() * 256); x.stroke();
     }
     const t = new THREE.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(520, 520); t.anisotropy = 4;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(520, 520); t.anisotropy = 8;
     return t;
   }
 
@@ -95,7 +95,148 @@ export function createTextures({ THREE, document }) {
       x.fillRect(rnd() * 256, rnd() * 256, 1 + rnd() * 2.2, 1 + rnd() * 1.8);
     }
     const t = new THREE.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+    return t;
+  }
+
+  // C4 立面图集（4×2 = 8 主题，每格 256²）：RGB = 墙面/窗框材质底色，A = 玻璃掩膜（0=玻璃，1=墙体）
+  // 主题：0 灰白抹灰 1 暖色住宅涂料 2 蓝灰幕墙 3 红砖厂房 4 老街木构铺面 5 米色公建石材 6 现代玻璃塔楼 7 川南穿斗木墙
+  function makeFacadeAtlas() {
+    const W = 1024, H = 512;
+    const cv = makeCanvas(W, H), x = cv.getContext('2d');
+    let s = 20261241;
+    const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    const themes = [
+      { wall: '#ece7dc', frame: '#b9b7b0', glass: '#52738f', frameW: 9, win: [0.20, 0.26, 0.80, 0.80] },
+      { wall: '#e8dcc6', frame: '#b9ad98', glass: '#4c6e8c', frameW: 8, win: [0.20, 0.24, 0.80, 0.78] },
+      { wall: '#b9c6d4', frame: '#7f93a8', glass: '#41618a', frameW: 4, win: [0.05, 0.10, 0.95, 0.90] },
+      { wall: '#c9b7a4', frame: '#8f8378', glass: '#4f6378', frameW: 7, win: [0.30, 0.42, 0.70, 0.78] },
+      { wall: '#d8c7aa', frame: '#7c5b3e', glass: '#3f5b73', frameW: 10, win: [0.10, 0.30, 0.90, 0.82] },
+      { wall: '#e6dfcf', frame: '#b5a98f', glass: '#4a6783', frameW: 8, win: [0.22, 0.26, 0.78, 0.80] },
+      { wall: '#aab9c9', frame: '#6e8198', glass: '#3c5c85', frameW: 3, win: [0.02, 0.06, 0.98, 0.92] },
+      { wall: '#b99e7d', frame: '#5b4632', glass: '#3a5268', frameW: 11, win: [0.24, 0.28, 0.76, 0.80] },
+    ];
+    for (let ti = 0; ti < themes.length; ti++) {
+      const th = themes[ti];
+      const ox = (ti % 4) * 256, oy = Math.floor(ti / 4) * 256;
+      // 墙体底（alpha=1 不透明）
+      x.save(); x.beginPath(); x.rect(ox, oy, 256, 256); x.clip();
+      x.fillStyle = th.wall; x.fillRect(ox, oy, 256, 256);
+      // 材质纹理：砖缝 / 拉毛 / 竖向分缝 / 木纹（每主题不同）
+      if (ti === 3) {
+        x.strokeStyle = 'rgba(120,74,58,.32)'; x.lineWidth = 2;
+        for (let r = 0; r < 16; r++) { const yy = oy + r * 16 + 0.5; x.beginPath(); x.moveTo(ox, yy); x.lineTo(ox + 256, yy); x.stroke(); for (let c = 0; c < 8; c++) { const xx = ox + ((c + (r % 2) * 0.5) * 32); x.beginPath(); x.moveTo(xx, yy); x.lineTo(xx, yy + 16); x.stroke(); } }
+      } else if (ti === 7 || ti === 4) {
+        x.strokeStyle = 'rgba(66,48,32,.28)'; x.lineWidth = 3;
+        for (let c = 0; c < 16; c++) { const xx = ox + c * 16 + 0.5; x.beginPath(); x.moveTo(xx, oy); x.lineTo(xx, oy + 256); x.stroke(); }
+      } else if (ti === 2 || ti === 6) {
+        x.strokeStyle = 'rgba(40,58,80,.28)'; x.lineWidth = 2;
+        for (let c = 0; c < 8; c++) { const xx = ox + c * 32 + 0.5; x.beginPath(); x.moveTo(xx, oy); x.lineTo(xx, oy + 256); x.stroke(); }
+        for (let r = 0; r < 8; r++) { const yy = oy + r * 32 + 0.5; x.beginPath(); x.moveTo(ox, yy); x.lineTo(ox + 256, yy); x.stroke(); }
+      } else {
+        for (let i = 0; i < 900; i++) {
+          const g = 150 + rnd() * 80 | 0;
+          x.fillStyle = `rgba(${g},${g},${g - 8},${0.05 + rnd() * 0.08})`;
+          x.fillRect(ox + rnd() * 256, oy + rnd() * 256, 2 + rnd() * 8, 1 + rnd() * 4);
+        }
+        x.strokeStyle = 'rgba(90,88,82,.18)'; x.lineWidth = 1.5;
+        for (let r = 0; r < 8; r++) { const yy = oy + r * 32 + 0.5; x.beginPath(); x.moveTo(ox, yy); x.lineTo(ox + 256, yy); x.stroke(); }
+      }
+      // 窗洞：玻璃区域 alpha=0（供着色器作玻璃掩膜），窗框 alpha=1
+      const w = th.win, wx = ox + w[0] * 256, wy = oy + w[1] * 256, ww = (w[2] - w[0]) * 256, wh = (w[3] - w[1]) * 256;
+      x.fillStyle = th.frame; x.fillRect(wx - th.frameW, wy - th.frameW, ww + th.frameW * 2, wh + th.frameW * 2);
+      x.clearRect(wx, wy, ww, wh);
+      // 玻璃内反射/斜向高光（alpha 仍 0，避免破坏掩膜）
+      x.save(); x.globalCompositeOperation = 'source-over';
+      const grd = x.createLinearGradient(wx, wy, wx + ww, wy + wh);
+      grd.addColorStop(0, th.glass); grd.addColorStop(0.55, 'rgba(34,52,72,0)'); grd.addColorStop(0.56, 'rgba(180,208,232,0.22)'); grd.addColorStop(0.68, 'rgba(34,52,72,0)'); grd.addColorStop(1, th.glass);
+      // 用 source-over 在透明像素上写入颜色但保持 alpha=0 不可行（Canvas 预乘），改用低 alpha 保留玻璃掩膜约定：
+      // alpha < 0.35 均视为玻璃；高光用 alpha 0.15 绘制
+      x.fillStyle = 'rgba(120,160,200,0.16)'; x.fillRect(wx, wy, ww, wh);
+      x.fillStyle = 'rgba(200,224,244,0.18)'; x.beginPath(); x.moveTo(wx, wy + wh * 0.62); x.lineTo(wx + ww, wy + wh * 0.2); x.lineTo(wx + ww, wy + wh * 0.36); x.lineTo(wx, wy + wh * 0.8); x.fill();
+      x.restore();
+      // 窗棂横竖（alpha=1 → 墙体/框）
+      x.fillStyle = th.frame;
+      x.fillRect(wx + ww * 0.49, wy, Math.max(2, ww * 0.025), wh);
+      x.fillRect(wx, wy + wh * 0.48, ww, Math.max(2, wh * 0.035));
+      x.restore();
+    }
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+    t.userData = { themes: themes.length, cols: 4, rows: 2, size: W + 'x' + H };
+    return t;
+  }
+
+  // C4 真实招牌图集（4×4 = 16 幅，每幅 512×128）：盐帮菜 / 老街商铺 / 公交站名 / 地标名牌
+  // 索引 0–9 商铺与盐帮菜、10–13 公交站牌、14–15 地标名牌；同时供建筑立面与 C7 公交站牌/街名牌共用
+  const ZG_SIGN_LIST = [
+    ['盐帮菜', '冷吃兔 · 鲜锅兔 · 火边子'],
+    ['自贡冷吃兔', '老街总店 · 盐都味道'],
+    ['鲜锅兔', '现杀现煮 · 麻辣鲜香'],
+    ['火边子牛肉', '百年老字号 · 薄如蝉翼'],
+    ['自贡老街', '川南穿斗铺面 · 石板路'],
+    ['龚扇工艺', '自贡三绝 · 非遗手工'],
+    ['扎染布艺', '蓝白之间 · 盐都非遗'],
+    ['彩灯工坊', '天下第一灯 · 自贡灯会'],
+    ['盐都茶馆', '盖碗茶 · 川剧坐唱'],
+    ['釜溪河码头', '盐运古道 · 水陆码头'],
+    ['彩灯公园站', '公交 · 2路 / 5路 / 8路'],
+    ['自流井老街站', '公交 · 1路 / 3路 / 旅游专线'],
+    ['檀木林站', '公交 · 6路 / 11路 / 夜班1路'],
+    ['五星街站', '公交 · 4路 / 7路 / 9路'],
+    ['自流井区', '自贡市 · 老城核心'],
+    ['彩灯公园', '中国彩灯博物馆 · 盐都灯城'],
+  ];
+  function makeSignAtlas() {
+    const CW = 512, CH = 128, cols = 4, rows = 4, W = CW * cols, H = CH * rows;
+    const cv = makeCanvas(W, H), x = cv.getContext('2d');
+    x.fillStyle = '#101820'; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < ZG_SIGN_LIST.length; i++) {
+      const [title, sub] = ZG_SIGN_LIST[i];
+      const ox = (i % cols) * CW, oy = Math.floor(i / cols) * CH;
+      const isBus = i >= 10 && i <= 13;
+      const isLand = i >= 14;
+      if (isBus) {
+        // 公交站牌：蓝底白字 + 线路色条
+        x.fillStyle = '#e9f0f6'; x.fillRect(ox + 6, oy + 6, CW - 12, CH - 12);
+        x.fillStyle = '#1b5fa8'; x.fillRect(ox + 6, oy + 6, CW - 12, 44);
+        x.fillStyle = '#ffffff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+        x.font = '900 38px "Microsoft YaHei UI","PingFang SC",sans-serif';
+        x.fillText(title, ox + CW / 2, oy + 28);
+        x.fillStyle = '#17324f'; x.font = '700 27px "Microsoft YaHei UI",sans-serif';
+        x.fillText(sub, ox + CW / 2, oy + 78);
+        x.fillStyle = '#d8e2ea'; x.fillRect(ox + 22, oy + 102, CW - 44, 5);
+      } else if (isLand) {
+        // 地标名牌：深褐底 + 金边金字
+        x.fillStyle = '#2a1b10'; x.fillRect(ox + 6, oy + 6, CW - 12, CH - 12);
+        x.strokeStyle = '#e8b64c'; x.lineWidth = 5; x.strokeRect(ox + 13, oy + 13, CW - 26, CH - 26);
+        x.fillStyle = '#ffe7ae'; x.textAlign = 'center'; x.textBaseline = 'middle';
+        x.font = '900 48px "Microsoft YaHei UI","PingFang SC",sans-serif';
+        x.fillText(title, ox + CW / 2, oy + 48);
+        x.fillStyle = '#f0cc7f'; x.font = '700 24px "Microsoft YaHei UI",sans-serif';
+        x.fillText(sub, ox + CW / 2, oy + 95);
+      } else {
+        const pal = [
+          ['#7a1f18', '#ffd77a'], ['#1f3f66', '#fff0c8'], ['#a62b1f', '#fff3d6'], ['#5b2c1a', '#ffe2a6'],
+          ['#26343f', '#ffd98a'], ['#2c4a3a', '#f8e7b0'], ['#3d2b5a', '#f4e4ff'], ['#8a1f24', '#ffe08a'],
+          ['#4b3422', '#ffdda0'], ['#1f4a4f', '#e9ffe9'],
+        ][i % 10];
+        x.fillStyle = pal[0]; x.fillRect(ox + 4, oy + 4, CW - 8, CH - 8);
+        x.strokeStyle = pal[1]; x.lineWidth = 4; x.strokeRect(ox + 10, oy + 10, CW - 20, CH - 20);
+        x.textAlign = 'center'; x.textBaseline = 'middle';
+        x.fillStyle = pal[1]; x.shadowColor = pal[1]; x.shadowBlur = 8;
+        x.font = '900 56px "Microsoft YaHei UI","PingFang SC",sans-serif';
+        x.fillText(title, ox + CW / 2, oy + 46);
+        x.shadowBlur = 0;
+        x.fillStyle = '#f4ead2'; x.font = '600 23px "Microsoft YaHei UI",sans-serif';
+        x.fillText(sub, ox + CW / 2, oy + 94);
+      }
+    }
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+    t.userData = { signs: ZG_SIGN_LIST.length, cols, rows, list: ZG_SIGN_LIST.map((s) => s[0]) };
     return t;
   }
 
@@ -174,7 +315,7 @@ export function createTextures({ THREE, document }) {
       x.fillRect(Math.random() * 256, Math.random() * 256, 14 + Math.random() * 46, 10 + Math.random() * 30);
     }
     const t = new THREE.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
     return t;
   }
 
@@ -200,5 +341,5 @@ export function createTextures({ THREE, document }) {
     return t;
   }
 
-  return { makeCanvas, makeFacadeTextures, makeGroundTexture, makeGreenTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture };
+  return { makeCanvas, makeFacadeTextures, makeFacadeAtlas, makeSignAtlas, ZG_SIGN_LIST, makeGroundTexture, makeGreenTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture };
 }

@@ -6701,13 +6701,55 @@ void main() {
   }
 
   // src/terrain/surface.js
+  function buildProfileDelta(p, terrSample) {
+    const nv = p.length >> 1;
+    if (nv < 3) return null;
+    const cum = new Float32Array(nv), raw = new Float32Array(nv), sm = new Float32Array(nv);
+    for (let i = 0; i < nv; i++) {
+      raw[i] = terrSample(p[i * 2], p[i * 2 + 1]);
+      cum[i] = i ? cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]) : 0;
+    }
+    sm.set(raw);
+    for (let pass = 0; pass < 2; pass++) {
+      const tmp = new Float32Array(sm);
+      for (let i = 1; i < nv - 1; i++) tmp[i] = sm[i] * 0.5 + (sm[i - 1] + sm[i + 1]) * 0.25;
+      sm.set(tmp);
+    }
+    for (let i = 1; i < nv; i++) {
+      const lim = Math.max(0.1, 0.13 * (cum[i] - cum[i - 1]));
+      sm[i] = Math.max(sm[i - 1] - lim, Math.min(sm[i - 1] + lim, sm[i]));
+    }
+    for (let i = nv - 2; i >= 0; i--) {
+      const lim = Math.max(0.1, 0.13 * (cum[i + 1] - cum[i]));
+      sm[i] = Math.max(sm[i + 1] - lim, Math.min(sm[i + 1] + lim, sm[i]));
+    }
+    const delta = new Float32Array(nv);
+    let maxAbs = 0, changed = 0;
+    for (let i = 0; i < nv; i++) {
+      const d = Math.max(-0.35, Math.min(0.35, sm[i] - raw[i]));
+      delta[i] = d;
+      if (Math.abs(d) > maxAbs) maxAbs = Math.abs(d);
+      if (Math.abs(d) > 0.01) changed++;
+    }
+    return { delta, nv, maxAbs, changed };
+  }
   function buildRibbonGeometry(items, yBase, useUv, drape, { THREE: THREE2, TERR, CONFORM_ON, terrSample }) {
     const pos = [], nor = [], col = [], uv = [], idx = [];
     for (const it of items) {
       const p = simplifyPolyline(it.p, 0.12), w = it.w, y = it.y !== void 0 ? it.y : yBase;
       const c = it.col;
+      const prof = it.profile && drape && TERR ? buildProfileDelta(p, terrSample) : null;
+      if (prof && typeof window !== "undefined") {
+        const st = window.__zgC5Profile || (window.__zgC5Profile = { items: 0, vertices: 0, changedVertices: 0, maxDelta: 0 });
+        st.items++;
+        st.vertices += prof.nv;
+        st.changedVertices += prof.changed;
+        if (prof.maxAbs > st.maxDelta) st.maxDelta = +prof.maxAbs.toFixed(4);
+      }
+      const profAt = (vi, t) => prof ? prof.delta[vi] + (prof.delta[vi + 1] - prof.delta[vi]) * Math.max(0, Math.min(1, t)) : 0;
       let acc = 0;
       for (let i = 0; i < p.length - 2; i += 2) {
+        const vi = i >> 1;
         const x1 = p[i], z1 = p[i + 1], x2 = p[i + 2], z2 = p[i + 3];
         let dx = x2 - x1, dz = z2 - z1;
         const len = Math.hypot(dx, dz);
@@ -6744,7 +6786,7 @@ void main() {
                 const x = X0 + u * g2.dx, z = Z0 + v * g2.dz;
                 const t = ((x - x1) * dx + (z - z1) * dz) / len;
                 const wv = ((x - x1) * nx + (z - z1) * nz) / hw;
-                pos.push(x, terrSample(x, z) + y, z);
+                pos.push(x, terrSample(x, z) + y + profAt(vi, t), z);
                 nor.push(0, 1, 0);
                 col.push(cr, cg, cb);
                 if (useUv) uv.push((acc + len * t) / 8, 0.5 - wv * 0.5);
@@ -6758,8 +6800,9 @@ void main() {
             }
           });
         } else {
-          const ay = drape ? terrSample(Ax, Az) + y : y, by = drape ? terrSample(Bx, Bz) + y : y;
-          const cy = drape ? terrSample(Cx, Cz) + y : y, ey = drape ? terrSample(Ex, Ez) + y : y;
+          const pd = prof ? (prof.delta[vi] + prof.delta[vi + 1]) * 0.5 : 0;
+          const ay = drape ? terrSample(Ax, Az) + y + pd : y, by = drape ? terrSample(Bx, Bz) + y + pd : y;
+          const cy = drape ? terrSample(Cx, Cz) + y + pd : y, ey = drape ? terrSample(Ex, Ez) + y + pd : y;
           if (useUv) {
             const base = pos.length / 3;
             pos.push(Ax, ay, Az, Bx, by, Bz, Cx, cy, Cz, Ex, ey, Ez);
@@ -6885,8 +6928,9 @@ void main() {
     };
     const pos = [], nor = [], col = [], uv = [], idx = [];
     const c = [46, 122, 164], cr = c[0] / 255, cg = c[1] / 255, cb = c[2] / 255;
+    const edgeR = 68 / 255, edgeG = 146 / 255, edgeB = 176 / 255;
     const STEP = 8;
-    let acc = 0;
+    let acc = 0, kept = 0, clipped = 0, keptLen = 0;
     for (const it of waters) {
       const p = simplifyPolyline(it.p, 0.12), hw = it.w / 2;
       for (let i = 0; i < p.length - 2; i += 2) {
@@ -6903,11 +6947,21 @@ void main() {
           const xa = x1 + (x2 - x1) * t0, za = z1 + (z2 - z1) * t0, xb = x1 + (x2 - x1) * t1, zb = z1 + (z2 - z1) * t1;
           if (inPolyAny((xa + xb) / 2, (za + zb) / 2)) {
             acc += subL;
+            clipped++;
             continue;
           }
           const Ax = xa + nx * hw, Az = za + nz * hw, Bx = xa - nx * hw, Bz = za - nz * hw;
           const Cx = xb - nx * hw, Cz = zb - nz * hw, Ex = xb + nx * hw, Ez = zb + nz * hw;
+          const vb = pos.length / 3;
           pushQuad(pos, nor, col, uv, idx, Ax, y, Az, Bx, y, Bz, Cx, y, Cz, Ex, y, Ez, 0, 1, 0, cr, cg, cb, acc / 8, 0, (acc + subL) / 8, 1);
+          for (let q = 0; q < 4; q++) {
+            const ki = (vb + q) * 3;
+            col[ki] = edgeR * 0.92 + cr * 0.08;
+            col[ki + 1] = edgeG;
+            col[ki + 2] = edgeB;
+          }
+          kept++;
+          keptLen += subL;
           acc += subL;
         }
       }
@@ -6918,6 +6972,17 @@ void main() {
     g.setAttribute("color", new THREE2.Float32BufferAttribute(col, 3));
     if (uv.length) g.setAttribute("uv", new THREE2.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
+    if (typeof window !== "undefined") {
+      window.__zgC6River = {
+        ways: waters.length,
+        segments: kept + clipped,
+        kept,
+        clipped,
+        keptLenM: Math.round(keptLen),
+        totalLenM: Math.round(acc),
+        singleLayer: clipped > 0 ? "ribbon clipped inside polygons" : "no overlap"
+      };
+    }
     return g;
   }
 
@@ -6975,7 +7040,7 @@ void main() {
       }
       const map = new THREE2.CanvasTexture(a);
       map.wrapS = map.wrapT = THREE2.RepeatWrapping;
-      map.anisotropy = 4;
+      map.anisotropy = 8;
       const em = new THREE2.CanvasTexture(e);
       em.wrapS = em.wrapT = THREE2.RepeatWrapping;
       return [map, em];
@@ -7001,7 +7066,7 @@ void main() {
       const t = new THREE2.CanvasTexture(c);
       t.wrapS = t.wrapT = THREE2.RepeatWrapping;
       t.repeat.set(520, 520);
-      t.anisotropy = 4;
+      t.anisotropy = 8;
       return t;
     }
     function makeGreenTexture(seed) {
@@ -7044,7 +7109,227 @@ void main() {
       }
       const t = new THREE2.CanvasTexture(c);
       t.wrapS = t.wrapT = THREE2.RepeatWrapping;
-      t.anisotropy = 4;
+      t.anisotropy = 8;
+      return t;
+    }
+    function makeFacadeAtlas() {
+      const W2 = 1024, H = 512;
+      const cv = makeCanvas(W2, H), x = cv.getContext("2d");
+      let s = 20261241;
+      const rnd = () => {
+        s = s * 1664525 + 1013904223 >>> 0;
+        return s / 4294967296;
+      };
+      const themes = [
+        { wall: "#ece7dc", frame: "#b9b7b0", glass: "#52738f", frameW: 9, win: [0.2, 0.26, 0.8, 0.8] },
+        { wall: "#e8dcc6", frame: "#b9ad98", glass: "#4c6e8c", frameW: 8, win: [0.2, 0.24, 0.8, 0.78] },
+        { wall: "#b9c6d4", frame: "#7f93a8", glass: "#41618a", frameW: 4, win: [0.05, 0.1, 0.95, 0.9] },
+        { wall: "#c9b7a4", frame: "#8f8378", glass: "#4f6378", frameW: 7, win: [0.3, 0.42, 0.7, 0.78] },
+        { wall: "#d8c7aa", frame: "#7c5b3e", glass: "#3f5b73", frameW: 10, win: [0.1, 0.3, 0.9, 0.82] },
+        { wall: "#e6dfcf", frame: "#b5a98f", glass: "#4a6783", frameW: 8, win: [0.22, 0.26, 0.78, 0.8] },
+        { wall: "#aab9c9", frame: "#6e8198", glass: "#3c5c85", frameW: 3, win: [0.02, 0.06, 0.98, 0.92] },
+        { wall: "#b99e7d", frame: "#5b4632", glass: "#3a5268", frameW: 11, win: [0.24, 0.28, 0.76, 0.8] }
+      ];
+      for (let ti = 0; ti < themes.length; ti++) {
+        const th = themes[ti];
+        const ox = ti % 4 * 256, oy = Math.floor(ti / 4) * 256;
+        x.save();
+        x.beginPath();
+        x.rect(ox, oy, 256, 256);
+        x.clip();
+        x.fillStyle = th.wall;
+        x.fillRect(ox, oy, 256, 256);
+        if (ti === 3) {
+          x.strokeStyle = "rgba(120,74,58,.32)";
+          x.lineWidth = 2;
+          for (let r = 0; r < 16; r++) {
+            const yy = oy + r * 16 + 0.5;
+            x.beginPath();
+            x.moveTo(ox, yy);
+            x.lineTo(ox + 256, yy);
+            x.stroke();
+            for (let c = 0; c < 8; c++) {
+              const xx = ox + (c + r % 2 * 0.5) * 32;
+              x.beginPath();
+              x.moveTo(xx, yy);
+              x.lineTo(xx, yy + 16);
+              x.stroke();
+            }
+          }
+        } else if (ti === 7 || ti === 4) {
+          x.strokeStyle = "rgba(66,48,32,.28)";
+          x.lineWidth = 3;
+          for (let c = 0; c < 16; c++) {
+            const xx = ox + c * 16 + 0.5;
+            x.beginPath();
+            x.moveTo(xx, oy);
+            x.lineTo(xx, oy + 256);
+            x.stroke();
+          }
+        } else if (ti === 2 || ti === 6) {
+          x.strokeStyle = "rgba(40,58,80,.28)";
+          x.lineWidth = 2;
+          for (let c = 0; c < 8; c++) {
+            const xx = ox + c * 32 + 0.5;
+            x.beginPath();
+            x.moveTo(xx, oy);
+            x.lineTo(xx, oy + 256);
+            x.stroke();
+          }
+          for (let r = 0; r < 8; r++) {
+            const yy = oy + r * 32 + 0.5;
+            x.beginPath();
+            x.moveTo(ox, yy);
+            x.lineTo(ox + 256, yy);
+            x.stroke();
+          }
+        } else {
+          for (let i = 0; i < 900; i++) {
+            const g = 150 + rnd() * 80 | 0;
+            x.fillStyle = `rgba(${g},${g},${g - 8},${0.05 + rnd() * 0.08})`;
+            x.fillRect(ox + rnd() * 256, oy + rnd() * 256, 2 + rnd() * 8, 1 + rnd() * 4);
+          }
+          x.strokeStyle = "rgba(90,88,82,.18)";
+          x.lineWidth = 1.5;
+          for (let r = 0; r < 8; r++) {
+            const yy = oy + r * 32 + 0.5;
+            x.beginPath();
+            x.moveTo(ox, yy);
+            x.lineTo(ox + 256, yy);
+            x.stroke();
+          }
+        }
+        const w = th.win, wx = ox + w[0] * 256, wy = oy + w[1] * 256, ww = (w[2] - w[0]) * 256, wh = (w[3] - w[1]) * 256;
+        x.fillStyle = th.frame;
+        x.fillRect(wx - th.frameW, wy - th.frameW, ww + th.frameW * 2, wh + th.frameW * 2);
+        x.clearRect(wx, wy, ww, wh);
+        x.save();
+        x.globalCompositeOperation = "source-over";
+        const grd = x.createLinearGradient(wx, wy, wx + ww, wy + wh);
+        grd.addColorStop(0, th.glass);
+        grd.addColorStop(0.55, "rgba(34,52,72,0)");
+        grd.addColorStop(0.56, "rgba(180,208,232,0.22)");
+        grd.addColorStop(0.68, "rgba(34,52,72,0)");
+        grd.addColorStop(1, th.glass);
+        x.fillStyle = "rgba(120,160,200,0.16)";
+        x.fillRect(wx, wy, ww, wh);
+        x.fillStyle = "rgba(200,224,244,0.18)";
+        x.beginPath();
+        x.moveTo(wx, wy + wh * 0.62);
+        x.lineTo(wx + ww, wy + wh * 0.2);
+        x.lineTo(wx + ww, wy + wh * 0.36);
+        x.lineTo(wx, wy + wh * 0.8);
+        x.fill();
+        x.restore();
+        x.fillStyle = th.frame;
+        x.fillRect(wx + ww * 0.49, wy, Math.max(2, ww * 0.025), wh);
+        x.fillRect(wx, wy + wh * 0.48, ww, Math.max(2, wh * 0.035));
+        x.restore();
+      }
+      const t = new THREE2.CanvasTexture(cv);
+      t.wrapS = t.wrapT = THREE2.ClampToEdgeWrapping;
+      t.anisotropy = 8;
+      t.generateMipmaps = true;
+      t.minFilter = THREE2.LinearMipmapLinearFilter;
+      t.magFilter = THREE2.LinearFilter;
+      t.userData = { themes: themes.length, cols: 4, rows: 2, size: W2 + "x" + H };
+      return t;
+    }
+    const ZG_SIGN_LIST = [
+      ["\u76D0\u5E2E\u83DC", "\u51B7\u5403\u5154 \xB7 \u9C9C\u9505\u5154 \xB7 \u706B\u8FB9\u5B50"],
+      ["\u81EA\u8D21\u51B7\u5403\u5154", "\u8001\u8857\u603B\u5E97 \xB7 \u76D0\u90FD\u5473\u9053"],
+      ["\u9C9C\u9505\u5154", "\u73B0\u6740\u73B0\u716E \xB7 \u9EBB\u8FA3\u9C9C\u9999"],
+      ["\u706B\u8FB9\u5B50\u725B\u8089", "\u767E\u5E74\u8001\u5B57\u53F7 \xB7 \u8584\u5982\u8749\u7FFC"],
+      ["\u81EA\u8D21\u8001\u8857", "\u5DDD\u5357\u7A7F\u6597\u94FA\u9762 \xB7 \u77F3\u677F\u8DEF"],
+      ["\u9F9A\u6247\u5DE5\u827A", "\u81EA\u8D21\u4E09\u7EDD \xB7 \u975E\u9057\u624B\u5DE5"],
+      ["\u624E\u67D3\u5E03\u827A", "\u84DD\u767D\u4E4B\u95F4 \xB7 \u76D0\u90FD\u975E\u9057"],
+      ["\u5F69\u706F\u5DE5\u574A", "\u5929\u4E0B\u7B2C\u4E00\u706F \xB7 \u81EA\u8D21\u706F\u4F1A"],
+      ["\u76D0\u90FD\u8336\u9986", "\u76D6\u7897\u8336 \xB7 \u5DDD\u5267\u5750\u5531"],
+      ["\u91DC\u6EAA\u6CB3\u7801\u5934", "\u76D0\u8FD0\u53E4\u9053 \xB7 \u6C34\u9646\u7801\u5934"],
+      ["\u5F69\u706F\u516C\u56ED\u7AD9", "\u516C\u4EA4 \xB7 2\u8DEF / 5\u8DEF / 8\u8DEF"],
+      ["\u81EA\u6D41\u4E95\u8001\u8857\u7AD9", "\u516C\u4EA4 \xB7 1\u8DEF / 3\u8DEF / \u65C5\u6E38\u4E13\u7EBF"],
+      ["\u6A80\u6728\u6797\u7AD9", "\u516C\u4EA4 \xB7 6\u8DEF / 11\u8DEF / \u591C\u73ED1\u8DEF"],
+      ["\u4E94\u661F\u8857\u7AD9", "\u516C\u4EA4 \xB7 4\u8DEF / 7\u8DEF / 9\u8DEF"],
+      ["\u81EA\u6D41\u4E95\u533A", "\u81EA\u8D21\u5E02 \xB7 \u8001\u57CE\u6838\u5FC3"],
+      ["\u5F69\u706F\u516C\u56ED", "\u4E2D\u56FD\u5F69\u706F\u535A\u7269\u9986 \xB7 \u76D0\u90FD\u706F\u57CE"]
+    ];
+    function makeSignAtlas() {
+      const CW = 512, CH = 128, cols = 4, rows = 4, W2 = CW * cols, H = CH * rows;
+      const cv = makeCanvas(W2, H), x = cv.getContext("2d");
+      x.fillStyle = "#101820";
+      x.fillRect(0, 0, W2, H);
+      for (let i = 0; i < ZG_SIGN_LIST.length; i++) {
+        const [title, sub] = ZG_SIGN_LIST[i];
+        const ox = i % cols * CW, oy = Math.floor(i / cols) * CH;
+        const isBus = i >= 10 && i <= 13;
+        const isLand = i >= 14;
+        if (isBus) {
+          x.fillStyle = "#e9f0f6";
+          x.fillRect(ox + 6, oy + 6, CW - 12, CH - 12);
+          x.fillStyle = "#1b5fa8";
+          x.fillRect(ox + 6, oy + 6, CW - 12, 44);
+          x.fillStyle = "#ffffff";
+          x.textAlign = "center";
+          x.textBaseline = "middle";
+          x.font = '900 38px "Microsoft YaHei UI","PingFang SC",sans-serif';
+          x.fillText(title, ox + CW / 2, oy + 28);
+          x.fillStyle = "#17324f";
+          x.font = '700 27px "Microsoft YaHei UI",sans-serif';
+          x.fillText(sub, ox + CW / 2, oy + 78);
+          x.fillStyle = "#d8e2ea";
+          x.fillRect(ox + 22, oy + 102, CW - 44, 5);
+        } else if (isLand) {
+          x.fillStyle = "#2a1b10";
+          x.fillRect(ox + 6, oy + 6, CW - 12, CH - 12);
+          x.strokeStyle = "#e8b64c";
+          x.lineWidth = 5;
+          x.strokeRect(ox + 13, oy + 13, CW - 26, CH - 26);
+          x.fillStyle = "#ffe7ae";
+          x.textAlign = "center";
+          x.textBaseline = "middle";
+          x.font = '900 48px "Microsoft YaHei UI","PingFang SC",sans-serif';
+          x.fillText(title, ox + CW / 2, oy + 48);
+          x.fillStyle = "#f0cc7f";
+          x.font = '700 24px "Microsoft YaHei UI",sans-serif';
+          x.fillText(sub, ox + CW / 2, oy + 95);
+        } else {
+          const pal = [
+            ["#7a1f18", "#ffd77a"],
+            ["#1f3f66", "#fff0c8"],
+            ["#a62b1f", "#fff3d6"],
+            ["#5b2c1a", "#ffe2a6"],
+            ["#26343f", "#ffd98a"],
+            ["#2c4a3a", "#f8e7b0"],
+            ["#3d2b5a", "#f4e4ff"],
+            ["#8a1f24", "#ffe08a"],
+            ["#4b3422", "#ffdda0"],
+            ["#1f4a4f", "#e9ffe9"]
+          ][i % 10];
+          x.fillStyle = pal[0];
+          x.fillRect(ox + 4, oy + 4, CW - 8, CH - 8);
+          x.strokeStyle = pal[1];
+          x.lineWidth = 4;
+          x.strokeRect(ox + 10, oy + 10, CW - 20, CH - 20);
+          x.textAlign = "center";
+          x.textBaseline = "middle";
+          x.fillStyle = pal[1];
+          x.shadowColor = pal[1];
+          x.shadowBlur = 8;
+          x.font = '900 56px "Microsoft YaHei UI","PingFang SC",sans-serif';
+          x.fillText(title, ox + CW / 2, oy + 46);
+          x.shadowBlur = 0;
+          x.fillStyle = "#f4ead2";
+          x.font = '600 23px "Microsoft YaHei UI",sans-serif';
+          x.fillText(sub, ox + CW / 2, oy + 94);
+        }
+      }
+      const t = new THREE2.CanvasTexture(cv);
+      t.wrapS = t.wrapT = THREE2.ClampToEdgeWrapping;
+      t.anisotropy = 8;
+      t.generateMipmaps = true;
+      t.minFilter = THREE2.LinearMipmapLinearFilter;
+      t.magFilter = THREE2.LinearFilter;
+      t.userData = { signs: ZG_SIGN_LIST.length, cols, rows, list: ZG_SIGN_LIST.map((s) => s[0]) };
       return t;
     }
     function makeSignTexture(text, sub, bg, fg) {
@@ -7164,7 +7449,7 @@ void main() {
       }
       const t = new THREE2.CanvasTexture(c);
       t.wrapS = t.wrapT = THREE2.RepeatWrapping;
-      t.anisotropy = 4;
+      t.anisotropy = 8;
       return t;
     }
     function makeGlowTexture() {
@@ -7189,7 +7474,7 @@ void main() {
       const t = new THREE2.CanvasTexture(c);
       return t;
     }
-    return { makeCanvas, makeFacadeTextures, makeGroundTexture, makeGreenTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture };
+    return { makeCanvas, makeFacadeTextures, makeFacadeAtlas, makeSignAtlas, ZG_SIGN_LIST, makeGroundTexture, makeGreenTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture };
   }
 
   // src/render/material-id.js
@@ -7468,7 +7753,7 @@ float zgRoadSpan(float fu, float a, float b, float w) {
   }
   function createMaterials({ THREE: THREE2, makeRoadTexture }) {
     function makeWaterMaterial() {
-      const m = new THREE2.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.93, side: THREE2.DoubleSide, forceSinglePass: true });
+      const m = new THREE2.MeshPhongMaterial({ vertexColors: true, transparent: true, opacity: 0.93, side: THREE2.DoubleSide, forceSinglePass: true, shininess: 86, specular: new THREE2.Color(0.42, 0.56, 0.68) });
       m.onBeforeCompile = (shader) => {
         shader.uniforms.uTime = { value: 0 };
         shader.vertexShader = "varying vec3 vWPos;\n" + shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vWPos = (modelMatrix * vec4(position, 1.0)).xyz;");
@@ -7478,7 +7763,10 @@ float zgRoadSpan(float fu, float a, float b, float w) {
         float w1 = sin(vWPos.x * 0.21 + t * 1.1) + sin(vWPos.z * 0.17 - t * 0.8);
         float w2 = sin((vWPos.x + vWPos.z) * 0.085 + t * 0.55) + sin((vWPos.x - vWPos.z) * 0.31 - t * 1.6);
         float spark = smoothstep(1.15, 2.55, w1 + w2 * 0.55);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.58, 0.80, 0.90), 0.16 + 0.52 * spark);
+        float ripple = 0.5 + 0.5 * sin(vWPos.x * 1.7 + vWPos.z * 1.3 + t * 2.2);
+        vec3 waterCol = mix(diffuseColor.rgb, vec3(0.58, 0.80, 0.90), 0.16 + 0.52 * spark);
+        waterCol = mix(waterCol, vec3(0.34, 0.62, 0.72), 0.14 * ripple);
+        diffuseColor.rgb = waterCol;
       }`);
         m.userData.shader = shader;
       };
@@ -7515,6 +7803,14 @@ vec3 winGlow = vec3(0.0);
   float groundH = 4.6;
   float topH = max(vFTop, 6.0);
   vec3 wall = diffuseColor.rgb;
+  // C4\uFF1A\u7ACB\u9762\u56FE\u96C6\u4E3B\u9898\u53F7\u4E0E\u62DB\u724C\u53F7\uFF08\u9876\u70B9\u5C5E\u6027 aM = theme, signId\uFF09\uFF1B\u56FE\u96C6 alpha=\u73BB\u7483\u63A9\u819C
+  float theme = floor(vFM.x + 0.5);
+  float signId = vFM.y;
+  // CanvasTexture flipY=true\uFF1A\u6309 canvas \u884C\u53F7\u6362\u7B97 v \u8D77\u70B9\uFF08theme 0..3 \u5728\u4E0A\u6392 \u2192 v 0.5..1\uFF1B4..7 \u5728\u4E0B\u6392 \u2192 v 0..0.5\uFF09
+  vec2 atlasBase = vec2(mod(theme, 4.0) * 0.25, 0.5 - floor(theme * 0.25) * 0.5);
+  vec2 cellUV = vec2(clamp(fract(u * 0.25), 0.01, 0.99), clamp(fract(v / 8.0), 0.01, 0.99));
+  vec4 atW = texture2D(uFacadeAtlas, atlasBase + cellUV * vec2(0.25, 0.5));
+  float glassMaskW = 1.0 - smoothstep(0.35, 0.75, atW.a);
   // \u5899\u9762\u98CE\u5316\uFF1A\u5927\u5C3A\u5EA6\u8272\u6591\u3001\u7AD6\u5411\u96E8\u75D5\u4E0E\u8FD1\u6A90\u53E3\u538B\u6697
   float wn = bHash(vec2(floor(u * 0.24 + seed), floor(v * 0.12)));
   float stk = bHash(vec2(floor(u * 0.42 + seed * 1.7), 5.1));
@@ -7537,33 +7833,56 @@ vec3 winGlow = vec3(0.0);
     float inBay = smoothstep(0.07 - sxg, 0.07 + sxg, fx) * (1.0 - smoothstep(0.93 - sxg, 0.93 + sxg, fx));
     float belowTop = 1.0 - smoothstep(4.26 - syg, 4.26 + syg, v);
     float bayMask = industrial ? 0.0 : inBay * belowTop;
-    float mAwning = bayMask * smoothstep(3.42 - syg, 3.42 + syg, v) * (1.0 - smoothstep(3.90 - syg, 3.90 + syg, v));
-    float mSign = bayMask * smoothstep(3.98 - syg, 3.98 + syg, v) * (1.0 - smoothstep(4.24 - syg, 4.24 + syg, v));
+    // C4/C9\uFF1A\u5E95\u5C42\u62DB\u724C\u5E26\u52A0\u9AD8\u5230 0.72 m\uFF08\u8001\u8857\u5546\u94FA\u4E2D\u6587\u62DB\u724C\u53EF\u8BFB\uFF09\uFF0C\u96E8\u68DA 0.40 m\uFF0C\u6A71\u7A97\u81F3 3.10 m
+    float mAwning = bayMask * smoothstep(3.10 - syg, 3.10 + syg, v) * (1.0 - smoothstep(3.50 - syg, 3.50 + syg, v));
+    float mSign = bayMask * smoothstep(3.52 - syg, 3.52 + syg, v) * (1.0 - smoothstep(4.24 - syg, 4.24 + syg, v));
     float mGlass = max(bayMask - mAwning - mSign, 0.0);
     vec3 awn = r1 > 0.66 ? vec3(0.70, 0.19, 0.15) : (r1 > 0.33 ? vec3(0.13, 0.40, 0.60) : vec3(0.88, 0.66, 0.20));
     float stripe = 0.86 + 0.14 * mix(0.5, step(0.5, fract(u * 0.55)), gDetail);
     awn *= stripe;
     vec3 sc = r1 > 0.7 ? vec3(1.0, 0.52, 0.18) : (r1 > 0.4 ? vec3(0.2, 0.78, 0.92) : (r1 > 0.2 ? vec3(0.98, 0.82, 0.32) : vec3(0.95, 0.3, 0.42)));
     vec3 signCol = mix(vec3(0.13, 0.14, 0.16), sc, 0.55);
+    // C4\uFF1A\u771F\u5B9E\u62DB\u724C\u56FE\u96C6\uFF084\xD74\uFF09\u2014\u2014signId\u22650 \u65F6\u6309\u5F00\u95F4\u91C7\u6837\uFF1B\u8FDC\u5904\u6309\u5C4F\u5E55\u8DB3\u8FF9\u56DE\u9000\u7A0B\u5E8F\u5316\u8272\u5E26\u907F\u514D\u95EA\u70C1
+    vec3 signFinal = signCol;
+    float signFade = 1.0 - smoothstep(0.055, 0.20, max(fwidth(fuG), fwidth(v)));
+    if (signId >= -0.5) {
+      // \u5546\u94FA\u62DB\u724C 0..9 \u6309\u5F00\u95F4\u5FAA\u73AF\u8F6E\u6362\uFF08\u540C\u4E00\u680B\u697C\u4E0D\u540C\u5F00\u95F4\u6302\u4E0D\u540C\u771F\u5B9E\u62DB\u724C\uFF09\uFF1B10..15 \u7559\u7ED9\u516C\u4EA4\u7AD9\u724C/\u5730\u6807\u540D\u724C
+      float si = mod(signId, 16.0);
+      if (signId < 9.5) si = mod(si + mod(ci * 3.0 + seed, 10.0), 10.0);
+      // flipY\uFF1A\u56FE\u96C6\u7B2C r \u884C\uFF08canvas \u9876\u8D77\u7B97\uFF09\u5360 texture v = 0.75 - r*0.25 .. 1 - r*0.25
+      vec2 sbase = vec2(mod(si, 4.0) * 0.25, 0.75 - floor(si / 4.0) * 0.25);
+      float sgx = max(fwidth(fx), 0.002);
+      float signIn = smoothstep(0.075 - sgx, 0.075 + sgx, fx) * (1.0 - smoothstep(0.925 - sgx, 0.925 + sgx, fx));
+      vec2 suv = sbase + vec2(clamp((fx - 0.075) / 0.85, 0.0, 1.0), clamp((v - 3.52) / 0.72, 0.0, 1.0)) * vec2(0.25, 0.25);
+      vec4 stx = texture2D(uSignAtlas, suv);
+      signFinal = mix(signCol, stx.rgb, signFade * signIn);
+    }
     // \u6A71\u7A97\u73BB\u7483
-    float gy = clamp((v - 0.35) / 3.05, 0.0, 1.0);
+    float gy = clamp((v - 0.35) / 2.75, 0.0, 1.0);
     vec3 glass = mix(vec3(0.055, 0.075, 0.10), vec3(0.15, 0.21, 0.28), gy);
     glass += vec3(0.10, 0.13, 0.17) * (1.0 - smoothstep(0.0, 0.3, abs(fx - 0.3 - r2 * 0.3))) * 0.5;
+    // \u56FE\u96C6 alpha \u73BB\u7483\u63A9\u819C\uFF1A\u7A97\u6D1E\u5904\u589E\u5F3A\u73BB\u7483\u53CD\u5149\u5C42\u6B21\uFF08\u5E95\u5C42 cell \u5750\u6807\u4E0E\u56FE\u96C6\u7A97\u6D1E\u5BF9\u9F50\uFF09
+    vec4 atG = texture2D(uFacadeAtlas, atlasBase + vec2(clamp(fx, 0.01, 0.99), clamp(v / groundH, 0.01, 0.99)) * vec2(0.25, 0.5));
+    float glassMaskG = 1.0 - smoothstep(0.35, 0.75, atG.a);
+    glass = mix(glass, glass * mix(vec3(1.0), atG.rgb * 1.55, 0.5), 0.55) + vec3(0.10, 0.15, 0.20) * glassMaskG * 0.35;
     float mull = (1.0 - smoothstep(0.0, 0.035, abs(fx - 0.5))) * gDetail;
     glass = mix(glass, vec3(0.12, 0.13, 0.15), mull);
     vec3 col = wall * 0.86;
+    col *= mix(vec3(1.0), atG.rgb * 1.12, 0.40);
     col = mix(col, glass, mGlass);
     col = mix(col, awn, mAwning);
-    col = mix(col, signCol, mSign);
+    col = mix(col, signFinal, mSign);
     diffuseColor.rgb = col;
     // \u591C\u95F4\u53D1\u5149\uFF1A\u6309\u8FB9\u7F18\u906E\u7F69\u4E0E\u5C4F\u5E55\u8DB3\u8FF9\u8870\u51CF\uFF0C\u907F\u514D\u8FDC\u5904/\u659C\u89C6\u89D2\u9AD8\u9891\u95EA\u70C1
     float litShop = step(0.42, r1);
     float shelves = 0.72 + 0.28 * mix(0.5, step(0.5, fract(v * 1.6 + r1 * 7.0)), gDetail);
     vec3 shopCol = r2 > 0.72 ? vec3(0.62, 0.88, 1.0) : (r2 > 0.38 ? vec3(1.0, 0.84, 0.56) : vec3(1.0, 0.62, 0.34));
-    winGlow += shopCol * litShop * shelves * (0.55 + 0.45 * r2) * smoothstep(0.42, 0.62, v) * (1.0 - smoothstep(3.18, 3.42, v)) * mGlass;
+    winGlow += shopCol * litShop * shelves * (0.55 + 0.45 * r2) * smoothstep(0.42, 0.62, v) * (1.0 - smoothstep(2.90, 3.10, v)) * mGlass;
     float signInner = smoothstep(0.18 - sxg, 0.18 + sxg, fx) * (1.0 - smoothstep(0.82 - sxg, 0.82 + sxg, fx));
     float seg = mix(0.65, step(0.35, fract(u * 0.9 + r2)), gDetail) * signInner;
-    if (r1 > 0.2) {
+    if (signId >= 0.5 && signFade > 0.01) {
+      winGlow += signFinal * (0.55 + 0.45 * seg) * 0.95 * mSign * (0.35 + 0.65 * signFade);
+    } else if (r1 > 0.2) {
       winGlow += sc * seg * 0.95 * mSign;
     }
   } else {
@@ -7574,6 +7893,9 @@ vec3 winGlow = vec3(0.0);
     float row = floor(fv);
     float ry = fract(fv);
     float fx = fract(fu);
+    // C4\uFF1A\u6309\u5F00\u95F4\xD7\u5C42\u683C\u7684\u56FE\u96C6\u91C7\u6837\uFF08\u56FE\u96C6 alpha=\u73BB\u7483\u63A9\u819C\uFF0C\u4E0E\u7A97\u6D1E\u53C2\u6570\u540C\u683C\u5BF9\u9F50\uFF09
+    vec4 atS = texture2D(uFacadeAtlas, atlasBase + vec2(clamp(fx, 0.01, 0.99), clamp(ry, 0.01, 0.99)) * vec2(0.25, 0.5));
+    float glassMaskS = 1.0 - smoothstep(0.35, 0.75, atS.a);
     float du = max(fwidth(fu), 0.0008);
     float dv = max(fwidth(fv), 0.0008);
     float detailFade = 1.0 - smoothstep(0.18, 0.42, max(du, dv));
@@ -7588,6 +7910,8 @@ vec3 winGlow = vec3(0.0);
     float rnd = bHash(cell * 1.13 + 0.71);
     float rnd2 = bHash(cell * 2.31 + 3.1);
     if (industrial) { wall *= 0.88 + 0.12 * sin(u * 2.8); }
+    // C9\uFF1A\u5899\u4F53\u6750\u8D28\u7531\u7ACB\u9762\u56FE\u96C6\u8C03\u5236\uFF08\u62B9\u7070/\u6D82\u6599/\u5E55\u5899/\u7EA2\u7816/\u6728\u6784/\u77F3\u6750\uFF09\uFF0C\u8FDC\u5904\u4ECD\u4FDD\u7559\u57FA\u7840\u8272\u907F\u514D\u7EC6\u788E\u566A\u70B9
+    wall *= mix(vec3(1.0), atS.rgb * 1.10, 0.55);
     float sx = max(du * 0.75, 0.004);
     float sy = max(dv * 0.75, 0.004);
     float winMask = smoothstep(gx0 - sx, gx0 + sx, fx) * (1.0 - smoothstep(gx1 - sx, gx1 + sx, fx))
@@ -7602,6 +7926,8 @@ vec3 winGlow = vec3(0.0);
     vec3 glassOut = mix(gcol, curtainCol * 0.62, curtain * 0.8);
     float mull = (1.0 - smoothstep(0.0, 0.028, abs(fx - 0.5))) * detailFade;
     glassOut = mix(glassOut, vec3(0.17, 0.18, 0.2), mull * 0.85);
+    // C4\uFF1A\u56FE\u96C6 alpha \u73BB\u7483\u63A9\u819C \u2192 \u7A97\u683C\u73BB\u7483\u53CD\u5149\u5C42\u6B21\uFF08\u8FD1\u666F\u7EC6\u8282\uFF0C\u8FDC\u5904\u968F detailFade \u8870\u51CF\uFF09
+    glassOut += vec3(0.10, 0.15, 0.21) * glassMaskS * (0.55 + 0.45 * rnd) * detailFade;
     if (style < 1.5) {
       // \u9633\u53F0\u680F\u677F\uFF1A\u7A97\u4E0B 24% \u9AD8\u5EA6\u505A\u6D45\u8272\u680F\u677F + \u9876\u90E8\u6276\u624B\u7EBF\uFF08\u4F4F\u5B85/\u516C\u5BD3\uFF09
       float bTop = gy0 + (gy1 - gy0) * 0.24;
@@ -7650,14 +7976,16 @@ vec3 winGlow = vec3(0.0);
   }
 }
 `;
-  function createFacadeMaterial({ THREE: THREE2, getNight }) {
+  function createFacadeMaterial({ THREE: THREE2, getNight, facadeAtlas, signAtlas }) {
     function makeFacadeMaterial() {
       const mat = new THREE2.MeshLambertMaterial({ vertexColors: true, side: THREE2.DoubleSide, emissive: 0 });
       mat.onBeforeCompile = (shader) => {
         shader.uniforms.uNight = { value: getNight() };
-        shader.vertexShader = "attribute vec2 aUv;\nattribute vec4 aB;\nattribute float aTop;\nvarying vec2 vFUv;\nvarying vec4 vFB;\nvarying float vFTop;\n" + shader.vertexShader;
-        shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n  vFUv = aUv; vFB = aB; vFTop = aTop;");
-        shader.fragmentShader = "uniform float uNight;\nvarying vec2 vFUv;\nvarying vec4 vFB;\nvarying float vFTop;\n" + FACADE_GLSL_HEAD + shader.fragmentShader;
+        shader.uniforms.uFacadeAtlas = { value: facadeAtlas || null };
+        shader.uniforms.uSignAtlas = { value: signAtlas || null };
+        shader.vertexShader = "attribute vec2 aUv;\nattribute vec4 aB;\nattribute float aTop;\nattribute vec2 aM;\nvarying vec2 vFUv;\nvarying vec4 vFB;\nvarying float vFTop;\nvarying vec2 vFM;\n" + shader.vertexShader;
+        shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n  vFUv = aUv; vFB = aB; vFTop = aTop; vFM = aM;");
+        shader.fragmentShader = "uniform float uNight;\nuniform sampler2D uFacadeAtlas;\nuniform sampler2D uSignAtlas;\nvarying vec2 vFUv;\nvarying vec4 vFB;\nvarying float vFTop;\nvarying vec2 vFM;\n" + FACADE_GLSL_HEAD + shader.fragmentShader;
         shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n" + FACADE_GLSL_BODY);
         shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance += winGlow * uNight * 1.55;");
         mat.userData.shader = shader;
@@ -8264,7 +8592,32 @@ vec3 winGlow = vec3(0.0);
       roofQuad(A, P(1, -1, -1), P(-1, -1, -1), P(-1, 1, -1), P(1, 1, -1), -vx, 0, -vz, r * 0.88, g * 0.88, b * 0.88);
     }
     function newAcc() {
-      return { pos: [], nor: [], uv: [], col: [], idx: [], fUv: [], fB: [], fTop: [], R: { pos: [], nor: [], col: [], idx: [] } };
+      return { pos: [], nor: [], uv: [], col: [], idx: [], fUv: [], fB: [], fTop: [], fM: [], R: { pos: [], nor: [], col: [], idx: [] } };
+    }
+    function facadeThemeOf(b) {
+      const h = hash01(b.rid * 2.17 + 0.33);
+      switch (b.style) {
+        case 0:
+          return h < 0.34 ? 7 : 0;
+        case 1:
+          return 1;
+        case 2:
+          return h < 0.24 ? 6 : 4;
+        case 3:
+          return 2;
+        case 4:
+          return 3;
+        case 5:
+          return 5;
+        default:
+          return 6;
+      }
+    }
+    function facadeSignOf(b) {
+      const h = hash01(b.rid * 3.71 + 2.1);
+      if (b.style === 2 || b.style === 5) return Math.floor(hash01(b.rid * 5.33 + 7.7) * 10) % 10;
+      if ((b.style === 0 || b.style === 1) && h < 0.36) return Math.floor(hash01(b.rid * 7.73 + 1.3) * 10) % 10;
+      return -1;
     }
     const districtR2 = MODEL_DISTRICT.r * MODEL_DISTRICT.r;
     function piecesEnabled() {
@@ -8488,7 +8841,10 @@ vec3 winGlow = vec3(0.0);
     }
     function emitBuilding(b, A, opts) {
       const FULL_DETAIL = qProfile(getQuality()).roofDetail === "full";
-      const pos = A.pos, nor = A.nor, uv = A.uv, col = A.col, idx = A.idx, fUv = A.fUv, fB = A.fB, fTop = A.fTop;
+      const pos = A.pos, nor = A.nor, uv = A.uv, col = A.col, idx = A.idx, fUv = A.fUv, fB = A.fB, fTop = A.fTop, fM = A.fM;
+      const themeId = facadeThemeOf(b), signId = facadeSignOf(b);
+      b._c4Theme = themeId;
+      b._c4Sign = signId;
       const R = A.R;
       const pieceMode = !!(opts && opts.pieces) && inModelDistrict(b) && piecesEnabled();
       const P = pieceMode ? [] : null;
@@ -8537,6 +8893,7 @@ vec3 winGlow = vec3(0.0);
             for (let k = 0; k < 4; k++) {
               fB.push(b.seed, b.style, b.floorH, b.bayW);
               fTop.push(h);
+              fM.push(themeId, signId);
             }
             col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
             idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -8557,6 +8914,7 @@ vec3 winGlow = vec3(0.0);
                 for (let q = 0; q < 4; q++) {
                   fB.push(b.seed, b.style, b.floorH, b.bayW);
                   fTop.push(h);
+                  fM.push(themeId, signId);
                 }
                 col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
                 idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -8567,6 +8925,8 @@ vec3 winGlow = vec3(0.0);
                   i0: idx.length - 6,
                   n: 6,
                   on: 1,
+                  theme: themeId,
+                  sign: signId,
                   x0: Math.min(ax, bx),
                   x1: Math.max(ax, bx),
                   y0,
@@ -8754,11 +9114,61 @@ vec3 winGlow = vec3(0.0);
               roofBox(R, cc[0], h + 1, cc[1], ux, uz, 2.2, 1, 1.5, 0.55, 0.58, 0.6);
             }
           }
+          if (b.stage === 0 && inModelDistrict(b)) {
+            const lwR = Math.min(0.92, wallR + 0.16), lwG = Math.min(0.92, wallG + 0.16), lwB = Math.min(0.92, wallB + 0.16);
+            if (h > 4.8) {
+              let c1 = Pc(0, hz0);
+              roofBox(R, c1[0], h - 0.3, c1[1], ux, uz, hx0 + 0.18, 0.13, 0.17, lwR, lwG, lwB);
+              c1 = Pc(0, -hz0);
+              roofBox(R, c1[0], h - 0.3, c1[1], ux, uz, hx0 + 0.18, 0.13, 0.17, lwR * 0.94, lwG * 0.94, lwB * 0.94);
+              c1 = Pc(hx0, 0);
+              roofBox(R, c1[0], h - 0.3, c1[1], ux, uz, 0.17, 0.13, hz0 + 0.18, lwR, lwG, lwB);
+              c1 = Pc(-hx0, 0);
+              roofBox(R, c1[0], h - 0.3, c1[1], ux, uz, 0.17, 0.13, hz0 + 0.18, lwR * 0.94, lwG * 0.94, lwB * 0.94);
+            }
+            for (const s of [-1, 1]) {
+              const c2 = Pc(s * (hx0 + 0.06), -(hz0 + 0.06));
+              const dk = s > 0 ? 1 : 0.85;
+              roofBox(R, c2[0], h / 2, c2[1], ux, uz, 0.055, h / 2, 0.055, 0.22 * dk, 0.24 * dk, 0.26 * dk);
+            }
+            if (h > 4.6 && (st === 2 || st === 5 || st <= 1 && hsh(60) > 0.55)) {
+              const c3 = Pc(0, hz0 + 0.46);
+              const ac1 = hsh(61);
+              const awR = ac1 > 0.66 ? 0.68 : ac1 > 0.33 ? 0.16 : 0.82;
+              const awG = ac1 > 0.66 ? 0.2 : ac1 > 0.33 ? 0.42 : 0.64;
+              const awB = ac1 > 0.66 ? 0.16 : ac1 > 0.33 ? 0.62 : 0.22;
+              roofBox(R, c3[0], 3.3, c3[1], ux, uz, Math.min(hx0 * 0.82, 4.6), 0.08, 0.48, awR, awG, awB);
+            }
+            if (st <= 1 && h > 8) {
+              const nb = Math.min(2, Math.max(1, Math.floor((h - 4.6) / (b.floorH * 2))));
+              for (let k = 0; k < nb; k++) {
+                const by2 = 4.6 + b.floorH * (1 + k * 2);
+                if (by2 > h - 1.2) break;
+                const du = (hsh(70 + k) - 0.5) * hx0 * 1.1;
+                const c4 = Pc(du, hz0 + 0.42);
+                roofBox(R, c4[0], by2, c4[1], ux, uz, Math.min(hx0 * 0.42, 2.6), 0.1, 0.42, lwR * 0.96, lwG * 0.96, lwB * 0.96);
+                roofBox(R, c4[0], by2 + 0.42, c4[1], ux, uz, Math.min(hx0 * 0.42, 2.6), 0.36, 0.045, 0.66, 0.68, 0.7);
+              }
+            }
+            if (h > 6 && st !== 4) {
+              const nAc = 1 + Math.floor(hsh(80) * 2);
+              for (let k = 0; k < nAc; k++) {
+                const fy = 4.6 + b.floorH * (1 + k * 1.6);
+                if (fy > h - 0.8) break;
+                const du = (hsh(81 + k * 4) - 0.5) * hx0 * 1.35;
+                const side = hsh(82 + k * 4) > 0.5 ? 1 : -1;
+                const c5 = Pc(du, side * (hz0 + 0.22));
+                roofBox(R, c5[0], Math.min(fy, h - 1), c5[1], ux, uz, 0.52, 0.34, 0.22, 0.71, 0.73, 0.75);
+              }
+            }
+          }
         }
         if (b.isRect && (by > 0.25 || skirt > 0.4)) {
+          b._c5Skirt = +skirt.toFixed(2);
           const ux0 = b.ux, uz0 = b.uz, vx0 = -uz0, vz0 = ux0;
           const sk = skirt + 2.2, top0 = 0.45;
-          roofBox(R, b.rcx, (top0 - sk) / 2, b.rcz, ux0, uz0, b.hx0 + 0.28, (sk + top0) / 2, b.hz0 + 0.28, 0.36, 0.34, 0.31);
+          roofBox(R, b.rcx, (top0 - sk) / 2, b.rcz, ux0, uz0, b.hx0 + 0.28, (sk + top0) / 2, b.hz0 + 0.28, 0.5, 0.47, 0.42);
+          roofBox(R, b.rcx, top0 + 0.1, b.rcz, ux0, uz0, b.hx0 + 0.44, 0.14, b.hz0 + 0.44, 0.7, 0.67, 0.6);
         }
         if (P) {
           let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
@@ -8775,6 +9185,8 @@ vec3 winGlow = vec3(0.0);
             i0: rIdxStart,
             n: R.idx.length - rIdxStart,
             on: 1,
+            theme: -1,
+            sign: -1,
             x0: bx0,
             x1: bx1,
             y0: Math.max(0, h - 0.6),
@@ -8871,6 +9283,7 @@ vec3 winGlow = vec3(0.0);
       geo.setAttribute("aUv", new THREE2.Float32BufferAttribute(fUv.concat(new Float32Array(roofVerts * 2)), 2));
       geo.setAttribute("aB", new THREE2.Float32BufferAttribute(fB.concat(new Float32Array(roofVerts * 4)), 4));
       geo.setAttribute("aTop", new THREE2.Float32BufferAttribute(fTop.concat(new Float32Array(roofVerts)), 1));
+      geo.setAttribute("aM", new THREE2.Float32BufferAttribute(A.fM.concat(new Float32Array(roofVerts * 2)), 2));
       if (rpos.length) {
         geo.setAttribute("uv", new THREE2.Float32BufferAttribute(uv.concat(new Float32Array(roofVerts * 2)), 2));
         const totalIdx = [];
@@ -8914,6 +9327,7 @@ vec3 winGlow = vec3(0.0);
         facadeGeo.setAttribute("aUv", new THREE2.Float32BufferAttribute(A.fUv, 2));
         facadeGeo.setAttribute("aB", new THREE2.Float32BufferAttribute(A.fB, 4));
         facadeGeo.setAttribute("aTop", new THREE2.Float32BufferAttribute(A.fTop, 1));
+        facadeGeo.setAttribute("aM", new THREE2.Float32BufferAttribute(A.fM, 2));
         facadeGeo.setIndex(A.idx);
         facadeGeo.computeBoundingSphere();
       }
@@ -14920,10 +15334,10 @@ vec3 winGlow = vec3(0.0);
         if (cdParkRoad(r)) continue;
         const roadPieces = cdClipRoadOutsideLake(r.p);
         const inTun = r.tn && r.c <= 2 && r.w >= 6;
-        for (const rp of roadPieces) groups[r.c].push({ p: rp, w: r.w, col: ROAD_COL[r.c], y: 0.09 - r.c * 6e-3 });
+        for (const rp of roadPieces) groups[r.c].push({ p: rp, w: r.w, col: ROAD_COL[r.c], y: 0.09 - r.c * 6e-3, profile: r.c <= 2 && r.w >= 6 && !r.b && !r.tn });
         if (inTun) continue;
-        if (r.c <= 1 && r.w >= 6) for (const rp of roadPieces) walks.push({ p: rp, w: r.w + (r.c === 0 ? 3.4 : 2.6), col: [70, 70, 67], y: 0.052 });
-        else if (r.c === 2 && r.w >= 4.5) for (const rp of roadPieces) walks.push({ p: rp, w: r.w + 1.8, col: [64, 64, 61], y: 0.052 });
+        if (r.c <= 1 && r.w >= 6) for (const rp of roadPieces) walks.push({ p: rp, w: r.w + (r.c === 0 ? 3.4 : 2.6), col: [206, 202, 190], y: 0.052 });
+        else if (r.c === 2 && r.w >= 4.5) for (const rp of roadPieces) walks.push({ p: rp, w: r.w + 1.8, col: [192, 188, 176], y: 0.052 });
       }
       for (let c = 0; c < 4; c++) {
         if (!groups[c].length) continue;
@@ -14935,12 +15349,75 @@ vec3 winGlow = vec3(0.0);
         getScene().add(m);
       }
       if (walks.length) {
-        const g = buildRibbonGeometry2(walks, 0.052, false, true);
-        const m = layerize(new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ vertexColors: true })), LAYER.walk);
+        const g = buildRibbonGeometry2(walks, 0.052, true, true);
+        const walkTex = makeRoadTexture(3);
+        const m = layerize(new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ vertexColors: true, map: walkTex })), LAYER.walk);
         m.name = "walk";
         m.frustumCulled = false;
         m.receiveShadow = true;
         getScene().add(m);
+      }
+      {
+        const cpos = [], cnor = [], ccol = [], cidx = [];
+        const addQ = (a, b, c, d, nx, ny, nz, r, g, b0) => {
+          const tri = (p0, p1, p2) => {
+            const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+            const vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+            const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+            const ps = cx * nx + cy * ny + cz * nz >= 0 ? [p0, p1, p2] : [p0, p2, p1];
+            const i0 = cpos.length / 3;
+            for (const q of ps) {
+              cpos.push(q[0], q[1], q[2]);
+              cnor.push(nx, ny, nz);
+              ccol.push(r, g, b0);
+            }
+            cidx.push(i0, i0 + 1, i0 + 2);
+          };
+          tri(a, b, c);
+          tri(a, c, d);
+        };
+        const dcx = MODEL_DISTRICT.cx, dcz = MODEL_DISTRICT.cz, dr2 = MODEL_DISTRICT.r * MODEL_DISTRICT.r;
+        let curbSegs = 0;
+        for (const r of DATA.roads) {
+          if (r.b || r.tn || r.c > 2 || r.w < 5.5 || cdParkRoad(r)) continue;
+          const p = r.p, n = p.length >> 1;
+          for (let i = 0; i < n - 1; i++) {
+            const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
+            const mx = (x1 + x2) * 0.5, mz = (z1 + z2) * 0.5;
+            const ddx = mx - dcx, ddz = mz - dcz;
+            if (ddx * ddx + ddz * ddz > dr2) continue;
+            const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz);
+            if (L < 0.6) continue;
+            const ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+            const hw = r.w * 0.5 + 0.03;
+            for (const sd of [-1, 1]) {
+              const o0 = sd * hw, o1 = sd * (hw + 0.24);
+              const ax1 = x1 + nx * o0, az1 = z1 + nz * o0, ax2 = x2 + nx * o0, az2 = z2 + nz * o0;
+              const bx1 = x1 + nx * o1, bz1 = z1 + nz * o1, bx2 = x2 + nx * o1, bz2 = z2 + nz * o1;
+              const tA1 = terrSample(ax1, az1) + 0.152, tA2 = terrSample(ax2, az2) + 0.152;
+              const tB1 = terrSample(bx1, bz1) + 0.152, tB2 = terrSample(bx2, bz2) + 0.152;
+              addQ([ax1, tA1, az1], [ax2, tA2, az2], [bx2, tB2, bz2], [bx1, tB1, bz1], 0, 1, 0, 0.8, 0.795, 0.77);
+              const gB1 = terrSample(bx1, bz1) - 0.14, gB2 = terrSample(bx2, bz2) - 0.14;
+              addQ([bx1, tB1, bz1], [bx2, tB2, bz2], [bx2, gB2, bz2], [bx1, gB1, bz1], nx * sd, 0, nz * sd, 0.66, 0.655, 0.63);
+            }
+            curbSegs++;
+          }
+        }
+        let curbTris = 0;
+        if (cidx.length) {
+          const cg = new THREE2.BufferGeometry();
+          cg.setAttribute("position", new THREE2.Float32BufferAttribute(cpos, 3));
+          cg.setAttribute("normal", new THREE2.Float32BufferAttribute(cnor, 3));
+          cg.setAttribute("color", new THREE2.Float32BufferAttribute(ccol, 3));
+          cg.setIndex(cidx);
+          const cm = new THREE2.Mesh(cg, new THREE2.MeshLambertMaterial({ vertexColors: true, side: THREE2.DoubleSide }));
+          cm.name = "road-curbs";
+          cm.frustumCulled = false;
+          cm.receiveShadow = true;
+          getScene().add(cm);
+          curbTris = cidx.length / 3;
+        }
+        window.__zgC9Road = { curbs: { segs: curbSegs, tris: curbTris }, walks: { items: walks.length, textured: true } };
       }
       if (DATA.rails.length) {
         const rails = DATA.rails.map((r) => ({ p: r.p, w: 3.2, col: [46, 50, 56], y: 0.1 }));
@@ -14950,6 +15427,158 @@ vec3 winGlow = vec3(0.0);
         m.frustumCulled = false;
         getScene().add(m);
       }
+    }
+    function buildC5Structures() {
+      const pos = [], nor = [], col = [], idx = [];
+      const emitQuad = (a, b, c, d, nx, ny, nz, r, g, b0) => {
+        const tri = (p0, p1, p2) => {
+          const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+          const vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+          const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+          const ps = cx * nx + cy * ny + cz * nz >= 0 ? [p0, p1, p2] : [p0, p2, p1];
+          const i0 = pos.length / 3;
+          for (const q of ps) {
+            pos.push(q[0], q[1], q[2]);
+            nor.push(nx, ny, nz);
+            col.push(r, g, b0);
+          }
+          idx.push(i0, i0 + 1, i0 + 2);
+        };
+        tri(a, b, c);
+        tri(a, c, d);
+      };
+      const dcx = MODEL_DISTRICT.cx, dcz = MODEL_DISTRICT.cz, dr2 = MODEL_DISTRICT.r * MODEL_DISTRICT.r;
+      let walls = 0, flights = 0, treads = 0, maxBank = 0, maxLenSlope = 0, sideFlights = 0, sideTreads = 0;
+      let sampleWall = null, sampleSteps = null;
+      const stoneA = [0.43, 0.4, 0.35], stoneB = [0.53, 0.5, 0.44], stoneCap = [0.62, 0.59, 0.52];
+      for (const r of DATA.roads) {
+        if (r.b || r.tn || r.c > 2 || r.w < 5.5 || cdParkRoad(r)) continue;
+        const p = r.p, n = p.length >> 1;
+        const walkOut = r.w * 0.5 + (r.c === 0 ? 1.7 : r.c === 1 ? 1.3 : 0.9);
+        const offIn = r.w * 0.5 + 0.24;
+        let acc = 0, lastFlight = -1e9, lastSideStep = -1e9;
+        for (let i = 0; i < n - 1; i++) {
+          const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
+          const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz);
+          if (L < 0.8) {
+            continue;
+          }
+          const mx = (x1 + x2) * 0.5, mz = (z1 + z2) * 0.5;
+          const ddx = mx - dcx, ddz = mz - dcz;
+          const inDist = ddx * ddx + ddz * ddz <= dr2;
+          const ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+          const yC1 = terrSample(x1, z1), yC2 = terrSample(x2, z2);
+          const segSlope = Math.abs(yC2 - yC1) / L;
+          if (inDist && segSlope > maxLenSlope) maxLenSlope = segSlope;
+          if (inDist) {
+            let bestSd = 0, bestDh = 0, bestOuter = null;
+            const wallOff = r.w * 0.5 + 0.3;
+            for (const sd of [-1, 1]) {
+              const ox1 = x1 + nx * sd * walkOut, oz1 = z1 + nz * sd * walkOut;
+              const ox2 = x2 + nx * sd * walkOut, oz2 = z2 + nz * sd * walkOut;
+              const yo1 = terrSample(ox1, oz1), yo2 = terrSample(ox2, oz2);
+              const dh = (yo1 + yo2 - (yC1 + yC2)) * 0.5;
+              if (Math.abs(dh) >= 1.15) {
+                const top1 = Math.max(yC1 + 0.25, yo1 + 0.22) + Math.max(0, dh) * 0.55;
+                const top2 = Math.max(yC2 + 0.25, yo2 + 0.22) + Math.max(0, dh) * 0.55;
+                const bot1 = Math.min(yC1 - 0.22, yo1 - 0.28), bot2 = Math.min(yC2 - 0.22, yo2 - 0.28);
+                if (top1 - bot1 > 0.8 && top2 - bot2 > 0.8) {
+                  const wx1 = x1 + nx * sd * wallOff, wz1 = z1 + nz * sd * wallOff;
+                  const wx2 = x2 + nx * sd * wallOff, wz2 = z2 + nz * sd * wallOff;
+                  emitQuad([wx1, top1, wz1], [wx2, top2, wz2], [wx2, bot2, wz2], [wx1, bot1, wz1], nx * sd, 0, nz * sd, stoneA[0], stoneA[1], stoneA[2]);
+                  const ix1 = wx1 - nx * sd * 0.22, iz1 = wz1 - nz * sd * 0.22;
+                  const ix2 = wx2 - nx * sd * 0.22, iz2 = wz2 - nz * sd * 0.22;
+                  emitQuad([ix1, top1 + 0.08, iz1], [ix2, top2 + 0.08, iz2], [wx2, top2 + 0.08, wz2], [wx1, top1 + 0.08, wz1], 0, 1, 0, stoneCap[0], stoneCap[1], stoneCap[2]);
+                  walls++;
+                  if (!sampleWall) {
+                    const qx = (wx1 + wx2) * 0.5, qz = (wz1 + wz2) * 0.5;
+                    sampleWall = { bank: [+qx.toFixed(1), +terrSample(qx, qz).toFixed(1), +qz.toFixed(1)], road: [+mx.toFixed(1), +terrSample(mx, mz).toFixed(1), +mz.toFixed(1)], heightM: +dh.toFixed(2), top: +top1.toFixed(2), bot: +bot1.toFixed(2), yo: +yo1.toFixed(2), yc: +yC1.toFixed(2) };
+                  }
+                  if (Math.abs(dh) > maxBank) maxBank = Math.abs(dh);
+                }
+              }
+              if (Math.abs(dh) > Math.abs(bestDh)) {
+                bestDh = dh;
+                bestSd = sd;
+                bestOuter = [ox1, oz1, ox2, oz2, yo1, yo2];
+              }
+            }
+            if (bestSd && Math.abs(bestDh) >= 1.3 && acc - lastFlight >= 22 && L >= 2.2) {
+              const yIn = terrSample(mx + nx * bestSd * offIn, mz + nz * bestSd * offIn) + 0.14;
+              const yOut = terrSample(mx + nx * bestSd * walkOut, mz + nz * bestSd * walkOut) + 0.14;
+              const totalRise = yOut - yIn;
+              if (Math.abs(totalRise) >= 0.8) {
+                const nSteps = Math.max(3, Math.min(7, Math.round(Math.abs(totalRise) / 0.32)));
+                const rise = totalRise / nSteps;
+                const hw = 0.66;
+                const P = (off, tan, yy) => [mx + nx * bestSd * off + ux * tan, yy, mz + nz * bestSd * off + uz * tan];
+                for (let k = 0; k < nSteps; k++) {
+                  const oA = offIn + (walkOut - offIn) * (k / nSteps);
+                  const oB = offIn + (walkOut - offIn) * ((k + 1) / nSteps);
+                  const yPrev = yIn + k * rise;
+                  const yT = yIn + (k + 1) * rise;
+                  emitQuad(P(oA, -hw, yT), P(oB, -hw, yT), P(oB, hw, yT), P(oA, hw, yT), 0, 1, 0, stoneB[0], stoneB[1], stoneB[2]);
+                  emitQuad(P(oA, -hw, yPrev), P(oA, -hw, yT), P(oA, hw, yT), P(oA, hw, yPrev), -nx * bestSd, 0, -nz * bestSd, stoneA[0], stoneA[1], stoneA[2]);
+                  treads++;
+                }
+                flights++;
+                if (!sampleSteps) sampleSteps = { steps: [+mx.toFixed(1), +terrSample(mx, mz).toFixed(1), +mz.toFixed(1)], road: [+(mx + nx * bestSd * offIn).toFixed(1), +terrSample(mx + nx * bestSd * offIn, mz + nz * bestSd * offIn).toFixed(1), +(mz + nz * bestSd * offIn).toFixed(1)] };
+                lastFlight = acc;
+              }
+            }
+            if (r.c <= 1 && segSlope >= 0.065 && acc - lastSideStep >= 14) {
+              const nSt = Math.max(3, Math.min(6, Math.round(Math.abs(yC2 - yC1) / 0.22))) || 3;
+              const totalRun = Math.min(L * 0.72, nSt * 0.62);
+              const run = totalRun / nSt;
+              const s0 = (L - totalRun) * 0.5;
+              const offS = r.w * 0.5 + 0.74;
+              const pp0x = x1 + ux * s0 + nx * offS, pp0z = z1 + uz * s0 + nz * offS;
+              const pp1x = x1 + ux * (s0 + totalRun) + nx * offS, pp1z = z1 + uz * (s0 + totalRun) + nz * offS;
+              const ySt = terrSample(pp0x, pp0z) + 0.26, yEn = terrSample(pp1x, pp1z) + 0.26;
+              const rise = (yEn - ySt) / nSt;
+              if (Math.abs(yEn - ySt) >= 0.35) {
+                const hw2 = 0.58;
+                const ptS = (dist, tan, yy) => [pp0x + ux * dist + nx * tan, yy, pp0z + uz * dist + nz * tan];
+                for (let k = 0; k < nSt; k++) {
+                  const dA = k * run, dB = (k + 1) * run;
+                  const yPrev = ySt + k * rise, yTop = ySt + (k + 1) * rise;
+                  emitQuad(ptS(dA, -hw2, yTop), ptS(dB, -hw2, yTop), ptS(dB, hw2, yTop), ptS(dA, hw2, yTop), 0, 1, 0, stoneB[0], stoneB[1], stoneB[2]);
+                  const rS = rise >= 0 ? -1 : 1;
+                  emitQuad(ptS(dA, -hw2, yPrev - 0.2), ptS(dA, -hw2, yTop), ptS(dA, hw2, yTop), ptS(dA, hw2, yPrev - 0.2), ux * rS, 0, uz * rS, stoneA[0], stoneA[1], stoneA[2]);
+                  sideTreads++;
+                }
+                sideFlights++;
+                if (!sampleSteps) {
+                  const sx2 = (pp0x + pp1x) * 0.5, sz2 = (pp0z + pp1z) * 0.5;
+                  sampleSteps = { steps: [+sx2.toFixed(1), +terrSample(sx2, sz2).toFixed(1), +sz2.toFixed(1)], road: [+mx.toFixed(1), +terrSample(mx, mz).toFixed(1), +mz.toFixed(1)] };
+                }
+                lastSideStep = acc;
+              }
+            }
+          }
+          acc += L;
+        }
+      }
+      const tris = idx.length / 3;
+      if (tris > 0) {
+        const g = new THREE2.BufferGeometry();
+        g.setAttribute("position", new THREE2.Float32BufferAttribute(pos, 3));
+        g.setAttribute("normal", new THREE2.Float32BufferAttribute(nor, 3));
+        g.setAttribute("color", new THREE2.Float32BufferAttribute(col, 3));
+        g.setIndex(idx);
+        const m = new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ vertexColors: true, side: THREE2.DoubleSide }));
+        m.name = "c5-groundworks";
+        m.frustumCulled = false;
+        m.receiveShadow = true;
+        m.castShadow = true;
+        getScene().add(m);
+      }
+      window.__zgC5 = {
+        retaining: { walls, tris: walls * 4, maxBankM: +maxBank.toFixed(2), sample: sampleWall },
+        steps: { flights, treads, sideFlights, sideTreads, tris: (treads + sideTreads) * 4, sample: sampleSteps },
+        roadGradeMaxPct: +(maxLenSlope * 100).toFixed(1),
+        terrain: "terrainHi"
+      };
     }
     function buildBridges() {
       BR.reset();
@@ -15464,6 +16093,39 @@ vec3 winGlow = vec3(0.0);
         m.frustumCulled = false;
         getScene().add(m);
       }
+      {
+        let lakeArea = 0, cdLake2 = 0, cdLakeCount = 0;
+        const cdP = cdPark();
+        for (const w of DATA.water) {
+          const p = w.p;
+          let a = 0;
+          for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) a += p[j] * p[i + 1] - p[i] * p[j + 1];
+          a = Math.abs(a / 2);
+          lakeArea += a;
+          let inCd = _cdPin(-3737, 531, _cdRingFrom(p));
+          if (!inCd && cdP) {
+            for (let i = 0; i < p.length; i += 2) if (_cdPin(p[i], p[i + 1], cdP.ring)) {
+              inCd = true;
+              break;
+            }
+          }
+          if (inCd) {
+            cdLake2 += a;
+            cdLakeCount++;
+          }
+        }
+        let riverLen = 0;
+        for (const w of DATA.waters) {
+          const p = w.p;
+          for (let i = 2; i < p.length; i += 2) riverLen += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]);
+        }
+        window.__zgC6 = {
+          river: { ways: DATA.waters.length, centerlineM: Math.round(riverLen), material: "MeshPhong+ripple", colorBand: "edge-shallow" },
+          lakes: { polygons: DATA.water.length, areaM2: Math.round(lakeArea), caidengLakeM2: Math.round(cdLake2), caidengLakePolys: cdLakeCount, caidengLake: cdLake2 > 0 },
+          singleLayer: { polygons: DATA.water.length, ribbons: DATA.waters.length, rule: "waterYFor lift + ribbon clipped inside polygons", clippedSegments: window.__zgC6River ? window.__zgC6River.clipped : 0 },
+          ribbon: window.__zgC6River || null
+        };
+      }
       const greenMat = new THREE2.MeshLambertMaterial({ map: makeGreenTexture(), vertexColors: true, side: THREE2.DoubleSide });
       const addGreen = (list, y, colorFn, name) => {
         const m = buildConformalPolygons2(list, y, colorFn, greenMat);
@@ -15523,7 +16185,7 @@ vec3 winGlow = vec3(0.0);
       stat.cullers = chunkCuller && chunkCuller.count ? chunkCuller.count() : 0;
       return stat;
     }
-    return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, chunkStaticScene, getWaterMat: () => waterMat, layerOffset, layerClipBias, setLayerBias, getLayerBias: () => biasMode };
+    return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, buildC5Structures, chunkStaticScene, getWaterMat: () => waterMat, layerOffset, layerClipBias, setLayerBias, getLayerBias: () => biasMode };
   }
 
   // src/render/instanced-batch.js
@@ -15608,7 +16270,7 @@ vec3 winGlow = vec3(0.0);
   }
 
   // src/world/scenery.js
-  function createScenery({ THREE: THREE2, DATA, LM, TAU, terrSample, groundH, buildingAt, pointInPoly: pointInPoly2, isInWater, BR, bridgeDeckAt, TN_SEGS, inTunnel, getQuality, getScene, getState, getPlayer, TIME_MODES, makeCanvas, makeGlowTexture, makeBeamTexture, knockLamp, LAMPS }) {
+  function createScenery({ THREE: THREE2, DATA, LM, TAU, terrSample, groundH, buildingAt, pointInPoly: pointInPoly2, isInWater, BR, bridgeDeckAt, TN_SEGS, inTunnel, getQuality, getScene, getState, getPlayer, TIME_MODES, makeCanvas, makeGlowTexture, makeBeamTexture, signAtlas, knockLamp, LAMPS }) {
     let lampGlowMat = null, lampMeshes = null, lampPoolMat = null, lampPoolMesh = null;
     let headConeGeo = null, headPoolGeo = null, headConeMat = null, headPoolMat = null;
     const carLights = [];
@@ -15790,6 +16452,255 @@ vec3 winGlow = vec3(0.0);
         }
         lampPoolMesh.instanceMatrix.needsUpdate = true;
         getScene().add(lampPoolMesh);
+      }
+      {
+        const dcx = MODEL_DISTRICT.cx, dcz = MODEL_DISTRICT.cz, dr = MODEL_DISTRICT.r + 12;
+        const inDist = (x, z) => (x - dcx) * (x - dcx) + (z - dcz) * (z - dcz) <= dr * dr;
+        const freeSpot = (x, z, rad) => {
+          if (!inDist(x, z)) return false;
+          if (buildingAt(x, z) || isInWater(x, z)) return false;
+          if (TN_SEGS.length && inTunnel(x, z)) return false;
+          if (BR.count && bridgeDeckAt(x, z) > terrSample(x, z) + 0.25) return false;
+          for (const lm of LM) if ((lm.x - x) ** 2 + (lm.z - z) ** 2 < rad * rad) return false;
+          return true;
+        };
+        const fpos = [], fnor = [], fcol = [], fidx = [];
+        const spos = [], snor = [], suv = [], sidx = [];
+        const stpos = [], stnor = [], stuv = [], stidx = [];
+        const emitTri = (pos, nor, col2, idx, a, b, c2, nx, ny, nz, r, g, b0) => {
+          const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+          const vx = c2[0] - a[0], vy = c2[1] - a[1], vz = c2[2] - a[2];
+          const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+          const ps = cx * nx + cy * ny + cz * nz >= 0 ? [a, b, c2] : [a, c2, b];
+          const i0 = pos.length / 3;
+          for (const q of ps) {
+            pos.push(q[0], q[1], q[2]);
+            nor.push(nx, ny, nz);
+            if (col2) col2.push(r, g, b0);
+          }
+          idx.push(i0, i0 + 1, i0 + 2);
+        };
+        const emitFQuad = (a, b, c2, d, nx, ny, nz, r, g, b0) => {
+          emitTri(fpos, fnor, fcol, fidx, a, b, c2, nx, ny, nz, r, g, b0);
+          emitTri(fpos, fnor, fcol, fidx, a, c2, d, nx, ny, nz, r, g, b0);
+        };
+        const emitBoard = (cx, cy, cz, rx2, rz2, wv, hv, nx, ny, nz, uL, uR, vT, vB) => {
+          const hw = wv * 0.5, hh = hv * 0.5;
+          const A = [cx - rx2 * hw, cy - hh, cz - rz2 * hw], B = [cx + rx2 * hw, cy - hh, cz + rz2 * hw];
+          const C = [cx + rx2 * hw, cy + hh, cz + rz2 * hw], D2 = [cx - rx2 * hw, cy + hh, cz - rz2 * hw];
+          const add = (p0, q0, p1, q1, u0, v0, u1, v1) => {
+            const base = spos.length / 3;
+            spos.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], q1[0], q1[1], q1[2], q0[0], q0[1], q0[2]);
+            for (let k = 0; k < 4; k++) snor.push(nx, ny, nz);
+            suv.push(u0, v0, u1, v0, u1, v1, u0, v1);
+            sidx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+          };
+          add(A, D2, B, C, uL, vB, uR, vT);
+        };
+        const emitBox = (cx, y0, cz, ux, uz, hu, hy, hv, colTop, colSide) => {
+          const vx = -uz, vz = ux;
+          const L = (sx, dy, sv) => [cx + ux * sx * hu + vx * sv * hv, y0 + dy, cz + uz * sx * hu + vz * sv * hv];
+          emitFQuad(L(-1, 2 * hy, 1), L(1, 2 * hy, 1), L(1, 2 * hy, -1), L(-1, 2 * hy, -1), 0, 1, 0, colTop[0], colTop[1], colTop[2]);
+          emitFQuad(L(-1, 2 * hy, 1), L(-1, 0, 1), L(1, 0, 1), L(1, 2 * hy, 1), vx, 0, vz, colSide[0], colSide[1], colSide[2]);
+          emitFQuad(L(1, 2 * hy, -1), L(1, 0, -1), L(-1, 0, -1), L(-1, 2 * hy, -1), -vx, 0, -vz, colSide[0] * 0.92, colSide[1] * 0.92, colSide[2] * 0.92);
+          emitFQuad(L(1, 2 * hy, 1), L(1, 0, 1), L(1, 0, -1), L(1, 2 * hy, -1), ux, 0, uz, colSide[0] * 0.96, colSide[1] * 0.96, colSide[2] * 0.96);
+          emitFQuad(L(-1, 2 * hy, -1), L(-1, 0, -1), L(-1, 0, 1), L(-1, 2 * hy, 1), -ux, 0, -uz, colSide[0] * 0.86, colSide[1] * 0.86, colSide[2] * 0.86);
+        };
+        const tileUV = (ti, cols, rows) => {
+          const c0 = ti % cols, r0 = Math.floor(ti / cols);
+          return [c0 / cols + 4e-3, (c0 + 1) / cols - 4e-3, 1 - r0 / rows - 4e-3, 1 - (r0 + 1) / rows + 4e-3];
+        };
+        const roadNames = [];
+        for (const r of DATA.roads) {
+          if (!r.n || r.c > 2 || r.w < 5.5 || r.b || r.tn) continue;
+          if (roadNames.includes(r.n)) continue;
+          const p = r.p;
+          let ok = false;
+          for (let i = 0; i < p.length; i += 2) if (inDist(p[i], p[i + 1])) {
+            ok = true;
+            break;
+          }
+          if (ok) roadNames.push(r.n);
+          if (roadNames.length >= 8) break;
+        }
+        let streetSignTex = null;
+        const nameIdx = (n) => {
+          const i = roadNames.indexOf(n);
+          return i >= 0 ? i : -1;
+        };
+        if (roadNames.length) {
+          const CW = 256, CH = 128, cv = makeCanvas(1024, 512), x = cv.getContext("2d");
+          x.fillStyle = "#eef2f5";
+          x.fillRect(0, 0, 1024, 512);
+          for (let i = 0; i < roadNames.length; i++) {
+            const ox = i % 4 * CW, oy = Math.floor(i / 4) * CH;
+            x.fillStyle = "#1b4d86";
+            x.fillRect(ox + 4, oy + 4, CW - 8, CH - 8);
+            x.strokeStyle = "#f2f6fa";
+            x.lineWidth = 4;
+            x.strokeRect(ox + 10, oy + 10, CW - 20, CH - 20);
+            x.fillStyle = "#ffffff";
+            x.textAlign = "center";
+            x.textBaseline = "middle";
+            const nm = roadNames[i].length > 7 ? roadNames[i].slice(0, 7) : roadNames[i];
+            x.font = (nm.length > 5 ? "800 34px " : "800 42px ") + '"Microsoft YaHei UI","PingFang SC",sans-serif';
+            x.fillText(nm, ox + CW / 2, oy + 52);
+            x.fillStyle = "#d7e4f0";
+            x.font = '600 20px "Microsoft YaHei UI",sans-serif';
+            x.fillText("MODEL DISTRICT \xB7 \u6A21\u8303\u8857\u533A", ox + CW / 2, oy + 96);
+          }
+          streetSignTex = new THREE2.CanvasTexture(cv);
+          streetSignTex.anisotropy = 8;
+          streetSignTex.generateMipmaps = true;
+          streetSignTex.minFilter = THREE2.LinearMipmapLinearFilter;
+        }
+        let benches = 0, bins = 0, busStops = 0, streetSigns = 0, landmarkPlates = 0;
+        let sampleBench = null, sampleBus = null, sampleStreetSign = null;
+        const wood = [0.52, 0.35, 0.2], metal = [0.17, 0.19, 0.21], concrete = [0.62, 0.6, 0.56], binGreen = [0.16, 0.38, 0.27], meshDark = [0.1, 0.12, 0.14];
+        for (const r of DATA.roads) {
+          if (!r.n || r.c > 2 || r.w < 5.5 || r.b || r.tn) continue;
+          const p = r.p, n = p.length >> 1;
+          const off = r.w * 0.5 + (r.c === 0 ? 1.55 : 1.3);
+          let acc = 0, side = 1, busAcc = 0, signAcc = 0, binSide = -1;
+          for (let i = 0; i < n - 1; i++) {
+            const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
+            const len = Math.hypot(x2 - x1, z2 - z1);
+            if (len < 1) continue;
+            const ux = (x2 - x1) / len, uz = (z2 - z1) / len, nx2 = -uz, nz2 = ux;
+            const step = 34;
+            let d = step - acc;
+            while (d < len) {
+              const t = d / len, cx = x1 + (x2 - x1) * t, cz = z1 + (z2 - z1) * t;
+              const bx = cx + nx2 * side * off, bz = cz + nz2 * side * off;
+              if (benches < 240 && r.c <= 1 && freeSpot(bx, bz, 22)) {
+                const by = groundH(bx, bz);
+                const sx = nx2 * side, sz = nz2 * side;
+                emitBox(bx, by, bz, ux, uz, 0.82, 0.06, 0.25, wood, wood);
+                emitBox(bx + sx * 0.24, by, bz + sz * 0.24, ux, uz, 0.82, 0.46, 0.05, wood, wood);
+                emitBox(bx - ux * 0.66, by, bz - uz * 0.66, ux, uz, 0.05, 0.24, 0.24, metal, metal);
+                emitBox(bx + ux * 0.66, by, bz + uz * 0.66, ux, uz, 0.05, 0.24, 0.24, metal, metal);
+                if (!sampleBench) sampleBench = [+bx.toFixed(1), +by.toFixed(1), +bz.toFixed(1)];
+                benches++;
+              }
+              const gx = cx + nx2 * binSide * (r.w * 0.5 + 0.62), gz = cz + nz2 * binSide * (r.w * 0.5 + 0.62);
+              if (bins < 320 && freeSpot(gx, gz, 16)) {
+                const gy = groundH(gx, gz);
+                emitBox(gx, gy, gz, ux, uz, 0.23, 0.42, 0.23, metal, binGreen);
+                emitBox(gx, gy + 0.84, gz, ux, uz, 0.26, 0.05, 0.26, meshDark, meshDark);
+                bins++;
+              }
+              d += step;
+            }
+            acc = (acc + len) % 34;
+            if (r.c <= 1 && r.w >= 8) {
+              let bd = 130 - busAcc;
+              while (bd < len && busStops < 64) {
+                const t = bd / len, cx = x1 + (x2 - x1) * t, cz = z1 + (z2 - z1) * t;
+                const ox = cx + nx2 * side * (r.w * 0.5 + 1.25), oz = cz + nz2 * side * (r.w * 0.5 + 1.25);
+                if (freeSpot(ox, oz, 24)) {
+                  const gy = groundH(ox, oz);
+                  emitBox(ox, gy, oz, ux, uz, 0.06, 1.4, 0.06, metal, metal);
+                  emitBox(ox, gy, oz, ux, uz, 1.6, 0.05, 0.72, [0.3, 0.34, 0.38], metal);
+                  for (const s2 of [-1, 1]) emitBox(ox + ux * s2 * 1.45, gy, oz + uz * s2 * 1.45, ux, uz, 0.05, 1.27, 0.05, metal, metal);
+                  emitBox(ox - nx2 * side * 0.42, gy, oz - nz2 * side * 0.42, ux, uz, 1.45, 0.05, 0.22, wood, metal);
+                  const ti = 10 + busStops % 4;
+                  const uv4 = tileUV(ti, 4, 4);
+                  const pnx = -nx2 * side, pnz = -nz2 * side;
+                  emitBoard(ox + pnx * 0.33, gy + 2.05, oz + pnz * 0.33, -ux, -uz, 2, 0.5, pnx, 0, pnz, uv4[0], uv4[1], uv4[2], uv4[3]);
+                  if (!sampleBus) sampleBus = { at: [+ox.toFixed(1), +gy.toFixed(1), +oz.toFixed(1)], road: [+cx.toFixed(1), +groundH(cx, cz).toFixed(1), +cz.toFixed(1)], rid: r.n, sign: ["\u5F69\u706F\u516C\u56ED\u7AD9", "\u81EA\u6D41\u4E95\u8001\u8857\u7AD9", "\u6A80\u6728\u6797\u7AD9", "\u4E94\u661F\u8857\u7AD9"][busStops % 4] };
+                  busStops++;
+                }
+                bd += 130;
+              }
+              busAcc = (busAcc + len) % 130;
+            }
+            if (streetSignTex && roadNames.length) {
+              let sd = 170 - signAcc;
+              while (sd < len && streetSigns < 72) {
+                const t = sd / len, cx = x1 + (x2 - x1) * t, cz = z1 + (z2 - z1) * t;
+                const sgn = -side;
+                const ox = cx + nx2 * sgn * (r.w * 0.5 + 1.05), oz = cz + nz2 * sgn * (r.w * 0.5 + 1.05);
+                const ni = nameIdx(r.n);
+                if (ni >= 0 && freeSpot(ox, oz, 18)) {
+                  const gy = groundH(ox, oz);
+                  emitBox(ox, gy, oz, ux, uz, 0.045, 1.18, 0.045, metal, metal);
+                  const uvs = tileUV(ni, 4, 2);
+                  const hw = 0.5, hh = 0.25;
+                  const P0 = [ox - nx2 * hw, gy + 2.22 - hh, oz - nz2 * hw], P1 = [ox + nx2 * hw, gy + 2.22 - hh, oz + nz2 * hw];
+                  const P2 = [ox + nx2 * hw, gy + 2.22 + hh, oz + nz2 * hw], P3 = [ox - nx2 * hw, gy + 2.22 + hh, oz - nz2 * hw];
+                  const b0 = stpos.length / 3;
+                  stpos.push(P0[0], P0[1], P0[2], P1[0], P1[1], P1[2], P2[0], P2[1], P2[2], P3[0], P3[1], P3[2]);
+                  for (let k = 0; k < 4; k++) stnor.push(-uz, 0, ux);
+                  stuv.push(uvs[0], uvs[3], uvs[1], uvs[3], uvs[1], uvs[2], uvs[0], uvs[2]);
+                  stidx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+                  if (!sampleStreetSign) sampleStreetSign = { at: [+ox.toFixed(1), +gy.toFixed(1), +oz.toFixed(1)], name: r.n };
+                  streetSigns++;
+                }
+                sd += 170;
+              }
+              signAcc = (signAcc + len) % 170;
+            }
+            side = -side;
+          }
+        }
+        for (const lm of LM) {
+          if (landmarkPlates >= 2) break;
+          let ti = -1;
+          if (lm.id === "caideng") ti = 15;
+          else if (lm.id === "zilaostreet") ti = 14;
+          if (ti < 0) continue;
+          let placed = false;
+          for (const a of [0, 0.9, -0.9, 1.8, -1.8]) {
+            const x = lm.x + Math.cos(a) * 32, z = lm.z + Math.sin(a) * 32;
+            if (!inDist(x, z) || buildingAt(x, z) || isInWater(x, z)) continue;
+            const gy = groundH(x, z);
+            const ux = -Math.sin(a), uz = Math.cos(a), nx2 = -uz, nz2 = ux;
+            emitBox(x, gy, z, ux, uz, 0.08, 1.55, 0.08, metal, metal);
+            emitBox(x, gy, z, nx2, nz2, 1.05, 0.1, 0.3, concrete, concrete);
+            const uv4 = tileUV(ti, 4, 4);
+            emitBoard(x, gy + 2.42, z, ux, uz, 1.7, 0.44, nx2, 0, nz2, uv4[0], uv4[1], uv4[2], uv4[3]);
+            landmarkPlates++;
+            placed = true;
+            break;
+          }
+          if (placed) continue;
+        }
+        const fTris = fidx.length / 3;
+        if (fTris > 0) {
+          const g = new THREE2.BufferGeometry();
+          g.setAttribute("position", new THREE2.Float32BufferAttribute(fpos, 3));
+          g.setAttribute("normal", new THREE2.Float32BufferAttribute(fnor, 3));
+          g.setAttribute("color", new THREE2.Float32BufferAttribute(fcol, 3));
+          g.setIndex(fidx);
+          const m = new THREE2.Mesh(g, new THREE2.MeshLambertMaterial({ vertexColors: true, side: THREE2.DoubleSide }));
+          m.name = "c7-furniture";
+          m.frustumCulled = false;
+          m.receiveShadow = true;
+          getScene().add(m);
+        }
+        if (sidx.length && signAtlas) {
+          const g = new THREE2.BufferGeometry();
+          g.setAttribute("position", new THREE2.Float32BufferAttribute(spos, 3));
+          g.setAttribute("normal", new THREE2.Float32BufferAttribute(snor, 3));
+          g.setAttribute("uv", new THREE2.Float32BufferAttribute(suv, 2));
+          g.setIndex(sidx);
+          const m = new THREE2.Mesh(g, tagMaterial(new THREE2.MeshLambertMaterial({ map: signAtlas, side: THREE2.DoubleSide }), MATERIAL_IDS.SCENERY));
+          m.name = "c7-signs";
+          m.frustumCulled = false;
+          getScene().add(m);
+        }
+        if (stidx.length && streetSignTex) {
+          const g = new THREE2.BufferGeometry();
+          g.setAttribute("position", new THREE2.Float32BufferAttribute(stpos, 3));
+          g.setAttribute("normal", new THREE2.Float32BufferAttribute(stnor, 3));
+          g.setAttribute("uv", new THREE2.Float32BufferAttribute(stuv, 2));
+          g.setIndex(stidx);
+          const m = new THREE2.Mesh(g, tagMaterial(new THREE2.MeshLambertMaterial({ map: streetSignTex, side: THREE2.DoubleSide }), MATERIAL_IDS.SCENERY));
+          m.name = "c7-street-signs";
+          m.frustumCulled = false;
+          getScene().add(m);
+        }
+        window.__zgC7Street = { benches, bins, busStops, streetSigns, landmarkPlates, furnitureTris: fTris, signTris: (sidx.length + stidx.length) / 3, roadNames, drawMeshes: (fTris ? 1 : 0) + (sidx.length ? 1 : 0) + (stidx.length ? 1 : 0), samples: { bench: sampleBench, busStop: sampleBus, streetSign: sampleStreetSign } };
       }
     }
     const headlightDiagnostic = () => `TRAFFIC_COUNT=${TRAFFIC_COUNT} \u73A9\u5BB6\u5171\u4EAB\u69FD=1 CAP=${HEADLIGHT_CAP}\uFF1B\u68C0\u67E5\u662F\u5426\u6309\u6362\u4E58\u6B21\u6570\u91CD\u590D alloc`;
@@ -16085,6 +16996,8 @@ vec3 winGlow = vec3(0.0);
       stripeMat.userData.role = "stripe";
       const taxiMat = new THREE2.MeshLambertMaterial({ color: 16773808 });
       taxiMat.userData.role = "taxi";
+      const plateMat = headMat;
+      const chromeMat = bodyDark;
       const len = type.len, w = type.w, h = type.h;
       const wy = 0.44;
       const wheelGeo = new THREE2.CylinderGeometry(0.44, 0.44, 0.32, 14);
@@ -16103,33 +17016,68 @@ vec3 winGlow = vec3(0.0);
         for (const sx of [-1, 1]) {
           g.add(box(0.34, 0.22, 0.1, headMat, sx * w * 0.32, fy + 0.55, len / 2 + 0.06));
           g.add(box(0.3, 0.3, 0.1, tailMat, sx * w * 0.36, fy + 0.72, -len / 2 - 0.04));
+          g.add(box(0.06, h * 0.24, 0.16, darkMat, sx * w * 0.505, fy + h * 0.62, len * 0.08));
+          g.add(box(0.06, h * 0.24, 0.16, darkMat, sx * w * 0.505, fy + h * 0.62, -len * 0.2));
+          g.add(box(0.05, h * 0.55, 0.9, darkMat, sx * w * 0.506, fy + h * 0.42, len * 0.29));
         }
+        g.add(box(w * 0.74, 0.26, 0.08, stripeMat, 0, fy + h * 0.88, len / 2 + 0.07));
+        g.add(box(w * 0.4, 0.12, 0.04, plateMat, 0, fy + 0.3, len / 2 + 0.16));
+        g.add(box(0.18, 0.12, 0.5, chromeMat, 0, 0.22, -len / 2 + 0.2));
       } else {
         const low = h * 0.34;
         const bodyY = 0.56;
         g.add(box(w, low, len, bodyMat, 0, bodyY + low / 2 - 0.05, 0));
         g.add(box(w * 0.94, 0.12, len * 0.96, bodyDark, 0, bodyY + low + 0.02, 0));
-        const cabLen = len * (type.sports ? 0.44 : 0.5);
-        const cabH = h * 0.46;
-        const cabZ = -len * 0.06;
+        const cabLen = len * (type.pickup ? 0.34 : type.sports ? 0.44 : type.suv ? 0.56 : 0.5);
+        const cabH = h * (type.suv ? 0.64 : type.pickup ? 0.52 : 0.46);
+        const cabZ = type.pickup ? len * 0.07 : type.suv ? -len * 0.04 : -len * 0.06;
         g.add(box(w * 0.84, cabH, cabLen, bodyMat, 0, bodyY + low + cabH / 2 - 0.02, cabZ));
         g.add(box(w * 0.86, cabH * 0.62, cabLen * 1.01, glassMat, 0, bodyY + low + cabH * 0.52, cabZ));
         g.add(box(w * 0.8, 0.08, cabLen * 0.84, bodyMat, 0, bodyY + low + cabH, cabZ));
-        g.add(box(w * 0.84, 0.07, 0.16, darkMat, 0, bodyY + low + cabH * 0.2, cabZ + cabLen * 0.53));
-        g.add(box(w * 0.84, 0.07, 0.16, darkMat, 0, bodyY + low + cabH * 0.2, cabZ - cabLen * 0.53));
+        g.add(box(w * 0.78, 0.07, 0.14, darkMat, 0, bodyY + low + cabH * 0.2, cabZ + cabLen * 0.53));
+        g.add(box(w * 0.78, 0.07, 0.14, darkMat, 0, bodyY + low + cabH * 0.2, cabZ - cabLen * 0.53));
         g.add(box(w * 1.02, 0.24, 0.3, darkMat, 0, 0.52, len / 2 - 0.08));
         g.add(box(w * 1.02, 0.24, 0.3, darkMat, 0, 0.52, -len / 2 + 0.08));
-        g.add(box(w * 0.46, 0.16, 0.08, darkMat, 0, bodyY + low * 0.5, len / 2 + 0.03));
+        g.add(box(w * 0.46, 0.16, 0.08, chromeMat, 0, bodyY + low * 0.5, len / 2 + 0.03));
+        g.add(box(0.46, 0.11, 0.03, plateMat, 0, 0.54, len / 2 + 0.16));
+        g.add(box(0.46, 0.11, 0.03, plateMat, 0, 0.56, -len / 2 - 0.16));
+        g.add(box(0.12, 0.09, 0.26, chromeMat, -w * 0.28, 0.28, -len / 2 + 0.12));
         for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) g.add(box(0.14, 0.36, 1.02, darkMat, sx * (w / 2 + 0.01), 0.56, sz * len * 0.31));
+          g.add(box(0.07, 0.13, len * 0.5, darkMat, sx * (w / 2 + 0.02), 0.36, 0));
           g.add(box(w * 0.2, 0.14, 0.08, headMat, sx * w * 0.33, bodyY + low * 0.66, len / 2 + 0.04));
           g.add(box(w * 0.22, 0.13, 0.08, tailMat, sx * w * 0.32, bodyY + low * 0.72, -len / 2 - 0.04));
           g.add(box(0.18, 0.12, 0.1, bodyDark, sx * (w / 2 + 0.08), bodyY + low + cabH * 0.42, cabZ + cabLen * 0.42));
+          g.add(box(0.06, 0.1, 0.5, bodyDark, sx * (w / 2 + 0.16), bodyY + low + cabH * 0.42, cabZ + cabLen * 0.42));
         }
-        if (type.taxi) g.add(box(0.72, 0.2, 0.42, taxiMat, 0, bodyY + low + cabH + 0.12, cabZ));
+        g.add(box(0.03, 0.34, 0.03, darkMat, w * 0.28, bodyY + low + cabH + 0.17, cabZ - cabLen * 0.35));
+        if (type.taxi) {
+          g.add(box(0.72, 0.2, 0.42, taxiMat, 0, bodyY + low + cabH + 0.12, cabZ));
+          g.add(box(0.62, 0.14, 0.03, plateMat, 0, bodyY + low + cabH + 0.12, cabZ + 0.22));
+          g.add(box(w * 0.86, 0.1, len * 0.58, stripeMat, 0, bodyY + low * 0.55, 0));
+        }
         if (type.sports) {
           g.add(box(w * 0.92, 0.07, 0.34, darkMat, 0, bodyY + low + 0.34, -len / 2 + 0.18));
           for (const sx of [-1, 1]) g.add(box(0.1, 0.26, 0.1, darkMat, sx * w * 0.38, bodyY + low + 0.2, -len / 2 + 0.18));
           g.add(box(w * 1.03, 0.14, len * 0.62, darkMat, 0, 0.34, 0));
+          g.add(box(w * 0.5, 0.05, 0.5, darkMat, 0, bodyY + low + 0.02, len * 0.25));
+          g.add(box(w * 1, 0.06, 0.12, darkMat, 0, 0.34, len / 2 + 0.02));
+        }
+        if (type.suv) {
+          for (const sx of [-1, 1]) g.add(box(0.06, 0.07, cabLen * 0.78, chromeMat, sx * w * 0.3, bodyY + low + cabH + 0.14, cabZ));
+          g.add(box(w * 0.6, 0.05, 0.05, chromeMat, 0, bodyY + low + cabH + 0.14, cabZ - cabLen * 0.38));
+          g.add(box(0.5, 0.06, 0.04, darkMat, 0, bodyY + low + cabH + 0.14, cabZ + cabLen * 0.38));
+          g.add(box(w * 0.86, 0.1, 0.3, chromeMat, 0, 0.42, len / 2 + 0.02));
+          g.add(box(0.06, cabH * 0.72, 0.06, darkMat, w * 0.2, bodyY + low + cabH * 0.45, -len / 2 + 0.18));
+          g.add(box(0.06, cabH * 0.72, 0.06, darkMat, -w * 0.2, bodyY + low + cabH * 0.45, -len / 2 + 0.18));
+        }
+        if (type.pickup) {
+          const bedZ = -len * 0.22, bedLen = len * 0.42, bedY = bodyY + low + 0.16;
+          for (const sx of [-1, 1]) g.add(box(0.1, 0.48, bedLen, bodyMat, sx * (w / 2 - 0.06), bedY + 0.08, bedZ));
+          g.add(box(w * 0.94, 0.48, 0.1, bodyMat, 0, bedY + 0.08, -len / 2 + 0.04));
+          g.add(box(w * 0.84, 0.05, bedLen * 0.94, darkMat, 0, bodyY + low + 0.03, bedZ));
+          g.add(box(w * 0.8, 0.06, 0.06, darkMat, 0, bedY + 0.52, bedZ + bedLen * 0.45));
+          for (const sx of [-1, 1]) g.add(box(0.06, 0.66, 0.06, darkMat, sx * (w / 2 - 0.12), bedY + 0.36, bedZ + bedLen * 0.45));
         }
       }
       const wheels = [], frontPivots = [];
@@ -16158,8 +17106,9 @@ vec3 winGlow = vec3(0.0);
       return g;
     }
     const carRoleMats = {
-      body: new THREE2.MeshLambertMaterial({ color: 16777215 }),
-      // 实例色 = 车身漆色
+      // C9：车身漆升级 Phong（高光/清漆感，实例色仍为漆色）；其余角色保持 Lambert 控制开销
+      body: new THREE2.MeshStandardMaterial({ color: 16777215, metalness: 0.3, roughness: 0.42 }),
+      // 实例色 = 车身漆色（C9 PBR）
       dark: new THREE2.MeshLambertMaterial({ color: 1514272 }),
       // 玻璃/保险杠/底盘
       head: new THREE2.MeshBasicMaterial({ color: 16773314 }),
@@ -16171,7 +17120,7 @@ vec3 winGlow = vec3(0.0);
     const carTemplates = /* @__PURE__ */ new Map();
     const carBatches = /* @__PURE__ */ new Map();
     const allCarBatches = [];
-    let wheelBatch = null;
+    let wheelBatch = null, hubBatch = null;
     const _IDENT = new THREE2.Matrix4();
     function roleOfMaterial(mat) {
       if (mat && mat.userData && mat.userData.role) return mat.userData.role;
@@ -16224,6 +17173,16 @@ vec3 winGlow = vec3(0.0);
       allCarBatches.push(wheelBatch);
       return wheelBatch;
     }
+    function getHubBatch() {
+      if (hubBatch) return hubBatch;
+      const hg = new THREE2.CylinderGeometry(0.25, 0.25, 0.35, 10);
+      hg.rotateZ(Math.PI / 2);
+      const hm = new THREE2.MeshStandardMaterial({ color: 10134187, metalness: 0.82, roughness: 0.34 });
+      hubBatch = createInstancedBatch({ THREE: THREE2, geometry: hg, material: hm, capacity: WHEEL_BATCH_CAP, colored: false, castShadow: false, receiveShadow: false, name: "car:hubs" });
+      getScene().add(hubBatch.mesh);
+      allCarBatches.push(hubBatch);
+      return hubBatch;
+    }
     function makeCarModel(type, color, noLights) {
       const g = new THREE2.Group();
       g.rotation.order = "YXZ";
@@ -16239,6 +17198,7 @@ vec3 winGlow = vec3(0.0);
         parts.push({ role, batch, slot });
       }
       const wb = getWheelBatch();
+      const hb = getHubBatch();
       const wheels = [], frontPivots = [], wheelSlots = [];
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         const pivot = new THREE2.Group();
@@ -16251,7 +17211,9 @@ vec3 winGlow = vec3(0.0);
         if (sz > 0) frontPivots.push(pivot);
         const slot = wb.alloc();
         wb.setMatrixAt(slot, _IDENT);
-        wheelSlots.push({ slot, proxy: wh });
+        const hubSlot = hb.alloc();
+        hb.setMatrixAt(hubSlot, _IDENT);
+        wheelSlots.push({ slot, hubSlot, proxy: wh });
       }
       g.userData.wheels = wheels;
       g.userData.frontPivots = frontPivots;
@@ -16318,6 +17280,7 @@ vec3 winGlow = vec3(0.0);
           if (!e.lastWheels[i] || !_matClose(e.lastWheels[i], wm)) {
             e.lastWheels[i] = new Float32Array(wm);
             wheelBatch.setMatrixAt(ws.slot, ws.proxy.matrixWorld);
+            if (hubBatch && ws.hubSlot !== void 0) hubBatch.setMatrixAt(ws.hubSlot, ws.proxy.matrixWorld);
           }
         }
       };
@@ -16328,6 +17291,56 @@ vec3 winGlow = vec3(0.0);
     }
     function carBatchStats() {
       return { totalBatches: allCarBatches.length, batches: allCarBatches.map((b) => b.stats()) };
+    }
+    function _damagedColor(hex, dmg) {
+      const c = new THREE2.Color(hex);
+      const f = 1 - 0.16 * dmg;
+      c.r *= f;
+      c.g *= f;
+      c.b *= f;
+      c.r += 0.035 * dmg;
+      c.g += 0.036 * dmg;
+      c.b += 0.038 * dmg;
+      return c.getHex();
+    }
+    function applyCarDamage(car, vn) {
+      if (!car || !car.model || !(vn > 3.5)) return car && car.damage || 0;
+      const before = car.damage || 0;
+      const dmg = Math.min(3, before + (vn > 13 ? 2 : 1));
+      if (dmg === before) return dmg;
+      car.damage = dmg;
+      const e = car.model.userData && car.model.userData.carBatch;
+      const body = e && e.parts.find((p) => p.role === "body");
+      if (body) body.batch.setColorAt(body.slot, _damagedColor(car.color !== void 0 ? car.color : car.baseColor || 10133670, dmg));
+      car.dmgRoll = dmg >= 2 ? dmg === 3 ? -0.032 : 0.02 : 0;
+      car.dmgPitch = dmg >= 2 ? 0.015 : 0;
+      return dmg;
+    }
+    function _damageSmoke(car, dt, x, z) {
+      if ((car.damage || 0) < 2) return;
+      car.dmgSmokeT = (car.dmgSmokeT || 0) + dt;
+      if (car.dmgSmokeT < 0.32) return;
+      car.dmgSmokeT = 0;
+      const h = car.heading || 0, y = groundH(x, z);
+      spawnPuff("smoke", x + Math.sin(h) * (car.type.len || 4.5) * 0.3, y + 1.05, z + Math.cos(h) * (car.type.len || 4.5) * 0.3, 0.65, 0.9, { op: 0.3, color: 7171958 });
+    }
+    function carStats() {
+      const types = {}, levels = [0, 0, 0, 0], damagedList = [];
+      let damaged = 0, total = 0;
+      for (const c of [...cars, ...traffic]) {
+        total++;
+        const nm = c.type ? c.type.name : "?";
+        types[nm] = (types[nm] || 0) + 1;
+        const d = c.damage || 0;
+        levels[d] = (levels[d] || 0) + 1;
+        if (d > 0) {
+          damaged++;
+          damagedList.push({ type: nm, d, color: c.color, x: Math.round(c.x), z: Math.round(c.z) });
+        }
+      }
+      const out = { parked: cars.length, traffic: traffic.length, total, types, damaged, levels, damagedList, hubBatch: !!hubBatch };
+      if (typeof window !== "undefined") window.__zgC7Cars = out;
+      return out;
     }
     function spawnCars() {
       const rng = /* @__PURE__ */ (() => {
@@ -16362,7 +17375,7 @@ vec3 winGlow = vec3(0.0);
         model.position.set(x, groundH(x, z), z);
         model.rotation.y = heading;
         getScene().add(model);
-        cars.push({ model, type, x, z, heading, speed: 0, occupied: false, color, vx: 0, vz: 0, steer: 0, roll: 0, pitch: 0, smokeT: 0 });
+        cars.push({ model, type, x, z, heading, speed: 0, occupied: false, color, baseColor: color, damage: 0, vx: 0, vz: 0, steer: 0, roll: 0, pitch: 0, smokeT: 0 });
         placed++;
       }
       buildTraffic();
@@ -16388,7 +17401,7 @@ vec3 winGlow = vec3(0.0);
         const model = makeCarModel(type, color);
         if (model.userData.lights) model.userData.lights.always = true;
         getScene().add(model);
-        traffic.push({ model, type, road: r, total: L, t: 20 + rng() * (L - 40), dir: rng() < 0.5 ? 1 : -1, speed: 8.5 + rng() * 4.5, heading: 0, x: r.p[0], z: r.p[1] });
+        traffic.push({ model, type, road: r, total: L, t: 20 + rng() * (L - 40), dir: rng() < 0.5 ? 1 : -1, speed: 8.5 + rng() * 4.5, heading: 0, x: r.p[0], z: r.p[1], color, baseColor: color, damage: 0 });
       }
     }
     function trafficPose(tr, dist, out) {
@@ -16515,9 +17528,10 @@ vec3 winGlow = vec3(0.0);
         tr.vx = dx * spd;
         tr.vz = dz * spd;
         tr.model.position.set(x, groundH(x, z), z);
-        tr.model.rotation.set(0, tr.heading, 0);
+        tr.model.rotation.set(tr.dmgPitch || 0, tr.heading, tr.dmgRoll || 0);
         const wheels = tr.model.userData.wheels || [];
         for (const w of wheels) w.rotation.x += spd * dt * 2.4;
+        _damageSmoke(tr, dt, x, z);
         for (const c of cars) {
           if (c.occupied) continue;
           const rx = c.x - x, rz = c.z - z;
@@ -16531,6 +17545,8 @@ vec3 winGlow = vec3(0.0);
             c.kvx = (c.kvx || 0) + nx * push;
             c.kvz = (c.kvz || 0) + nz * push;
             c.kspin = (c.kspin || 0) + (rand(0, 1) < 0.5 ? -1 : 1) * Math.min(1.6, push * 0.12);
+            applyCarDamage(c, vn);
+            applyCarDamage(tr, vn);
             tr.vx *= 0.6;
             tr.vz *= 0.6;
             sfx("thud");
@@ -16571,6 +17587,8 @@ vec3 winGlow = vec3(0.0);
           tr.stun = 1.8;
           car.vx -= nx * vn * 0.5;
           car.vz -= nz * vn * 0.5;
+          applyCarDamage(car, vn);
+          applyCarDamage(tr, vn);
           _crashFx((car.x + tr.x) / 2, (car.z + tr.z) / 2, vn);
         }
       }
@@ -16591,6 +17609,8 @@ vec3 winGlow = vec3(0.0);
           c.kspin = (c.kspin || 0) + (rand(0, 1) < 0.5 ? -1 : 1) * Math.min(2.4, push * 0.14);
           car.vx -= nx * vn * 0.55;
           car.vz -= nz * vn * 0.55;
+          applyCarDamage(car, vn);
+          applyCarDamage(c, vn);
           _crashFx((car.x + c.x) / 2, (car.z + c.z) / 2, vn);
         }
       }
@@ -16634,25 +17654,43 @@ vec3 winGlow = vec3(0.0);
         if (Math.abs(c.kspin) < 0.02) c.kspin = 0;
         c.heading += (c.kspin || 0) * dt;
         c.model.position.set(c.x, groundH(c.x, c.z), c.z);
-        c.model.rotation.set(0, c.heading, 0);
+        c.model.rotation.set(c.dmgPitch || 0, c.heading, c.dmgRoll || 0);
+        _damageSmoke(c, dt, c.x, c.z);
         const kv = Math.hypot(c.kvx || 0, c.kvz || 0);
+        if (kv > 3.5 && !c.dmgHitCd) {
+          c.dmgHitCd = 0.4;
+          applyCarDamage(c, kv);
+        }
+        if (c.dmgHitCd) c.dmgHitCd = Math.max(0, c.dmgHitCd - dt);
         hitPeds(c.x, c.z, c.kvx || 0, c.kvz || 0, c.type.len, c.type.w);
         if (kv > 4) knockLamp(c.x, c.z, c.type.w * 0.5 + 0.5, c.kvx, c.kvz, kv);
       }
     }
-    return { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars, syncCarBatches, carBatchStats };
+    return { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars, syncCarBatches, carBatchStats, applyCarDamage, carStats };
   }
 
   // src/actors/peds.js
   function createPeds({ THREE: THREE2, DATA, TAU, groundH, clamp, buildingAt, inTunnel, rand, getCamShake, setCamShake, getScene, isInWater, cars, traffic, spawnPuff, addScore, sfx, collidePlayerCar }) {
     const peds = [];
     let pedMesh = null;
+    const pedActivity = { crossStarted: 0, idleStarted: 0, avoidEvents: 0 };
     const pedDummy = new THREE2.Object3D();
     pedDummy.rotation.order = "YXZ";
     const _pp = { x: 0, z: 0, tx: 0, tz: 1 };
     const PED_TORSO_COLS = [[214, 64, 56], [58, 116, 196], [236, 186, 58], [66, 158, 110], [226, 226, 232], [188, 88, 150], [72, 120, 180], [246, 128, 58], [120, 72, 150]];
     const PED_LEG_COLS = [[42, 52, 76], [58, 58, 64], [76, 66, 56], [36, 44, 60]];
     const PED_HEAD_COLS = [[234, 198, 162], [212, 170, 130], [52, 42, 36], [72, 54, 42]];
+    const PED_OUTFITS = [
+      { name: "casual", torsos: [0, 1, 7], legs: [0, 1], accType: 0, accCols: [[48, 42, 38], [92, 60, 44], [38, 52, 72]] },
+      { name: "worker", torsos: [7, 2, 3], legs: [0, 2], accType: 1, accCols: [[246, 186, 42], [238, 120, 42]] },
+      { name: "student", torsos: [4, 1, 6], legs: [0, 3], accType: 2, accCols: [[208, 70, 64], [46, 84, 146], [40, 44, 52]] },
+      { name: "elder", torsos: [3, 5, 4], legs: [1, 2], accType: 3, accCols: [[182, 164, 132], [140, 92, 62]] },
+      { name: "tourist", torsos: [7, 2, 5], legs: [2, 1], accType: 4, accCols: [[240, 232, 208], [228, 168, 92], [214, 86, 78]] }
+    ];
+    function prand(p) {
+      p.seed = p.seed * 1664525 + 1013904223 >>> 0;
+      return p.seed / 4294967296;
+    }
     function roadCum(r) {
       if (r._cum) return r._cum;
       const p = r.p, n = p.length / 2;
@@ -16719,10 +17757,18 @@ vec3 winGlow = vec3(0.0);
         roadAt(r, t, P);
         const dir = rng() < 0.5 ? 1 : -1;
         const dx = P.tx * dir, dz = P.tz * dir;
-        const off = r.w / 2 + 1.15;
+        const side = rng() < 0.5 ? 1 : -1;
+        const laneOff = 1.02 + rng() * 0.38;
+        const off = (r.w / 2 + laneOff) * side;
         const x = P.x - dz * off, z = P.z + dx * off;
         if (buildingAt(x, z) || isInWater(x, z)) continue;
         if (inTunnel && inTunnel(x, z)) continue;
+        const of = PED_OUTFITS[Math.floor(rng() * PED_OUTFITS.length)];
+        const oi = PED_OUTFITS.indexOf(of);
+        const stR = rng();
+        const initState = stR < 0.16 ? "idle" : stR < 0.21 ? "cross" : "walk";
+        if (initState === "idle") pedActivity.idleStarted++;
+        else if (initState === "cross") pedActivity.crossStarted++;
         peds.push({
           road: r,
           t,
@@ -16730,27 +17776,44 @@ vec3 winGlow = vec3(0.0);
           x,
           z,
           heading: Math.atan2(dx, dz),
-          speed: 1.15 + rng() * 0.85,
+          speed: (1.15 + rng() * 0.85) * (oi === 3 ? 0.82 : oi === 2 ? 1.1 : 1),
           phase: rng() * TAU,
-          state: "walk",
-          timer: 0,
+          state: initState,
+          timer: 1 + rng() * 3.2,
           dvx: 0,
           dvz: 0,
+          side: initState === "cross" ? -side : side,
+          laneOff,
+          crossT: 7 + rng() * 16,
+          crossK: initState === "cross" ? 0.12 + rng() * 0.45 : 0,
+          crossDur: 2.1 + rng() * 1.4,
+          crossSide: side,
+          idleT: 2.6 + rng() * 6.5,
+          idleDur: 2,
+          avoidT: 0,
+          avoidOff: 0,
+          avoidDir: 0,
+          avoidScan: rng() * 0.25,
+          outfit: of.name,
+          outfitIdx: oi,
+          accType: of.accType,
+          acc: of.accCols[Math.floor(rng() * of.accCols.length)],
+          seed: Math.floor(rng() * 4294967296) >>> 0,
           scale: 0.9 + rng() * 0.16,
-          torso: PED_TORSO_COLS[Math.floor(rng() * PED_TORSO_COLS.length)],
-          legs: PED_LEG_COLS[Math.floor(rng() * PED_LEG_COLS.length)],
+          torso: PED_TORSO_COLS[of.torsos[Math.floor(rng() * of.torsos.length)]],
+          legs: PED_LEG_COLS[of.legs[Math.floor(rng() * of.legs.length)]],
           head: PED_HEAD_COLS[Math.floor(rng() * PED_HEAD_COLS.length)]
         });
       }
       const geo = new THREE2.BoxGeometry(1, 1, 1);
       const mat = new THREE2.MeshLambertMaterial({ color: 16777215 });
-      pedMesh = new THREE2.InstancedMesh(geo, mat, Math.max(1, peds.length * 6));
+      pedMesh = new THREE2.InstancedMesh(geo, mat, Math.max(1, peds.length * 7));
       pedMesh.frustumCulled = false;
       pedMesh.castShadow = true;
       pedMesh.instanceMatrix.setUsage(THREE2.DynamicDrawUsage);
       const col = new THREE2.Color();
       for (let i = 0; i < peds.length; i++) {
-        const p = peds[i], b = i * 6;
+        const p = peds[i], b = i * 7;
         col.setRGB(p.legs[0] / 255, p.legs[1] / 255, p.legs[2] / 255);
         pedMesh.setColorAt(b, col);
         pedMesh.setColorAt(b + 1, col);
@@ -16761,6 +17824,8 @@ vec3 winGlow = vec3(0.0);
         col.setRGB(p.torso[0] * 0.82 / 255, p.torso[1] * 0.82 / 255, p.torso[2] * 0.82 / 255);
         pedMesh.setColorAt(b + 4, col);
         pedMesh.setColorAt(b + 5, col);
+        col.setRGB(p.acc[0] / 255, p.acc[1] / 255, p.acc[2] / 255);
+        pedMesh.setColorAt(b + 6, col);
       }
       if (pedMesh.instanceColor) pedMesh.instanceColor.needsUpdate = true;
       getScene().add(pedMesh);
@@ -16771,7 +17836,7 @@ vec3 winGlow = vec3(0.0);
       if (!pedMesh || !peds.length) return;
       const d = pedDummy;
       for (let i = 0; i < peds.length; i++) {
-        const p = peds[i], s = p.scale, b = i * 6;
+        const p = peds[i], s = p.scale, b = i * 7;
         const y0 = groundH(p.x, p.z);
         const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
         const rxv = -fz, rzv = fx;
@@ -16799,9 +17864,13 @@ vec3 winGlow = vec3(0.0);
           d.position.set(p.x + rxv * 0.36 * s + fx * 0.05 * s, y0 + 0.2, p.z + rzv * 0.36 * s + fz * 0.05 * s);
           d.updateMatrix();
           pedMesh.setMatrixAt(b + 5, d.matrix);
+          d.position.set(p.x - fx * 0.15 * s + rxv * 0.42 * s, y0 + 0.16, p.z - fz * 0.15 * s + rzv * 0.42 * s);
+          d.scale.set(0.32 * s, 0.14 * s, 0.28 * s);
+          d.updateMatrix();
+          pedMesh.setMatrixAt(b + 6, d.matrix);
           continue;
         }
-        const speedK = p.state === "flee" ? 1.5 : 1;
+        const speedK = p.state === "flee" ? 1.5 : p.state === "walk" ? 1 : p.state === "cross" ? 0.72 : 0.05;
         const swing = Math.sin(p.phase) * 0.52 * speedK;
         const bob = Math.abs(Math.sin(p.phase)) * 0.05 * s * speedK;
         const hipY = 0.8 * s, half = 0.4 * s;
@@ -16836,16 +17905,52 @@ vec3 winGlow = vec3(0.0);
           d.updateMatrix();
           pedMesh.setMatrixAt(b + 4 + k, d.matrix);
         }
+        let ax = p.x, ay = y0 + 1.15 * s + bob, az = p.z, asx = 0.2 * s, asy = 0.3 * s, asz = 0.14 * s;
+        if (p.accType === 0) {
+          ax = p.x - rxv * 0.36 * s;
+          az = p.z - rzv * 0.36 * s;
+          ay = y0 + 0.94 * s + bob;
+          asx = 0.18 * s;
+          asy = 0.28 * s;
+          asz = 0.34 * s;
+        } else if (p.accType === 1) {
+          ay = y0 + 1.72 * s + bob;
+          asx = 0.36 * s;
+          asy = 0.11 * s;
+          asz = 0.36 * s;
+        } else if (p.accType === 2) {
+          ax = p.x - fx * 0.24 * s;
+          az = p.z - fz * 0.24 * s;
+          ay = y0 + 1.12 * s + bob;
+          asx = 0.36 * s;
+          asy = 0.46 * s;
+          asz = 0.2 * s;
+        } else if (p.accType === 3) {
+          ax = p.x + rxv * 0.4 * s + fx * 0.05 * s;
+          az = p.z + rzv * 0.4 * s + fz * 0.05 * s;
+          ay = y0 + 0.58 * s + bob;
+          asx = 0.22 * s;
+          asy = 0.34 * s;
+          asz = 0.18 * s;
+        } else {
+          ay = y0 + 1.7 * s + bob;
+          asx = 0.5 * s;
+          asy = 0.06 * s;
+          asz = 0.5 * s;
+        }
+        d.rotation.set(0, p.heading, 0);
+        d.position.set(ax, ay, az);
+        d.scale.set(asx, asy, asz);
+        d.updateMatrix();
+        pedMesh.setMatrixAt(b + 6, d.matrix);
       }
       pedMesh.instanceMatrix.needsUpdate = true;
     }
     function updatePeds(dt) {
       if (!pedMesh || !peds.length) return;
       const P = _pp;
-      let moved = false;
       for (let i = 0; i < peds.length; i++) {
         const p = peds[i];
-        moved = true;
         if (p.state === "down") {
           p.timer -= dt;
           const nx = p.x + p.dvx * dt, nz = p.z + p.dvz * dt;
@@ -16868,28 +17973,110 @@ vec3 winGlow = vec3(0.0);
           p.timer -= dt;
           if (p.timer <= 0) p.state = "walk";
         }
-        const sp = p.state === "flee" ? 5.8 : p.speed;
-        p.t += sp * dt * p.dir;
-        if (p.t >= p.road._len - 3) {
-          p.t = p.road._len - 3;
-          p.dir = -1;
-        } else if (p.t <= 3) {
-          p.t = 3;
-          p.dir = 1;
+        p.avoidScan -= dt;
+        if (p.avoidScan <= 0) {
+          p.avoidScan = 0.22 + i % 6 * 0.012;
+          let nrx = 0, nrz = 0, nd2 = 25, moving = false;
+          const testCar = (cx, cz, cvx, cvz) => {
+            const rx = cx - p.x, rz = cz - p.z, d2 = rx * rx + rz * rz;
+            if (d2 < nd2 && cvx * cvx + cvz * cvz > 0.5) {
+              nd2 = d2;
+              nrx = rx;
+              nrz = rz;
+              moving = true;
+            }
+          };
+          for (const c of cars) {
+            if (!c.occupied) testCar(c.x, c.z, c.kvx || 0, c.kvz || 0);
+          }
+          for (const tr of traffic) testCar(tr.x, tr.z, tr.vx || 0, tr.vz || 0);
+          if (moving) {
+            const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+            const rightDot = nrx * -fz + nrz * fx;
+            p.avoidDir = rightDot > 0 ? -1 : 1;
+            p.avoidT = 0.85;
+            pedActivity.avoidEvents++;
+          }
+        }
+        if (p.avoidT > 0) p.avoidT -= dt;
+        const avTarget = p.state === "cross" ? 0 : p.avoidT > 0 ? p.avoidDir * 0.95 : 0;
+        p.avoidOff += (avTarget - p.avoidOff) * Math.min(1, dt * 7);
+        if (p.state === "idle") {
+          p.timer -= dt;
+          p.phase += dt * 0.9;
+          if (p.timer <= 0) {
+            p.state = "walk";
+            p.idleT = 3 + prand(p) * 7;
+          }
+        } else if (p.state === "cross") {
+          p.crossK += dt / (p.crossDur || 2.4);
+          if (p.crossK >= 1) {
+            p.crossK = 1;
+            p.state = "walk";
+            p.crossT = 7 + prand(p) * 16;
+          }
+        } else if (p.state === "walk") {
+          p.idleT -= dt;
+          p.crossT -= dt;
+          if (p.idleT <= 0) {
+            p.state = "idle";
+            p.timer = 1.6 + prand(p) * 3.4;
+            pedActivity.idleStarted++;
+          } else if (p.crossT <= 0 && p.t > 6 && p.t < p.road._len - 6) {
+            p.state = "cross";
+            p.crossK = 0;
+            p.crossSide = p.side;
+            p.side = -p.side;
+            p.crossDur = 2.1 + prand(p) * 1.4;
+            p.avoidT = 0;
+            pedActivity.crossStarted++;
+          }
+        }
+        const sp = p.state === "flee" ? 5.8 : p.state === "idle" ? 0 : p.state === "cross" ? p.speed * 0.5 : p.speed * (p.avoidT > 0 ? 1.24 : 1);
+        if (p.state !== "idle") {
+          p.t += sp * dt * p.dir;
+          if (p.t >= p.road._len - 3) {
+            p.t = p.road._len - 3;
+            p.dir = -1;
+          } else if (p.t <= 3) {
+            p.t = 3;
+            p.dir = 1;
+          }
         }
         roadAt(p.road, p.t, P);
         const dx = P.tx * p.dir, dz = P.tz * p.dir;
-        const off = p.road.w / 2 + 1.15;
-        p.x = P.x - dz * off;
-        p.z = P.z + dx * off;
-        const want = Math.atan2(dx, dz);
+        let sideNow = p.side;
+        if (p.state === "cross") {
+          const e = p.crossK * p.crossK * (3 - 2 * p.crossK);
+          sideNow = p.crossSide * (1 - 2 * e);
+        }
+        const latOff = (p.road.w / 2 + p.laneOff) * sideNow + p.avoidOff;
+        p.x = P.x - dz * latOff;
+        p.z = P.z + dx * latOff;
+        let want;
+        if (p.state === "cross") want = Math.atan2(-dz * p.side, dx * p.side);
+        else want = Math.atan2(dx, dz);
         let dh = want - p.heading;
         while (dh > Math.PI) dh -= TAU;
         while (dh < -Math.PI) dh += TAU;
-        p.heading += dh * Math.min(1, dt * 8);
-        p.phase += sp * dt * 2.1;
+        p.heading += dh * Math.min(1, dt * (p.state === "cross" ? 5 : 8));
+        if (p.state !== "idle") p.phase += sp * dt * 2.1;
       }
-      if (moved) writePedMatrices();
+      writePedMatrices();
+    }
+    function pedStats() {
+      const states = { walk: 0, idle: 0, cross: 0, flee: 0, down: 0, avoid: 0 }, outfits = {}, accessories = {};
+      const accNames = ["bag", "helmet", "backpack", "tote", "sunhat"];
+      for (const p of peds) {
+        states[p.state] = (states[p.state] || 0) + 1;
+        if (p.state === "walk" && p.avoidT > 0) states.avoid++;
+        outfits[p.outfit] = (outfits[p.outfit] || 0) + 1;
+        const an = accNames[p.accType] || "?";
+        accessories[an] = (accessories[an] || 0) + 1;
+      }
+      const out = { count: peds.length, instances: peds.length * 7, states, outfits, accessories, activity: Object.assign({}, pedActivity) };
+      if (typeof window !== "undefined") window.__zgC7Peds = out;
+      return out;
     }
     function panicPeds(x, z, radius) {
       const R = Math.max(radius * 3.4, 42);
@@ -16931,7 +18118,7 @@ vec3 winGlow = vec3(0.0);
       }
       return hits;
     }
-    return { peds, spawnPeds, writePedMatrices, updatePeds, panicPeds, hitPeds };
+    return { peds, spawnPeds, writePedMatrices, updatePeds, panicPeds, hitPeds, pedStats };
   }
 
   // src/fx/effects.js
@@ -18746,7 +19933,7 @@ vec3 winGlow = vec3(0.0);
   }
 
   // src/gameplay/update.js
-  function createUpdate({ DATA, THREE: THREE2, addScore, buildingAt, getCamShake, setCamShake, getCamYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups, rand, getRideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer, getCamera, getClock, getFerrisWheel, pointInPoly: pointInPoly2, rebuildNearby }) {
+  function createUpdate({ DATA, THREE: THREE2, addScore, buildingAt, getCamShake, setCamShake, getCamYaw, clamp, collidePlayerCar, applyCarDamage, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups, rand, getRideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer, getCamera, getClock, getFerrisWheel, pointInPoly: pointInPoly2, rebuildNearby }) {
     function getMoveInput() {
       let ix = 0, iy = 0;
       if (keys["w"] || keys["arrowup"]) iy += 1;
@@ -18983,6 +20170,7 @@ vec3 winGlow = vec3(0.0);
         } else if (spd > 3.5) {
           sfx("thud");
         }
+        if (spd > 3.5 && applyCarDamage) applyCarDamage(car, spd);
         car.vx *= -0.24;
         car.vz *= -0.24;
       } else {
@@ -19005,7 +20193,14 @@ vec3 winGlow = vec3(0.0);
       const cy = groundH(car.x, car.z);
       const slopePitch = -Math.atan2(groundH(car.x + fx * 2.2, car.z + fz * 2.2) - groundH(car.x - fx * 2.2, car.z - fz * 2.2), 4.4);
       car.model.position.set(car.x, cy, car.z);
-      car.model.rotation.set((car.pitch || 0) + slopePitch, car.heading, car.roll);
+      car.model.rotation.set((car.pitch || 0) + slopePitch + (car.dmgPitch || 0), car.heading, car.roll + (car.dmgRoll || 0));
+      if ((car.damage || 0) >= 2) {
+        car.dmgSmokeT = (car.dmgSmokeT || 0) + dt;
+        if (car.dmgSmokeT > 0.32) {
+          car.dmgSmokeT = 0;
+          spawnPuff("smoke", car.x - fx * type.len * 0.28, cy + 1.05, car.z - fz * type.len * 0.28, 0.7, 0.9, { op: 0.3, color: 7171958 });
+        }
+      }
       const ud = car.model.userData;
       const wheels = ud.wheels || [];
       for (const w of wheels) w.rotation.x += car.speed / 0.44 * dt;
@@ -19390,9 +20585,11 @@ vec3 winGlow = vec3(0.0);
       if (_lpNext !== _lpSrc) THREE.ShaderChunk.lights_pars_begin = _lpNext;
       else console.warn("[three180] lights_pars_begin \u672A\u5339\u914D r128 \u70B9\u5149\u8870\u51CF\u8865\u4E01\uFF08\u53EF\u80FD three \u5347\u7EA7\u6539\u4E86 shader \u6587\u672C\uFF09\uFF0C\u591C\u666F\u70B9\u5149/\u7206\u70B8\u95EA\u5149\u89C2\u611F\u9700\u590D\u6838");
     }
-    const { makeCanvas, makeFacadeTextures, makeGroundTexture, makeGreenTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture } = createTextures({ THREE, document });
+    const { makeCanvas, makeFacadeTextures, makeFacadeAtlas, makeSignAtlas, ZG_SIGN_LIST, makeGroundTexture, makeGreenTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture } = createTextures({ THREE, document });
+    const facadeAtlas = makeFacadeAtlas();
+    const signAtlas = makeSignAtlas();
     const { makeWaterMaterial, makeRoadMaterial } = createMaterials({ THREE, makeRoadTexture });
-    const { makeFacadeMaterial } = createFacadeMaterial({ THREE, getNight: () => facadeNight });
+    const { makeFacadeMaterial } = createFacadeMaterial({ THREE, getNight: () => facadeNight, facadeAtlas, signAtlas });
     const $ = (id) => document.getElementById(id);
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
     const lerp = (a, b, t) => a + (b - a) * t;
@@ -19779,7 +20976,7 @@ vec3 winGlow = vec3(0.0);
     const chunkCuller = createChunkCuller(THREE);
     let landmarkLod = null;
     let sampleHouse = null;
-    const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, getWaterMat, layerClipBias, setLayerBias, getLayerBias } = createTerrainBuild({
+    const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon: buildWaterRibbon2, buildNature, buildC5Structures, getWaterMat, layerClipBias, setLayerBias, getLayerBias } = createTerrainBuild({
       chunkCuller,
       THREE,
       TERR,
@@ -19826,6 +21023,7 @@ vec3 winGlow = vec3(0.0);
       makeCanvas,
       makeGlowTexture,
       makeBeamTexture,
+      signAtlas,
       knockLamp,
       LAMPS
     });
@@ -19964,7 +21162,7 @@ vec3 winGlow = vec3(0.0);
     }
     const cars = [];
     const traffic = [];
-    const { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars, syncCarBatches, carBatchStats } = createVehicles({
+    const { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars, syncCarBatches, carBatchStats, applyCarDamage, carStats } = createVehicles({
       THREE,
       box,
       DATA,
@@ -19995,7 +21193,7 @@ vec3 winGlow = vec3(0.0);
       sfx,
       LAMPS
     });
-    const { peds, spawnPeds, writePedMatrices, updatePeds, panicPeds, hitPeds } = createPeds({
+    const { peds, spawnPeds, writePedMatrices, updatePeds, panicPeds, hitPeds, pedStats } = createPeds({
       THREE,
       DATA,
       TAU,
@@ -20550,7 +21748,7 @@ void main(){
     const { renderBigMap, buildBigMapScreen, initMinimap, drawMinimap, updateHUD, refreshAreaName, updateHint, mapView, clickablePOIs, zoomMapAt, resetMapView } = createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer: () => player, cars, monsters, getPickups: () => pickups, TIME_MODES, state, nearestCar, getRideableDinos: () => rideableDinos, closeMap, teleportTo, getCamYaw: () => camYaw });
     const { getMoveInput, updatePlayer, animateDino, firePulse, fireRocket, getAimDir, getShotDir, getShotOrigin, updateCar, updateDinos, isInWater, updatePickups, updateAmbient, updateGame } = createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake: () => camShake, setCamShake: (v) => {
       camShake = v;
-    }, getCamYaw: () => camYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups: () => pickups, rand, getRideableDinos: () => rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer: () => player, getCamera: () => camera, getClock: () => clock, getFerrisWheel: () => ferrisWheel, pointInPoly, rebuildNearby });
+    }, getCamYaw: () => camYaw, clamp, collidePlayerCar, applyCarDamage, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups: () => pickups, rand, getRideableDinos: () => rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer: () => player, getCamera: () => camera, getClock: () => clock, getFerrisWheel: () => ferrisWheel, pointInPoly, rebuildNearby });
     function syncLookClass() {
       document.body.classList.toggle("freelook", !!(state.freeLook && state.mode === "play" && !state.isTouch));
     }
@@ -20844,6 +22042,7 @@ void main(){
       setLoad(28, "\u6B63\u5728\u6CE8\u5165\u91DC\u6EAA\u6CB3\u4E0E\u516C\u56ED\u7EFF\u5730");
       await tick();
       buildNature();
+      buildC5Structures();
       setLoad(38, "\u6B63\u5728\u8BA1\u7B97 {n} \u680B\u5EFA\u7B51".replace("{n}", DATA.buildings.length));
       await tick();
       prepareBuildings();
@@ -21067,6 +22266,49 @@ void main(){
           const it = pieceInfo(px, pz, 1).find((s) => s.rid === b.rid);
           return { ok: true, rid: b.rid, live: it ? it.live : 0 };
         },
+        // V4.6 C4/C5/C6/C7/C9 合并开发探针
+        c4: () => {
+          const themes = {}, signIds = {};
+          let total = 0, withSign = 0;
+          for (const b of buildings) {
+            if (b._c4Theme === void 0) continue;
+            total++;
+            themes[b._c4Theme] = (themes[b._c4Theme] || 0) + 1;
+            if (b._c4Sign >= 0) {
+              withSign++;
+              signIds[b._c4Sign] = (signIds[b._c4Sign] || 0) + 1;
+            }
+          }
+          return {
+            facadeAtlas: facadeAtlas ? Object.assign({ anisotropy: facadeAtlas.anisotropy }, facadeAtlas.userData) : null,
+            signAtlas: signAtlas ? Object.assign({ anisotropy: signAtlas.anisotropy }, signAtlas.userData) : null,
+            alphaMask: "facadeAtlas.a < 0.35 glass / >= 0.75 wall",
+            buildings: total,
+            themes,
+            signBuildings: withSign,
+            signIds,
+            signList: ZG_SIGN_LIST.map((s) => s[0])
+          };
+        },
+        c5: () => {
+          let skirts = 0, skirtsDeep = 0, maxSkirt = 0;
+          for (const b of buildings) {
+            if (!b._pieces) continue;
+            const s = b._c5Skirt || 0;
+            if (s >= 0.8) skirts++;
+            if (s >= 1.5) skirtsDeep++;
+            if (s > maxSkirt) maxSkirt = s;
+          }
+          return Object.assign({}, window.__zgC5 || {}, { buildingSkirts: { count: skirts, deep: skirtsDeep, maxM: +maxSkirt.toFixed(2) }, profile: window.__zgC5Profile || null });
+        },
+        c6: () => window.__zgC6 || null,
+        c7: () => ({ cars: carStats(), peds: pedStats(), street: window.__zgC7Street || null }),
+        carDamage: (idx, vn) => {
+          const car = cars[((idx | 0) % cars.length + cars.length) % cars.length];
+          const d = applyCarDamage(car, vn || 8);
+          return { damage: d, color: car.color, roll: car.dmgRoll || 0, pitch: car.dmgPitch || 0, stats: carStats() };
+        },
+        c9: () => Object.assign({}, window.__zgC9Road || {}, { materials: { facadeAtlas: !!facadeAtlas, signAtlas: !!signAtlas, carBody: "MeshStandard(PBR)", carHubs: "MeshStandard(PBR)", water: "MeshPhong+ripple", sidewalkPaving: true }, nearDetails: "cornice/pipes/awning/balcony/AC" }),
         buildingLod: () => buildingLodStats(),
         landmarkChunk: () => window.__zgLandmarkChunkStat || null,
         landmarkLod: () => window.__zgLandmarkLodStat || null,

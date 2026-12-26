@@ -4,6 +4,7 @@
 import { chunkStaticMesh, chunkingEnabled } from '../render/static-chunks.js';
 import { MATERIAL_IDS, tagMaterial } from '../render/material-id.js';
 import { forEachTerrainCell } from '../core/terrain.js';
+import { MODEL_DISTRICT } from '../../tools/landmarks.mjs';
 
 export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeGreenTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
   let waterMat = null;
@@ -437,10 +438,10 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       const roadPieces = cdClipRoadOutsideLake(r.p);
       // 隧道段只保留路面（隧道罩自带宽高截面，不再另铺人行道）
       const inTun = r.tn && r.c <= 2 && r.w >= 6;
-      for (const rp of roadPieces) groups[r.c].push({ p: rp, w: r.w, col: ROAD_COL[r.c], y: 0.09 - r.c * 0.006 });
+      for (const rp of roadPieces) groups[r.c].push({ p: rp, w: r.w, col: ROAD_COL[r.c], y: 0.09 - r.c * 0.006, profile: r.c <= 2 && r.w >= 6 && !r.b && !r.tn });
       if (inTun) continue;
-      if (r.c <= 1 && r.w >= 6) for (const rp of roadPieces) walks.push({ p: rp, w: r.w + (r.c === 0 ? 3.4 : 2.6), col: [70, 70, 67], y: 0.052 });
-      else if (r.c === 2 && r.w >= 4.5) for (const rp of roadPieces) walks.push({ p: rp, w: r.w + 1.8, col: [64, 64, 61], y: 0.052 });
+      if (r.c <= 1 && r.w >= 6) for (const rp of roadPieces) walks.push({ p: rp, w: r.w + (r.c === 0 ? 3.4 : 2.6), col: [206, 202, 190], y: 0.052 });
+      else if (r.c === 2 && r.w >= 4.5) for (const rp of roadPieces) walks.push({ p: rp, w: r.w + 1.8, col: [192, 188, 176], y: 0.052 });
     }
     for (let c = 0; c < 4; c++) {
       if (!groups[c].length) continue;
@@ -450,10 +451,67 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       m.frustumCulled = false; m.receiveShadow = true; getScene().add(m);
     }
     if (walks.length) {
-      const g = buildRibbonGeometry(walks, 0.052, false, true);
-      const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })), LAYER.walk);
+      // C9：人行道铺装贴图（沿街板缝/拼花），UV 沿程平铺、横向 0..1
+      const g = buildRibbonGeometry(walks, 0.052, true, true);
+      const walkTex = makeRoadTexture(3);
+      const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, map: walkTex })), LAYER.walk);
       m.name = 'walk';   // V4.0 B2a：拆块目标名
       m.frustumCulled = false; m.receiveShadow = true; getScene().add(m);
+    }
+    // C9：模范街区路缘石（沿车行道两侧连续石条，贴地 + 外露面；单 mesh 合并）
+    {
+      const cpos = [], cnor = [], ccol = [], cidx = [];
+      const addQ = (a, b, c, d, nx, ny, nz, r, g, b0) => {
+        const tri = (p0, p1, p2) => {
+          const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+          const vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+          const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+          const ps = cx * nx + cy * ny + cz * nz >= 0 ? [p0, p1, p2] : [p0, p2, p1];
+          const i0 = cpos.length / 3;
+          for (const q of ps) { cpos.push(q[0], q[1], q[2]); cnor.push(nx, ny, nz); ccol.push(r, g, b0); }
+          cidx.push(i0, i0 + 1, i0 + 2);
+        };
+        tri(a, b, c); tri(a, c, d);
+      };
+      const dcx = MODEL_DISTRICT.cx, dcz = MODEL_DISTRICT.cz, dr2 = MODEL_DISTRICT.r * MODEL_DISTRICT.r;
+      let curbSegs = 0;
+      for (const r of DATA.roads) {
+        if (r.b || r.tn || r.c > 2 || r.w < 5.5 || cdParkRoad(r)) continue;
+        const p = r.p, n = p.length >> 1;
+        for (let i = 0; i < n - 1; i++) {
+          const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
+          const mx = (x1 + x2) * 0.5, mz = (z1 + z2) * 0.5;
+          const ddx = mx - dcx, ddz = mz - dcz;
+          if (ddx * ddx + ddz * ddz > dr2) continue;
+          const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz);
+          if (L < 0.6) continue;
+          const ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+          const hw = r.w * 0.5 + 0.03;
+          for (const sd of [-1, 1]) {
+            const o0 = sd * hw, o1 = sd * (hw + 0.24);
+            const ax1 = x1 + nx * o0, az1 = z1 + nz * o0, ax2 = x2 + nx * o0, az2 = z2 + nz * o0;
+            const bx1 = x1 + nx * o1, bz1 = z1 + nz * o1, bx2 = x2 + nx * o1, bz2 = z2 + nz * o1;
+            const tA1 = terrSample(ax1, az1) + 0.152, tA2 = terrSample(ax2, az2) + 0.152;
+            const tB1 = terrSample(bx1, bz1) + 0.152, tB2 = terrSample(bx2, bz2) + 0.152;
+            addQ([ax1, tA1, az1], [ax2, tA2, az2], [bx2, tB2, bz2], [bx1, tB1, bz1], 0, 1, 0, 0.80, 0.795, 0.77);
+            const gB1 = terrSample(bx1, bz1) - 0.14, gB2 = terrSample(bx2, bz2) - 0.14;
+            addQ([bx1, tB1, bz1], [bx2, tB2, bz2], [bx2, gB2, bz2], [bx1, gB1, bz1], nx * sd, 0, nz * sd, 0.66, 0.655, 0.63);
+          }
+          curbSegs++;
+        }
+      }
+      let curbTris = 0;
+      if (cidx.length) {
+        const cg = new THREE.BufferGeometry();
+        cg.setAttribute('position', new THREE.Float32BufferAttribute(cpos, 3));
+        cg.setAttribute('normal', new THREE.Float32BufferAttribute(cnor, 3));
+        cg.setAttribute('color', new THREE.Float32BufferAttribute(ccol, 3));
+        cg.setIndex(cidx);
+        const cm = new THREE.Mesh(cg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+        cm.name = 'road-curbs'; cm.frustumCulled = false; cm.receiveShadow = true; getScene().add(cm);
+        curbTris = cidx.length / 3;
+      }
+      window.__zgC9Road = { curbs: { segs: curbSegs, tris: curbTris }, walks: { items: walks.length, textured: true } };
     }
     // rails
     if (DATA.rails.length) {
@@ -461,6 +519,154 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       const g = buildRibbonGeometry(rails, 0.1, false, true);
       const m = layerize(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })), LAYER.rail); m.name = 'rail'; m.frustumCulled = false; getScene().add(m);
     }
+  }
+
+  // =====================================================================
+  //  C5：地面/道路/地形共形补强 —— 模范街区山坡道路的条石堡坎（切坡/填方挡墙）与临坡梯坎（台阶），
+  //  全部按 terrainHi 实时采样生成、合并为单 mesh；纵断面约束传播见 terrain/surface.js buildProfileDelta。
+  // =====================================================================
+  function buildC5Structures() {
+    const pos = [], nor = [], col = [], idx = [];
+    const emitQuad = (a, b, c, d, nx, ny, nz, r, g, b0) => {
+      const tri = (p0, p1, p2) => {
+        const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+        const vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+        const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+        const ps = cx * nx + cy * ny + cz * nz >= 0 ? [p0, p1, p2] : [p0, p2, p1];
+        const i0 = pos.length / 3;
+        for (const q of ps) { pos.push(q[0], q[1], q[2]); nor.push(nx, ny, nz); col.push(r, g, b0); }
+        idx.push(i0, i0 + 1, i0 + 2);
+      };
+      tri(a, b, c); tri(a, c, d);
+    };
+    const dcx = MODEL_DISTRICT.cx, dcz = MODEL_DISTRICT.cz, dr2 = MODEL_DISTRICT.r * MODEL_DISTRICT.r;
+    let walls = 0, flights = 0, treads = 0, maxBank = 0, maxLenSlope = 0, sideFlights = 0, sideTreads = 0;
+    let sampleWall = null, sampleSteps = null;
+    const stoneA = [0.43, 0.40, 0.35], stoneB = [0.53, 0.50, 0.44], stoneCap = [0.62, 0.59, 0.52];
+    for (const r of DATA.roads) {
+      if (r.b || r.tn || r.c > 2 || r.w < 5.5 || cdParkRoad(r)) continue;
+      const p = r.p, n = p.length >> 1;
+      const walkOut = r.w * 0.5 + (r.c === 0 ? 1.7 : r.c === 1 ? 1.3 : 0.9);
+      const offIn = r.w * 0.5 + 0.24;
+      let acc = 0, lastFlight = -1e9, lastSideStep = -1e9;
+      for (let i = 0; i < n - 1; i++) {
+        const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
+        const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz);
+        if (L < 0.8) { continue; }
+        const mx = (x1 + x2) * 0.5, mz = (z1 + z2) * 0.5;
+        const ddx = mx - dcx, ddz = mz - dcz;
+        const inDist = ddx * ddx + ddz * ddz <= dr2;
+        const ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+        const yC1 = terrSample(x1, z1), yC2 = terrSample(x2, z2);
+        const segSlope = Math.abs(yC2 - yC1) / L;
+        if (inDist && segSlope > maxLenSlope) maxLenSlope = segSlope;
+        if (inDist) {
+          let bestSd = 0, bestDh = 0, bestOuter = null;
+          // 挡墙面放在人行道外半段（不埋进坡面）：上缘取坡上地坪、下缘压到路床下，形成可见条石堡坎
+          const wallOff = r.w * 0.5 + 0.30;
+          for (const sd of [-1, 1]) {
+            const ox1 = x1 + nx * sd * walkOut, oz1 = z1 + nz * sd * walkOut;
+            const ox2 = x2 + nx * sd * walkOut, oz2 = z2 + nz * sd * walkOut;
+            const yo1 = terrSample(ox1, oz1), yo2 = terrSample(ox2, oz2);
+            const dh = ((yo1 + yo2) - (yC1 + yC2)) * 0.5;
+            if (Math.abs(dh) >= 1.15) {
+              // 挡墙顶高出坡面（上坡侧按高差 55% 抬高成可见石墙；下坡侧以路面标高为墙顶）
+              const top1 = Math.max(yC1 + 0.25, yo1 + 0.22) + Math.max(0, dh) * 0.55;
+              const top2 = Math.max(yC2 + 0.25, yo2 + 0.22) + Math.max(0, dh) * 0.55;
+              const bot1 = Math.min(yC1 - 0.22, yo1 - 0.28), bot2 = Math.min(yC2 - 0.22, yo2 - 0.28);
+              if (top1 - bot1 > 0.8 && top2 - bot2 > 0.8) {
+                const wx1 = x1 + nx * sd * wallOff, wz1 = z1 + nz * sd * wallOff;
+                const wx2 = x2 + nx * sd * wallOff, wz2 = z2 + nz * sd * wallOff;
+                emitQuad([wx1, top1, wz1], [wx2, top2, wz2], [wx2, bot2, wz2], [wx1, bot1, wz1], nx * sd, 0, nz * sd, stoneA[0], stoneA[1], stoneA[2]);
+                // 压顶条石（向路侧挑 0.22 m）
+                const ix1 = wx1 - nx * sd * 0.22, iz1 = wz1 - nz * sd * 0.22;
+                const ix2 = wx2 - nx * sd * 0.22, iz2 = wz2 - nz * sd * 0.22;
+                emitQuad([ix1, top1 + 0.08, iz1], [ix2, top2 + 0.08, iz2], [wx2, top2 + 0.08, wz2], [wx1, top1 + 0.08, wz1], 0, 1, 0, stoneCap[0], stoneCap[1], stoneCap[2]);
+                walls++;
+                if (!sampleWall) {
+                  const qx = (wx1 + wx2) * 0.5, qz = (wz1 + wz2) * 0.5;
+                  sampleWall = { bank: [+qx.toFixed(1), +terrSample(qx, qz).toFixed(1), +qz.toFixed(1)], road: [+mx.toFixed(1), +terrSample(mx, mz).toFixed(1), +mz.toFixed(1)], heightM: +dh.toFixed(2), top: +top1.toFixed(2), bot: +bot1.toFixed(2), yo: +yo1.toFixed(2), yc: +yC1.toFixed(2) };
+                }
+                if (Math.abs(dh) > maxBank) maxBank = Math.abs(dh);
+              }
+            }
+            if (Math.abs(dh) > Math.abs(bestDh)) { bestDh = dh; bestSd = sd; bestOuter = [ox1, oz1, ox2, oz2, yo1, yo2]; }
+          }
+          // 梯坎：临坡侧高差 ≥1.3 m、间隔 ≥22 m 且坡度足够时，沿法向砌 3–7 级踏步连接路缘与坡上/坡下地坪
+          if (bestSd && Math.abs(bestDh) >= 1.3 && acc - lastFlight >= 22 && L >= 2.2) {
+            const yIn = terrSample(mx + nx * bestSd * offIn, mz + nz * bestSd * offIn) + 0.14;
+            const yOut = terrSample(mx + nx * bestSd * walkOut, mz + nz * bestSd * walkOut) + 0.14;
+            const totalRise = yOut - yIn;
+            if (Math.abs(totalRise) >= 0.8) {
+              const nSteps = Math.max(3, Math.min(7, Math.round(Math.abs(totalRise) / 0.32)));
+              const rise = totalRise / nSteps;
+              const hw = 0.66; // 梯段宽 1.32 m
+              const P = (off, tan, yy) => [mx + nx * bestSd * off + ux * tan, yy, mz + nz * bestSd * off + uz * tan];
+              for (let k = 0; k < nSteps; k++) {
+                const oA = offIn + (walkOut - offIn) * (k / nSteps);
+                const oB = offIn + (walkOut - offIn) * ((k + 1) / nSteps);
+                const yPrev = yIn + k * rise;
+                const yT = yIn + (k + 1) * rise;
+                // 踏面（水平）
+                emitQuad(P(oA, -hw, yT), P(oB, -hw, yT), P(oB, hw, yT), P(oA, hw, yT), 0, 1, 0, stoneB[0], stoneB[1], stoneB[2]);
+                // 踢面（竖直，朝路侧法向）
+                emitQuad(P(oA, -hw, yPrev), P(oA, -hw, yT), P(oA, hw, yT), P(oA, hw, yPrev), -nx * bestSd, 0, -nz * bestSd, stoneA[0], stoneA[1], stoneA[2]);
+                treads++;
+              }
+              flights++;
+              if (!sampleSteps) sampleSteps = { steps: [+mx.toFixed(1), +terrSample(mx, mz).toFixed(1), +mz.toFixed(1)], road: [+(mx + nx * bestSd * offIn).toFixed(1), +terrSample(mx + nx * bestSd * offIn, mz + nz * bestSd * offIn).toFixed(1), +(mz + nz * bestSd * offIn).toFixed(1)] };
+              lastFlight = acc;
+            }
+          }
+          // 梯坎（陡坡人行道踏步）：纵坡 ≥6.5% 且间隔 ≥14 m 时，在人行道内侧砌 3–6 级踏步（踏面水平 + 踢面）
+          if (r.c <= 1 && segSlope >= 0.065 && acc - lastSideStep >= 14) {
+            const nSt = Math.max(3, Math.min(6, Math.round(Math.abs(yC2 - yC1) / 0.22))) || 3;
+            const totalRun = Math.min(L * 0.72, nSt * 0.62);
+            const run = totalRun / nSt;
+            const s0 = (L - totalRun) * 0.5;
+            const offS = r.w * 0.5 + 0.74;
+            const pp0x = x1 + ux * s0 + nx * offS, pp0z = z1 + uz * s0 + nz * offS;
+            const pp1x = x1 + ux * (s0 + totalRun) + nx * offS, pp1z = z1 + uz * (s0 + totalRun) + nz * offS;
+            const ySt = terrSample(pp0x, pp0z) + 0.26, yEn = terrSample(pp1x, pp1z) + 0.26;
+            const rise = (yEn - ySt) / nSt;
+            if (Math.abs(yEn - ySt) >= 0.35) {
+              const hw2 = 0.58;
+              const ptS = (dist, tan, yy) => [pp0x + ux * dist + nx * tan, yy, pp0z + uz * dist + nz * tan];
+              for (let k = 0; k < nSt; k++) {
+                const dA = k * run, dB = (k + 1) * run;
+                const yPrev = ySt + k * rise, yTop = ySt + (k + 1) * rise;
+                emitQuad(ptS(dA, -hw2, yTop), ptS(dB, -hw2, yTop), ptS(dB, hw2, yTop), ptS(dA, hw2, yTop), 0, 1, 0, stoneB[0], stoneB[1], stoneB[2]);
+                const rS = rise >= 0 ? -1 : 1;
+                emitQuad(ptS(dA, -hw2, yPrev - 0.20), ptS(dA, -hw2, yTop), ptS(dA, hw2, yTop), ptS(dA, hw2, yPrev - 0.20), ux * rS, 0, uz * rS, stoneA[0], stoneA[1], stoneA[2]);
+                sideTreads++;
+              }
+              sideFlights++;
+              if (!sampleSteps) { const sx2 = (pp0x + pp1x) * 0.5, sz2 = (pp0z + pp1z) * 0.5; sampleSteps = { steps: [+sx2.toFixed(1), +terrSample(sx2, sz2).toFixed(1), +sz2.toFixed(1)], road: [+mx.toFixed(1), +terrSample(mx, mz).toFixed(1), +mz.toFixed(1)] }; }
+              lastSideStep = acc;
+            }
+          }
+        }
+        acc += L;
+      }
+    }
+    const tris = idx.length / 3;
+    if (tris > 0) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      m.name = 'c5-groundworks';
+      m.frustumCulled = false; m.receiveShadow = true; m.castShadow = true;
+      getScene().add(m);
+    }
+    window.__zgC5 = {
+      retaining: { walls, tris: walls * 4, maxBankM: +maxBank.toFixed(2), sample: sampleWall },
+      steps: { flights, treads, sideFlights, sideTreads, tris: (treads + sideTreads) * 4, sample: sampleSteps },
+      roadGradeMaxPct: +(maxLenSlope * 100).toFixed(1),
+      terrain: 'terrainHi',
+    };
   }
 
   // =====================================================================
@@ -890,6 +1096,27 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       m.userData.zgWater = 'river';   // V3.8.2 S2：河道 ribbon（固定水位，非贴地要素）
       m.frustumCulled = false; getScene().add(m);
     }
+    // C6：水面探针（釜溪河 ribbon + 彩灯公园湖/其余水域；单层规则计数）
+    {
+      let lakeArea = 0, cdLake = 0, cdLakeCount = 0;
+      const cdP = cdPark();
+      for (const w of DATA.water) {
+        const p = w.p; let a = 0;
+        for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) a += p[j] * p[i + 1] - p[i] * p[j + 1];
+        a = Math.abs(a / 2); lakeArea += a;
+        let inCd = _cdPin(-3737, 531, _cdRingFrom(p));
+        if (!inCd && cdP) { for (let i = 0; i < p.length; i += 2) if (_cdPin(p[i], p[i + 1], cdP.ring)) { inCd = true; break; } }
+        if (inCd) { cdLake += a; cdLakeCount++; }
+      }
+      let riverLen = 0;
+      for (const w of DATA.waters) { const p = w.p; for (let i = 2; i < p.length; i += 2) riverLen += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); }
+      window.__zgC6 = {
+        river: { ways: DATA.waters.length, centerlineM: Math.round(riverLen), material: 'MeshPhong+ripple', colorBand: 'edge-shallow' },
+        lakes: { polygons: DATA.water.length, areaM2: Math.round(lakeArea), caidengLakeM2: Math.round(cdLake), caidengLakePolys: cdLakeCount, caidengLake: cdLake > 0 },
+        singleLayer: { polygons: DATA.water.length, ribbons: DATA.waters.length, rule: 'waterYFor lift + ribbon clipped inside polygons', clippedSegments: window.__zgC6River ? window.__zgC6River.clipped : 0 },
+        ribbon: window.__zgC6River || null,
+      };
+    }
     // V3.8.2 S2：绿地/林地/公园改为「按地形格裁剪的严格共形贴地」（原递归细分实测穿插面积 56%~59%）
     // C3-A R38：绿地/公园由纯色片改为程序化地表贴图（UV 由 conformal 按世界坐标生成，顶点色做色相/明度调制）
     const greenMat = new THREE.MeshLambertMaterial({ map: makeGreenTexture(), vertexColors: true, side: THREE.DoubleSide });
@@ -943,5 +1170,5 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     return stat;
   }
 
-  return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, chunkStaticScene, getWaterMat: () => waterMat, layerOffset, layerClipBias, setLayerBias, getLayerBias: () => biasMode };
+  return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, buildC5Structures, chunkStaticScene, getWaterMat: () => waterMat, layerOffset, layerClipBias, setLayerBias, getLayerBias: () => biasMode };
 }

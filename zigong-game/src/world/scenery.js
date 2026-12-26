@@ -6,7 +6,8 @@
 import { createInstancedBatch } from '../render/instanced-batch.js';
 import { MATERIAL_IDS, tagMaterial } from '../render/material-id.js';
 import { TRAFFIC_COUNT } from '../core/constants.js';
-export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, buildingAt, pointInPoly, isInWater, BR, bridgeDeckAt, TN_SEGS, inTunnel, getQuality, getScene, getState, getPlayer, TIME_MODES, makeCanvas, makeGlowTexture, makeBeamTexture, knockLamp, LAMPS }) {
+import { MODEL_DISTRICT } from '../../tools/landmarks.mjs';
+export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, buildingAt, pointInPoly, isInWater, BR, bridgeDeckAt, TN_SEGS, inTunnel, getQuality, getScene, getState, getPlayer, TIME_MODES, makeCanvas, makeGlowTexture, makeBeamTexture, signAtlas, knockLamp, LAMPS }) {
   let lampGlowMat = null, lampMeshes = null, lampPoolMat = null, lampPoolMesh = null;
   let headConeGeo = null, headPoolGeo = null, headConeMat = null, headPoolMat = null;
   const carLights = [];
@@ -154,6 +155,242 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
       }
       lampPoolMesh.instanceMatrix.needsUpdate = true;
       getScene().add(lampPoolMesh);
+    }
+
+    // =====================================================================
+    //  C7：街具与街名牌（模范街区）——长椅 / 垃圾桶 / 公交站牌（真实站名）/ 街名牌 / 地标名牌
+    //  合并为 3 个 Mesh：c7-furniture（顶点色）+ c7-signs（signAtlas）+ c7-street-signs（街名图集）
+    // =====================================================================
+    {
+      const dcx = MODEL_DISTRICT.cx, dcz = MODEL_DISTRICT.cz, dr = MODEL_DISTRICT.r + 12;
+      const inDist = (x, z) => (x - dcx) * (x - dcx) + (z - dcz) * (z - dcz) <= dr * dr;
+      const freeSpot = (x, z, rad) => {
+        if (!inDist(x, z)) return false;
+        if (buildingAt(x, z) || isInWater(x, z)) return false;
+        if (TN_SEGS.length && inTunnel(x, z)) return false;
+        if (BR.count && bridgeDeckAt(x, z) > terrSample(x, z) + 0.25) return false;
+        for (const lm of LM) if ((lm.x - x) ** 2 + (lm.z - z) ** 2 < rad * rad) return false;
+        return true;
+      };
+      const fpos = [], fnor = [], fcol = [], fidx = [];
+      const spos = [], snor = [], suv = [], sidx = [];
+      const stpos = [], stnor = [], stuv = [], stidx = [];
+      const emitTri = (pos, nor, col, idx, a, b, c2, nx, ny, nz, r, g, b0) => {
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const vx = c2[0] - a[0], vy = c2[1] - a[1], vz = c2[2] - a[2];
+        const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+        const ps = cx * nx + cy * ny + cz * nz >= 0 ? [a, b, c2] : [a, c2, b];
+        const i0 = pos.length / 3;
+        for (const q of ps) { pos.push(q[0], q[1], q[2]); nor.push(nx, ny, nz); if (col) col.push(r, g, b0); }
+        idx.push(i0, i0 + 1, i0 + 2);
+      };
+      const emitFQuad = (a, b, c2, d, nx, ny, nz, r, g, b0) => { emitTri(fpos, fnor, fcol, fidx, a, b, c2, nx, ny, nz, r, g, b0); emitTri(fpos, fnor, fcol, fidx, a, c2, d, nx, ny, nz, r, g, b0); };
+      // 竖立/横放置的矩形板（UV 取自图集 tile；vTop/vBot 由调用方给）
+      const emitBoard = (cx, cy, cz, rx2, rz2, wv, hv, nx, ny, nz, uL, uR, vT, vB) => {
+        const hw = wv * 0.5, hh = hv * 0.5;
+        const A = [cx - rx2 * hw, cy - hh, cz - rz2 * hw], B = [cx + rx2 * hw, cy - hh, cz + rz2 * hw];
+        const C = [cx + rx2 * hw, cy + hh, cz + rz2 * hw], D = [cx - rx2 * hw, cy + hh, cz - rz2 * hw];
+        const add = (p0, q0, p1, q1, u0, v0, u1, v1) => {
+          const base = spos.length / 3;
+          spos.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], q1[0], q1[1], q1[2], q0[0], q0[1], q0[2]);
+          for (let k = 0; k < 4; k++) snor.push(nx, ny, nz);
+          suv.push(u0, v0, u1, v0, u1, v1, u0, v1);
+          sidx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        };
+        add(A, D, B, C, uL, vB, uR, vT);
+      };
+      // 朝向 yaw 的盒子（局部 U 沿路向，V 沿横向）
+      const emitBox = (cx, y0, cz, ux, uz, hu, hy, hv, colTop, colSide) => {
+        const vx = -uz, vz = ux;
+        const L = (sx, dy, sv) => [cx + ux * sx * hu + vx * sv * hv, y0 + dy, cz + uz * sx * hu + vz * sv * hv];
+        emitFQuad(L(-1, 2 * hy, 1), L(1, 2 * hy, 1), L(1, 2 * hy, -1), L(-1, 2 * hy, -1), 0, 1, 0, colTop[0], colTop[1], colTop[2]);
+        emitFQuad(L(-1, 2 * hy, 1), L(-1, 0, 1), L(1, 0, 1), L(1, 2 * hy, 1), vx, 0, vz, colSide[0], colSide[1], colSide[2]);
+        emitFQuad(L(1, 2 * hy, -1), L(1, 0, -1), L(-1, 0, -1), L(-1, 2 * hy, -1), -vx, 0, -vz, colSide[0] * 0.92, colSide[1] * 0.92, colSide[2] * 0.92);
+        emitFQuad(L(1, 2 * hy, 1), L(1, 0, 1), L(1, 0, -1), L(1, 2 * hy, -1), ux, 0, uz, colSide[0] * 0.96, colSide[1] * 0.96, colSide[2] * 0.96);
+        emitFQuad(L(-1, 2 * hy, -1), L(-1, 0, -1), L(-1, 0, 1), L(-1, 2 * hy, 1), -ux, 0, -uz, colSide[0] * 0.86, colSide[1] * 0.86, colSide[2] * 0.86);
+      };
+      // 图集 tile UV（signAtlas 4×4，flipY=true）
+      const tileUV = (ti, cols, rows) => {
+        const c0 = ti % cols, r0 = Math.floor(ti / cols);
+        return [c0 / cols + 0.004, (c0 + 1) / cols - 0.004, 1 - r0 / rows - 0.004, 1 - (r0 + 1) / rows + 0.004];
+      };
+      // 街名图集（4×2 = 8 个模范街区内真实路名，蓝底白字）
+      const roadNames = [];
+      for (const r of DATA.roads) {
+        if (!r.n || r.c > 2 || r.w < 5.5 || r.b || r.tn) continue;
+        if (roadNames.includes(r.n)) continue;
+        const p = r.p; let ok = false;
+        for (let i = 0; i < p.length; i += 2) if (inDist(p[i], p[i + 1])) { ok = true; break; }
+        if (ok) roadNames.push(r.n);
+        if (roadNames.length >= 8) break;
+      }
+      let streetSignTex = null;
+      const nameIdx = (n) => { const i = roadNames.indexOf(n); return i >= 0 ? i : -1; };
+      if (roadNames.length) {
+        const CW = 256, CH = 128, cv = makeCanvas(1024, 512), x = cv.getContext('2d');
+        x.fillStyle = '#eef2f5'; x.fillRect(0, 0, 1024, 512);
+        for (let i = 0; i < roadNames.length; i++) {
+          const ox = (i % 4) * CW, oy = Math.floor(i / 4) * CH;
+          x.fillStyle = '#1b4d86'; x.fillRect(ox + 4, oy + 4, CW - 8, CH - 8);
+          x.strokeStyle = '#f2f6fa'; x.lineWidth = 4; x.strokeRect(ox + 10, oy + 10, CW - 20, CH - 20);
+          x.fillStyle = '#ffffff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+          const nm = roadNames[i].length > 7 ? roadNames[i].slice(0, 7) : roadNames[i];
+          x.font = (nm.length > 5 ? '800 34px ' : '800 42px ') + '"Microsoft YaHei UI","PingFang SC",sans-serif';
+          x.fillText(nm, ox + CW / 2, oy + 52);
+          x.fillStyle = '#d7e4f0'; x.font = '600 20px "Microsoft YaHei UI",sans-serif';
+          x.fillText('MODEL DISTRICT · 模范街区', ox + CW / 2, oy + 96);
+        }
+        streetSignTex = new THREE.CanvasTexture(cv);
+        streetSignTex.anisotropy = 8; streetSignTex.generateMipmaps = true; streetSignTex.minFilter = THREE.LinearMipmapLinearFilter;
+      }
+      let benches = 0, bins = 0, busStops = 0, streetSigns = 0, landmarkPlates = 0;
+      let sampleBench = null, sampleBus = null, sampleStreetSign = null;
+      const wood = [0.52, 0.35, 0.20], metal = [0.17, 0.19, 0.21], concrete = [0.62, 0.60, 0.56], binGreen = [0.16, 0.38, 0.27], meshDark = [0.10, 0.12, 0.14];
+      for (const r of DATA.roads) {
+        if (!r.n || r.c > 2 || r.w < 5.5 || r.b || r.tn) continue;
+        const p = r.p, n = p.length >> 1;
+        const off = r.w * 0.5 + (r.c === 0 ? 1.55 : 1.30);
+        let acc = 0, side = 1, busAcc = 0, signAcc = 0, binSide = -1;
+        for (let i = 0; i < n - 1; i++) {
+          const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
+          const len = Math.hypot(x2 - x1, z2 - z1);
+          if (len < 1) continue;
+          const ux = (x2 - x1) / len, uz = (z2 - z1) / len, nx2 = -uz, nz2 = ux;
+          const step = 34;
+          let d = step - acc;
+          while (d < len) {
+            const t = d / len, cx = x1 + (x2 - x1) * t, cz = z1 + (z2 - z1) * t;
+            // 长椅（主干道两侧交替，面向车行道）
+            const bx = cx + nx2 * side * off, bz = cz + nz2 * side * off;
+            if (benches < 240 && r.c <= 1 && freeSpot(bx, bz, 22)) {
+              const by = groundH(bx, bz);
+              const sx = nx2 * side, sz = nz2 * side; // 朝外方向（椅背在外侧）
+              emitBox(bx, by, bz, ux, uz, 0.82, 0.06, 0.25, wood, wood);                       // 坐板
+              emitBox(bx + sx * 0.24, by, bz + sz * 0.24, ux, uz, 0.82, 0.46, 0.05, wood, wood); // 靠背
+              emitBox(bx - ux * 0.66, by, bz - uz * 0.66, ux, uz, 0.05, 0.24, 0.24, metal, metal);
+              emitBox(bx + ux * 0.66, by, bz + uz * 0.66, ux, uz, 0.05, 0.24, 0.24, metal, metal);
+              if (!sampleBench) sampleBench = [+bx.toFixed(1), +by.toFixed(1), +bz.toFixed(1)];
+              benches++;
+            }
+            // 垃圾桶（步距 29 m，靠路缘侧）
+            const gx = cx + nx2 * binSide * (r.w * 0.5 + 0.62), gz = cz + nz2 * binSide * (r.w * 0.5 + 0.62);
+            if (bins < 320 && freeSpot(gx, gz, 16)) {
+              const gy = groundH(gx, gz);
+              emitBox(gx, gy, gz, ux, uz, 0.23, 0.42, 0.23, metal, binGreen);
+              emitBox(gx, gy + 0.84, gz, ux, uz, 0.26, 0.05, 0.26, meshDark, meshDark);
+              bins++;
+            }
+            d += step;
+          }
+          acc = (acc + len) % 34;
+          // 公交站牌（主干道每 130 m 交替侧；站名取自 signAtlas #10–13）
+          if (r.c <= 1 && r.w >= 8) {
+            let bd = 130 - busAcc;
+            while (bd < len && busStops < 64) {
+              const t = bd / len, cx = x1 + (x2 - x1) * t, cz = z1 + (z2 - z1) * t;
+              const ox = cx + nx2 * side * (r.w * 0.5 + 1.25), oz = cz + nz2 * side * (r.w * 0.5 + 1.25);
+              if (freeSpot(ox, oz, 24)) {
+                const gy = groundH(ox, oz);
+                // 站台候车亭：立柱 + 顶棚 + 站牌
+                emitBox(ox, gy, oz, ux, uz, 0.06, 1.40, 0.06, metal, metal);
+                emitBox(ox, gy, oz, ux, uz, 1.60, 0.05, 0.72, [0.30, 0.34, 0.38], metal);
+                for (const s2 of [-1, 1]) emitBox(ox + ux * s2 * 1.45, gy, oz + uz * s2 * 1.45, ux, uz, 0.05, 1.27, 0.05, metal, metal);
+                emitBox(ox - nx2 * side * 0.42, gy, oz - nz2 * side * 0.42, ux, uz, 1.45, 0.05, 0.22, wood, metal);
+                const ti = 10 + (busStops % 4);
+                const uv4 = tileUV(ti, 4, 4);
+                const pnx = -nx2 * side, pnz = -nz2 * side; // 牌面法向朝车行道（避免反面镜像文字）
+                // 牌面 4:1 匹配 signAtlas 单格（512×128），站名不拉伸；右向量反向使文字从车行道侧正读
+                emitBoard(ox + pnx * 0.33, gy + 2.05, oz + pnz * 0.33, -ux, -uz, 2.0, 0.5, pnx, 0, pnz, uv4[0], uv4[1], uv4[2], uv4[3]);
+                if (!sampleBus) sampleBus = { at: [+ox.toFixed(1), +gy.toFixed(1), +oz.toFixed(1)], road: [+cx.toFixed(1), +groundH(cx, cz).toFixed(1), +cz.toFixed(1)], rid: r.n, sign: ['彩灯公园站', '自流井老街站', '檀木林站', '五星街站'][busStops % 4] };
+                busStops++;
+              }
+              bd += 130;
+            }
+            busAcc = (busAcc + len) % 130;
+          }
+          // 街名牌（每 170 m，路名用街名图集；立杆 + 牌）
+          if (streetSignTex && roadNames.length) {
+            let sd = 170 - signAcc;
+            while (sd < len && streetSigns < 72) {
+              const t = sd / len, cx = x1 + (x2 - x1) * t, cz = z1 + (z2 - z1) * t;
+              const sgn = -side;
+              const ox = cx + nx2 * sgn * (r.w * 0.5 + 1.05), oz = cz + nz2 * sgn * (r.w * 0.5 + 1.05);
+              const ni = nameIdx(r.n);
+              if (ni >= 0 && freeSpot(ox, oz, 18)) {
+                const gy = groundH(ox, oz);
+                emitBox(ox, gy, oz, ux, uz, 0.045, 1.18, 0.045, metal, metal);
+                const uvs = tileUV(ni, 4, 2);
+                // 街名牌（独立街名图集网格）：牌面横向沿路法向、面向来车方向
+                const hw = 0.50, hh = 0.25;   // 2:1 匹配街名图集单格（256×128）
+                const P0 = [ox - nx2 * hw, gy + 2.22 - hh, oz - nz2 * hw], P1 = [ox + nx2 * hw, gy + 2.22 - hh, oz + nz2 * hw];
+                const P2 = [ox + nx2 * hw, gy + 2.22 + hh, oz + nz2 * hw], P3 = [ox - nx2 * hw, gy + 2.22 + hh, oz - nz2 * hw];
+                const b0 = stpos.length / 3;
+                stpos.push(P0[0], P0[1], P0[2], P1[0], P1[1], P1[2], P2[0], P2[1], P2[2], P3[0], P3[1], P3[2]);
+                for (let k = 0; k < 4; k++) stnor.push(-uz, 0, ux);
+                stuv.push(uvs[0], uvs[3], uvs[1], uvs[3], uvs[1], uvs[2], uvs[0], uvs[2]);
+                stidx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+                if (!sampleStreetSign) sampleStreetSign = { at: [+ox.toFixed(1), +gy.toFixed(1), +oz.toFixed(1)], name: r.n };
+                streetSigns++;
+              }
+              sd += 170;
+            }
+            signAcc = (signAcc + len) % 170;
+          }
+          side = -side;
+        }
+      }
+      // 地标名牌（#14 自流井区 / #15 彩灯公园）：摆在地标入口附近的人行道/空地
+      for (const lm of LM) {
+        if (landmarkPlates >= 2) break;
+        let ti = -1;
+        if (lm.id === 'caideng') ti = 15; else if (lm.id === 'zilaostreet') ti = 14;
+        if (ti < 0) continue;
+        let placed = false;
+        for (const a of [0, 0.9, -0.9, 1.8, -1.8]) {
+          const x = lm.x + Math.cos(a) * 32, z = lm.z + Math.sin(a) * 32;
+          if (!inDist(x, z) || buildingAt(x, z) || isInWater(x, z)) continue;
+          const gy = groundH(x, z);
+          const ux = -Math.sin(a), uz = Math.cos(a), nx2 = -uz, nz2 = ux;
+          emitBox(x, gy, z, ux, uz, 0.08, 1.55, 0.08, metal, metal);
+          emitBox(x, gy, z, nx2, nz2, 1.05, 0.10, 0.30, concrete, concrete);
+          const uv4 = tileUV(ti, 4, 4);
+          emitBoard(x, gy + 2.42, z, ux, uz, 1.7, 0.44, nx2, 0, nz2, uv4[0], uv4[1], uv4[2], uv4[3]);
+          landmarkPlates++; placed = true; break;
+        }
+        if (placed) continue;
+      }
+      const fTris = fidx.length / 3;
+      if (fTris > 0) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3));
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(fnor, 3));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(fcol, 3));
+        g.setIndex(fidx);
+        const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+        m.name = 'c7-furniture'; m.frustumCulled = false; m.receiveShadow = true;
+        getScene().add(m);
+      }
+      if (sidx.length && signAtlas) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(spos, 3));
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(snor, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(suv, 2));
+        g.setIndex(sidx);
+        const m = new THREE.Mesh(g, tagMaterial(new THREE.MeshLambertMaterial({ map: signAtlas, side: THREE.DoubleSide }), MATERIAL_IDS.SCENERY));
+        m.name = 'c7-signs'; m.frustumCulled = false;
+        getScene().add(m);
+      }
+      if (stidx.length && streetSignTex) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(stpos, 3));
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(stnor, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(stuv, 2));
+        g.setIndex(stidx);
+        const m = new THREE.Mesh(g, tagMaterial(new THREE.MeshLambertMaterial({ map: streetSignTex, side: THREE.DoubleSide }), MATERIAL_IDS.SCENERY));
+        m.name = 'c7-street-signs'; m.frustumCulled = false;
+        getScene().add(m);
+      }
+      window.__zgC7Street = { benches, bins, busStops, streetSigns, landmarkPlates, furnitureTris: fTris, signTris: (sidx.length + stidx.length) / 3, roadNames, drawMeshes: (fTris ? 1 : 0) + (sidx.length ? 1 : 0) + (stidx.length ? 1 : 0), samples: { bench: sampleBench, busStop: sampleBus, streetSign: sampleStreetSign } };
     }
   }
 

@@ -43,7 +43,26 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
   }
 
   function newAcc() {
-    return { pos: [], nor: [], uv: [], col: [], idx: [], fUv: [], fB: [], fTop: [], R: { pos: [], nor: [], col: [], idx: [] } };
+    return { pos: [], nor: [], uv: [], col: [], idx: [], fUv: [], fB: [], fTop: [], fM: [], R: { pos: [], nor: [], col: [], idx: [] } };
+  }
+  // C4：建筑立面图集主题号（0..7，与 textures.makeFacadeAtlas 4×2 图集一致）与真实招牌号（-1=程序化 / 0..9 商铺 / 10..13 公交 / 14..15 地标）
+  function facadeThemeOf(b) {
+    const h = hash01(b.rid * 2.17 + 0.33);
+    switch (b.style) {
+      case 0: return h < 0.34 ? 7 : 0;
+      case 1: return 1;
+      case 2: return h < 0.24 ? 6 : 4;
+      case 3: return 2;
+      case 4: return 3;
+      case 5: return 5;
+      default: return 6;
+    }
+  }
+  function facadeSignOf(b) {
+    const h = hash01(b.rid * 3.71 + 2.1);
+    if (b.style === 2 || b.style === 5) return Math.floor(hash01(b.rid * 5.33 + 7.7) * 10) % 10;
+    if ((b.style === 0 || b.style === 1) && h < 0.36) return Math.floor(hash01(b.rid * 7.73 + 1.3) * 10) % 10;
+    return -1;
   }
 
   // ---- C8：件级破坏的空间判定与归属（仅模范街区 MODEL_DISTRICT 内建筑构件化）----
@@ -207,7 +226,9 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
   // opts.pieces=true 且建筑在 MODEL_DISTRICT 内时走件级细分（返回 pieces/floors），否则维持整面 1 quad。
   function emitBuilding(b, A, opts) {
     const FULL_DETAIL = qProfile(getQuality()).roofDetail === 'full';   // V3.8.1: mid/low 省屋顶小构件（空调/通风器/脊兽），降三角面
-    const pos = A.pos, nor = A.nor, uv = A.uv, col = A.col, idx = A.idx, fUv = A.fUv, fB = A.fB, fTop = A.fTop;
+    const pos = A.pos, nor = A.nor, uv = A.uv, col = A.col, idx = A.idx, fUv = A.fUv, fB = A.fB, fTop = A.fTop, fM = A.fM;
+    const themeId = facadeThemeOf(b), signId = facadeSignOf(b);
+    b._c4Theme = themeId; b._c4Sign = signId;   // C4 探针缓存（同一栋重复几何生成结果一致）
     const R = A.R;
     const pieceMode = !!(opts && opts.pieces) && inModelDistrict(b) && piecesEnabled();
     const P = pieceMode ? [] : null;
@@ -256,6 +277,7 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
           for (let k = 0; k < 4; k++) {
             fB.push(b.seed, b.style, b.floorH, b.bayW);
             fTop.push(h);
+            fM.push(themeId, signId);
           }
           col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
           idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -276,10 +298,12 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
               for (let q = 0; q < 4; q++) {
                 fB.push(b.seed, b.style, b.floorH, b.bayW);
                 fTop.push(h);
+                fM.push(themeId, signId);
               }
               col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
               idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-              P.push({ m: 0, t: PIECE_WALL, l: f, i0: idx.length - 6, n: 6, on: 1,
+              // C4/C8：件记录带立面主题号/招牌号（顶点属性 aM 已逐件写入；落件表现层可直接读取）
+              P.push({ m: 0, t: PIECE_WALL, l: f, i0: idx.length - 6, n: 6, on: 1, theme: themeId, sign: signId,
                 x0: Math.min(ax, bx), x1: Math.max(ax, bx), y0, y1, z0: Math.min(az, bz), z1: Math.max(az, bz),
                 yaw: Math.atan2(-(bz - az), bx - ax), w: Math.hypot(bx - ax, bz - az) });
             }
@@ -439,19 +463,75 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
             roofBox(R, cc[0], h + 1.0, cc[1], ux, uz, 2.2, 1.0, 1.5, 0.55, 0.58, 0.6);
           }
         }
+        // ---- C9：近景建筑细节（模范街区，pieces=1/0 两种几何模式都生成 → 保持 C8 俯视 A/B 像素一致；合并进 roof 通道，不新增 draw call）----
+        if (b.stage === 0 && inModelDistrict(b)) {
+          const lwR = Math.min(0.92, wallR + 0.16), lwG = Math.min(0.92, wallG + 0.16), lwB = Math.min(0.92, wallB + 0.16);
+          // 檐口线脚
+          if (h > 4.8) {
+            let c1 = Pc(0, hz0);
+            roofBox(R, c1[0], h - 0.30, c1[1], ux, uz, hx0 + 0.18, 0.13, 0.17, lwR, lwG, lwB);
+            c1 = Pc(0, -hz0);
+            roofBox(R, c1[0], h - 0.30, c1[1], ux, uz, hx0 + 0.18, 0.13, 0.17, lwR * 0.94, lwG * 0.94, lwB * 0.94);
+            c1 = Pc(hx0, 0);
+            roofBox(R, c1[0], h - 0.30, c1[1], ux, uz, 0.17, 0.13, hz0 + 0.18, lwR, lwG, lwB);
+            c1 = Pc(-hx0, 0);
+            roofBox(R, c1[0], h - 0.30, c1[1], ux, uz, 0.17, 0.13, hz0 + 0.18, lwR * 0.94, lwG * 0.94, lwB * 0.94);
+          }
+          // 落水管（两角竖向细盒）
+          for (const s of [-1, 1]) {
+            const c2 = Pc(s * (hx0 + 0.06), -(hz0 + 0.06));
+            const dk = s > 0 ? 1 : 0.85;
+            roofBox(R, c2[0], h / 2, c2[1], ux, uz, 0.055, h / 2, 0.055, 0.22 * dk, 0.24 * dk, 0.26 * dk);
+          }
+          // 底层遮阳雨棚
+          if (h > 4.6 && (st === 2 || st === 5 || (st <= 1 && hsh(60) > 0.55))) {
+            const c3 = Pc(0, hz0 + 0.46);
+            const ac1 = hsh(61);
+            const awR = ac1 > 0.66 ? 0.68 : ac1 > 0.33 ? 0.16 : 0.82;
+            const awG = ac1 > 0.66 ? 0.20 : ac1 > 0.33 ? 0.42 : 0.64;
+            const awB = ac1 > 0.66 ? 0.16 : ac1 > 0.33 ? 0.62 : 0.22;
+            roofBox(R, c3[0], 3.30, c3[1], ux, uz, Math.min(hx0 * 0.82, 4.6), 0.08, 0.48, awR, awG, awB);
+          }
+          // 阳台板 + 栏板（住宅/公寓）
+          if (st <= 1 && h > 8) {
+            const nb = Math.min(2, Math.max(1, Math.floor((h - 4.6) / (b.floorH * 2))));
+            for (let k = 0; k < nb; k++) {
+              const by2 = 4.6 + b.floorH * (1 + k * 2);
+              if (by2 > h - 1.2) break;
+              const du = (hsh(70 + k) - 0.5) * hx0 * 1.1;
+              const c4 = Pc(du, hz0 + 0.42);
+              roofBox(R, c4[0], by2, c4[1], ux, uz, Math.min(hx0 * 0.42, 2.6), 0.10, 0.42, lwR * 0.96, lwG * 0.96, lwB * 0.96);
+              roofBox(R, c4[0], by2 + 0.42, c4[1], ux, uz, Math.min(hx0 * 0.42, 2.6), 0.36, 0.045, 0.66, 0.68, 0.70);
+            }
+          }
+          // 空调外机（逐楼 1–2 台）
+          if (h > 6 && st !== 4) {
+            const nAc = 1 + Math.floor(hsh(80) * 2);
+            for (let k = 0; k < nAc; k++) {
+              const fy = 4.6 + b.floorH * (1 + k * 1.6);
+              if (fy > h - 0.8) break;
+              const du = (hsh(81 + k * 4) - 0.5) * hx0 * 1.35;
+              const side = hsh(82 + k * 4) > 0.5 ? 1 : -1;
+              const c5 = Pc(du, side * (hz0 + 0.22));
+              roofBox(R, c5[0], Math.min(fy, h - 1), c5[1], ux, uz, 0.52, 0.34, 0.22, 0.71, 0.73, 0.75);
+            }
+          }
+        }
       }
       // 基座裙脚：坡地建筑（by>0.25 或轮廓高差>0.4）加一圈混凝土基座，避免悬空/露缝
       if (b.isRect && (by > 0.25 || skirt > 0.4)) {
+        b._c5Skirt = +skirt.toFixed(2);   // C5 探针：坡地建筑条石堡坎/台基高度
         const ux0 = b.ux, uz0 = b.uz, vx0 = -uz0, vz0 = ux0;
         const sk = skirt + 2.2, top0 = 0.45;
-        // 砖石基座（比外墙略深），从 by-sk 一直到 by+top0，坐标相对 by
-        roofBox(R, b.rcx, (top0 - sk) / 2, b.rcz, ux0, uz0, b.hx0 + 0.28, (sk + top0) / 2, b.hz0 + 0.28, 0.36, 0.34, 0.31);
+        // C5：条石堡坎基座（比外墙略深）+ 压顶条石，从 by-sk 一直到 by+top0，坐标相对 by
+        roofBox(R, b.rcx, (top0 - sk) / 2, b.rcz, ux0, uz0, b.hx0 + 0.28, (sk + top0) / 2, b.hz0 + 0.28, 0.50, 0.47, 0.42);
+        roofBox(R, b.rcx, top0 + 0.10, b.rcz, ux0, uz0, b.hx0 + 0.44, 0.14, b.hz0 + 0.44, 0.70, 0.67, 0.60);
       }
       // ---- C8：屋顶壳件（屋面板 / 女儿墙 / 屋顶设备 / 坡屋顶 / 基座，即除墙板与楼板外的全部 R 几何）----
       if (P) {
         let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
         for (let i = 0; i < p.length; i += 2) { if (p[i] < bx0) bx0 = p[i]; if (p[i] > bx1) bx1 = p[i]; if (p[i + 1] < bz0) bz0 = p[i + 1]; if (p[i + 1] > bz1) bz1 = p[i + 1]; }
-        P.push({ m: 1, t: PIECE_SHELL, l: nFloors - 1, i0: rIdxStart, n: R.idx.length - rIdxStart, on: 1,
+        P.push({ m: 1, t: PIECE_SHELL, l: nFloors - 1, i0: rIdxStart, n: R.idx.length - rIdxStart, on: 1, theme: -1, sign: -1,
           x0: bx0, x1: bx1, y0: Math.max(0, h - 0.6), y1: h + 6, z0: bz0, z1: bz1 });
         // ---- C8：每层楼板，按真实轮廓三角化（不用 OBB，避免 isRect 判定下探出凹口），上下两面各 1 组 ----
         const slabR = cr * 0.62 + 0.18, slabG = cg * 0.62 + 0.18, slabB = cb * 0.62 + 0.18;
@@ -520,6 +600,7 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
     geo.setAttribute('aUv', new THREE.Float32BufferAttribute(fUv.concat(new Float32Array(roofVerts * 2)), 2));
     geo.setAttribute('aB', new THREE.Float32BufferAttribute(fB.concat(new Float32Array(roofVerts * 4)), 4));
     geo.setAttribute('aTop', new THREE.Float32BufferAttribute(fTop.concat(new Float32Array(roofVerts)), 1));
+    geo.setAttribute('aM', new THREE.Float32BufferAttribute(A.fM.concat(new Float32Array(roofVerts * 2)), 2));
     if (rpos.length) {
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv.concat(new Float32Array(roofVerts * 2)), 2));
       const totalIdx = [];
@@ -569,6 +650,7 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
       facadeGeo.setAttribute('aUv', new THREE.Float32BufferAttribute(A.fUv, 2));
       facadeGeo.setAttribute('aB', new THREE.Float32BufferAttribute(A.fB, 4));
       facadeGeo.setAttribute('aTop', new THREE.Float32BufferAttribute(A.fTop, 1));
+      facadeGeo.setAttribute('aM', new THREE.Float32BufferAttribute(A.fM, 2));
       facadeGeo.setIndex(A.idx);
       facadeGeo.computeBoundingSphere();
     }

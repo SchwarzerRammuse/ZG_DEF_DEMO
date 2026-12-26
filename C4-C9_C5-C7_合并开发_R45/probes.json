@@ -1,0 +1,519 @@
+{
+  "c4": {
+    "facadeAtlas": {
+      "anisotropy": 8,
+      "themes": 8,
+      "cols": 4,
+      "rows": 2,
+      "size": "1024x512"
+    },
+    "signAtlas": {
+      "anisotropy": 8,
+      "signs": 16,
+      "cols": 4,
+      "rows": 4,
+      "list": [
+        "盐帮菜",
+        "自贡冷吃兔",
+        "鲜锅兔",
+        "火边子牛肉",
+        "自贡老街",
+        "龚扇工艺",
+        "扎染布艺",
+        "彩灯工坊",
+        "盐都茶馆",
+        "釜溪河码头",
+        "彩灯公园站",
+        "自流井老街站",
+        "檀木林站",
+        "五星街站",
+        "自流井区",
+        "彩灯公园"
+      ]
+    },
+    "alphaMask": "facadeAtlas.a < 0.35 glass / >= 0.75 wall",
+    "buildings": 12735,
+    "themes": {
+      "0": 7032,
+      "1": 342,
+      "2": 5,
+      "3": 683,
+      "4": 662,
+      "5": 228,
+      "6": 212,
+      "7": 3571
+    },
+    "signBuildings": 5098,
+    "signIds": {
+      "0": 493,
+      "1": 480,
+      "2": 503,
+      "3": 493,
+      "4": 520,
+      "5": 539,
+      "6": 543,
+      "7": 522,
+      "8": 490,
+      "9": 515
+    },
+    "signList": [
+      "盐帮菜",
+      "自贡冷吃兔",
+      "鲜锅兔",
+      "火边子牛肉",
+      "自贡老街",
+      "龚扇工艺",
+      "扎染布艺",
+      "彩灯工坊",
+      "盐都茶馆",
+      "釜溪河码头",
+      "彩灯公园站",
+      "自流井老街站",
+      "檀木林站",
+      "五星街站",
+      "自流井区",
+      "彩灯公园"
+    ]
+  },
+  "c5": {
+    "retaining": {
+      "walls": 35,
+      "tris": 140,
+      "maxBankM": 5.26,
+      "sample": {
+        "bank": [
+          -3273.3,
+          7.4,
+          997.7
+        ],
+        "road": [
+          -3270,
+          6.7,
+          1002.5
+        ],
+        "heightM": 2.22,
+        "top": 2.27,
+        "bot": 0.52,
+        "yo": 0.8,
+        "yc": 0.8
+      }
+    },
+    "steps": {
+      "flights": 1,
+      "treads": 4,
+      "sideFlights": 16,
+      "sideTreads": 88,
+      "tris": 368,
+      "sample": {
+        "steps": [
+          -3150.9,
+          2.1,
+          903.1
+        ],
+        "road": [
+          -3147,
+          2,
+          908
+        ]
+      }
+    },
+    "roadGradeMaxPct": 47.1,
+    "terrain": "terrainHi",
+    "buildingSkirts": {
+      "count": 366,
+      "deep": 228,
+      "maxM": 11.13
+    },
+    "profile": {
+      "items": 1311,
+      "vertices": 15679,
+      "changedVertices": 11911,
+      "maxDelta": 0.35
+    }
+  },
+  "c6": {
+    "river": {
+      "ways": 67,
+      "centerlineM": 161889,
+      "material": "MeshPhong+ripple",
+      "colorBand": "edge-shallow"
+    },
+    "lakes": {
+      "polygons": 173,
+      "areaM2": 6678121,
+      "caidengLakeM2": 5146,
+      "caidengLakePolys": 1,
+      "caidengLake": true
+    },
+    "singleLayer": {
+      "polygons": 173,
+      "ribbons": 67,
+      "rule": "waterYFor lift + ribbon clipped inside polygons",
+      "clippedSegments": 8851
+    },
+    "ribbon": {
+      "ways": 67,
+      "segments": 21234,
+      "kept": 12383,
+      "clipped": 8851,
+      "keptLenM": 93396,
+      "totalLenM": 161889,
+      "singleLayer": "ribbon clipped inside polygons"
+    }
+  },
+  "c7c0": {
+    "cars": {
+      "parked": 58,
+      "traffic": 18,
+      "total": 76,
+      "types": {
+        "盐都出租车": 31,
+        "旅行轿车": 12,
+        "面包车": 11,
+        "盐都巴士": 9,
+        "红色跑车": 13
+      },
+      "damaged": 0,
+      "levels": [
+        76,
+        0,
+        0,
+        0
+      ],
+      "damagedList": [],
+      "hubBatch": true
+    },
+    "peds": {
+      "count": 420,
+      "instances": 2940,
+      "states": {
+        "walk": 352,
+        "idle": 68,
+        "cross": 0,
+        "flee": 0,
+        "down": 0,
+        "avoid": 0
+      },
+      "outfits": {
+        "elder": 78,
+        "tourist": 67,
+        "worker": 95,
+        "student": 95,
+        "casual": 85
+      },
+      "accessories": {
+        "tote": 78,
+        "sunhat": 67,
+        "helmet": 95,
+        "backpack": 95,
+        "bag": 85
+      },
+      "activity": {
+        "crossStarted": 24,
+        "idleStarted": 122,
+        "avoidEvents": 0
+      }
+    },
+    "street": {
+      "benches": 100,
+      "bins": 186,
+      "busStops": 23,
+      "streetSigns": 20,
+      "landmarkPlates": 2,
+      "furnitureTris": 9110,
+      "signTris": 90,
+      "roadNames": [
+        "中华路",
+        "后山坡路",
+        "滨江路",
+        "竹棚子路",
+        "解放路",
+        "富台山隧道",
+        "兴隆坳路",
+        "新民街"
+      ],
+      "drawMeshes": 3,
+      "samples": {
+        "bench": [
+          -3214.8,
+          3.1,
+          955.8
+        ],
+        "busStop": {
+          "at": [
+            -3293.6,
+            8.2,
+            1010.7
+          ],
+          "road": [
+            -3289.7,
+            6.3,
+            1016.2
+          ],
+          "rid": "滨江路",
+          "sign": "彩灯公园站"
+        },
+        "streetSign": {
+          "at": [
+            -3318.8,
+            0,
+            1044.4
+          ],
+          "name": "滨江路"
+        }
+      }
+    }
+  },
+  "c7": {
+    "cars": {
+      "parked": 58,
+      "traffic": 18,
+      "total": 76,
+      "types": {
+        "盐都出租车": 31,
+        "旅行轿车": 12,
+        "面包车": 11,
+        "盐都巴士": 9,
+        "红色跑车": 13
+      },
+      "damaged": 1,
+      "levels": [
+        75,
+        0,
+        1,
+        0
+      ],
+      "damagedList": [
+        {
+          "type": "盐都出租车",
+          "d": 2,
+          "color": 16761914,
+          "x": -2599,
+          "z": 839
+        }
+      ],
+      "hubBatch": true
+    },
+    "peds": {
+      "count": 420,
+      "instances": 2940,
+      "states": {
+        "walk": 352,
+        "idle": 68,
+        "cross": 0,
+        "flee": 0,
+        "down": 0,
+        "avoid": 0
+      },
+      "outfits": {
+        "elder": 78,
+        "tourist": 67,
+        "worker": 95,
+        "student": 95,
+        "casual": 85
+      },
+      "accessories": {
+        "tote": 78,
+        "sunhat": 67,
+        "helmet": 95,
+        "backpack": 95,
+        "bag": 85
+      },
+      "activity": {
+        "crossStarted": 24,
+        "idleStarted": 122,
+        "avoidEvents": 0
+      }
+    },
+    "street": {
+      "benches": 100,
+      "bins": 186,
+      "busStops": 23,
+      "streetSigns": 20,
+      "landmarkPlates": 2,
+      "furnitureTris": 9110,
+      "signTris": 90,
+      "roadNames": [
+        "中华路",
+        "后山坡路",
+        "滨江路",
+        "竹棚子路",
+        "解放路",
+        "富台山隧道",
+        "兴隆坳路",
+        "新民街"
+      ],
+      "drawMeshes": 3,
+      "samples": {
+        "bench": [
+          -3214.8,
+          3.1,
+          955.8
+        ],
+        "busStop": {
+          "at": [
+            -3293.6,
+            8.2,
+            1010.7
+          ],
+          "road": [
+            -3289.7,
+            6.3,
+            1016.2
+          ],
+          "rid": "滨江路",
+          "sign": "彩灯公园站"
+        },
+        "streetSign": {
+          "at": [
+            -3318.8,
+            0,
+            1044.4
+          ],
+          "name": "滨江路"
+        }
+      }
+    }
+  },
+  "c9": {
+    "curbs": {
+      "segs": 217,
+      "tris": 1736
+    },
+    "walks": {
+      "items": 4258,
+      "textured": true
+    },
+    "materials": {
+      "facadeAtlas": true,
+      "signAtlas": true,
+      "carBody": "MeshStandard(PBR)",
+      "carHubs": "MeshStandard(PBR)",
+      "water": "MeshPhong+ripple",
+      "sidewalkPaving": true
+    },
+    "nearDetails": "cornice/pipes/awning/balcony/AC"
+  },
+  "d1": {
+    "damage": 1,
+    "color": 16761914,
+    "roll": 0,
+    "pitch": 0,
+    "stats": {
+      "parked": 58,
+      "traffic": 18,
+      "total": 76,
+      "types": {
+        "盐都出租车": 31,
+        "旅行轿车": 12,
+        "面包车": 11,
+        "盐都巴士": 9,
+        "红色跑车": 13
+      },
+      "damaged": 1,
+      "levels": [
+        75,
+        1,
+        0,
+        0
+      ],
+      "damagedList": [
+        {
+          "type": "盐都出租车",
+          "d": 1,
+          "color": 16761914,
+          "x": -2599,
+          "z": 839
+        }
+      ],
+      "hubBatch": true
+    }
+  },
+  "d2": {
+    "damage": 2,
+    "color": 16761914,
+    "roll": 0.02,
+    "pitch": 0.015,
+    "stats": {
+      "parked": 58,
+      "traffic": 18,
+      "total": 76,
+      "types": {
+        "盐都出租车": 31,
+        "旅行轿车": 12,
+        "面包车": 11,
+        "盐都巴士": 9,
+        "红色跑车": 13
+      },
+      "damaged": 1,
+      "levels": [
+        75,
+        0,
+        1,
+        0
+      ],
+      "damagedList": [
+        {
+          "type": "盐都出租车",
+          "d": 2,
+          "color": 16761914,
+          "x": -2599,
+          "z": 839
+        }
+      ],
+      "hubBatch": true
+    }
+  },
+  "perf": {
+    "fps": 59.999999999999986,
+    "calls": 383,
+    "tris": 2266449,
+    "callsAvg": 388,
+    "callsMax": 448,
+    "trisAvg": 2342471,
+    "trisMax": 3178717,
+    "perfWindow": 60,
+    "shadowFrames": 5,
+    "callsAvgCached": 383,
+    "trisAvgCached": 2266449,
+    "callsAvgShadow": 448,
+    "trisAvgShadow": 3178717,
+    "shadow": true,
+    "shadowCache": {
+      "enabled": true,
+      "autoUpdate": false,
+      "updates": 19,
+      "frames": 214,
+      "skipped": 195,
+      "updateRatio": 0.0888,
+      "dirtyReason": null,
+      "lastDirtyReason": "time",
+      "lastUpdateReason": "interval",
+      "lastReason": "interval",
+      "byReason": {
+        "time": 2,
+        "interval": 17
+      },
+      "speed": 0,
+      "currentInterval": 0.2,
+      "maxInterval": 0.2,
+      "minInterval": 0.0167,
+      "lagBudget": 0.5,
+      "moveStep": 4,
+      "followLag": 0
+    },
+    "directMeshes": 654,
+    "childGroups": 141,
+    "inst": 35,
+    "caster": 350,
+    "carMeshes": 0,
+    "grpMeshes": 535,
+    "meshes": 1189,
+    "geo": 298,
+    "tex": 64,
+    "pr": 1,
+    "post": true,
+    "quality": "high",
+    "mergeRemoved": 19368
+  }
+}

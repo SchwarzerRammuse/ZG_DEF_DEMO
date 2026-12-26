@@ -53,7 +53,8 @@ function roadMarkingGLSL(cls) {
 
 export function createMaterials({ THREE, makeRoadTexture }) {
   function makeWaterMaterial() {
-    const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.93, side: THREE.DoubleSide, forceSinglePass: true });   // r180 透明双面默认分两 pass；锁定 r128 单 pass 口径
+    // C6/C9：水面升级 Phong（太阳高光 + 菲涅尔掠射提亮 + 流动细纹）；仍单 pass 透明双面，vertexColors 保留
+    const m = new THREE.MeshPhongMaterial({ vertexColors: true, transparent: true, opacity: 0.93, side: THREE.DoubleSide, forceSinglePass: true, shininess: 86, specular: new THREE.Color(0.42, 0.56, 0.68) });   // r180 透明双面默认分两 pass；锁定 r128 单 pass 口径
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = { value: 0 };
       shader.vertexShader = 'varying vec3 vWPos;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWPos = (modelMatrix * vec4(position, 1.0)).xyz;');
@@ -63,7 +64,10 @@ export function createMaterials({ THREE, makeRoadTexture }) {
         float w1 = sin(vWPos.x * 0.21 + t * 1.1) + sin(vWPos.z * 0.17 - t * 0.8);
         float w2 = sin((vWPos.x + vWPos.z) * 0.085 + t * 0.55) + sin((vWPos.x - vWPos.z) * 0.31 - t * 1.6);
         float spark = smoothstep(1.15, 2.55, w1 + w2 * 0.55);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.58, 0.80, 0.90), 0.16 + 0.52 * spark);
+        float ripple = 0.5 + 0.5 * sin(vWPos.x * 1.7 + vWPos.z * 1.3 + t * 2.2);
+        vec3 waterCol = mix(diffuseColor.rgb, vec3(0.58, 0.80, 0.90), 0.16 + 0.52 * spark);
+        waterCol = mix(waterCol, vec3(0.34, 0.62, 0.72), 0.14 * ripple);
+        diffuseColor.rgb = waterCol;
       }`);
       m.userData.shader = shader;
     };

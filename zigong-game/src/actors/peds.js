@@ -7,12 +7,26 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
   // =====================================================================
   const peds = [];
   let pedMesh = null;
+  // C7：行为累计计数（探针用，证明 idle/cross/avoid 状态机在运行中真实发生）
+  const pedActivity = { crossStarted: 0, idleStarted: 0, avoidEvents: 0 };
   const pedDummy = new THREE.Object3D();
   pedDummy.rotation.order = 'YXZ';
   const _pp = { x: 0, z: 0, tx: 0, tz: 1 };
   const PED_TORSO_COLS = [[214, 64, 56], [58, 116, 196], [236, 186, 58], [66, 158, 110], [226, 226, 232], [188, 88, 150], [72, 120, 180], [246, 128, 58], [120, 72, 150]];
   const PED_LEG_COLS = [[42, 52, 76], [58, 58, 64], [76, 66, 56], [36, 44, 60]];
   const PED_HEAD_COLS = [[234, 198, 162], [212, 170, 130], [52, 42, 36], [72, 54, 42]];
+  // C7：换装/配饰（0 挎包 / 1 工帽 / 2 双肩包 / 3 手提袋 / 4 遮阳帽），与行为（walk/idle/cross/avoid/flee/down）独立
+  const PED_OUTFITS = [
+    { name: 'casual', torsos: [0, 1, 7], legs: [0, 1], accType: 0, accCols: [[48, 42, 38], [92, 60, 44], [38, 52, 72]] },
+    { name: 'worker', torsos: [7, 2, 3], legs: [0, 2], accType: 1, accCols: [[246, 186, 42], [238, 120, 42]] },
+    { name: 'student', torsos: [4, 1, 6], legs: [0, 3], accType: 2, accCols: [[208, 70, 64], [46, 84, 146], [40, 44, 52]] },
+    { name: 'elder', torsos: [3, 5, 4], legs: [1, 2], accType: 3, accCols: [[182, 164, 132], [140, 92, 62]] },
+    { name: 'tourist', torsos: [7, 2, 5], legs: [2, 1], accType: 4, accCols: [[240, 232, 208], [228, 168, 92], [214, 86, 78]] },
+  ];
+  function prand(p) {
+    p.seed = (p.seed * 1664525 + 1013904223) >>> 0;
+    return p.seed / 4294967296;
+  }
   function roadCum(r) {
     if (r._cum) return r._cum;
     const p = r.p, n = p.length / 2;
@@ -68,26 +82,44 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
       roadAt(r, t, P);
       const dir = rng() < 0.5 ? 1 : -1;
       const dx = P.tx * dir, dz = P.tz * dir;
-      const off = r.w / 2 + 1.15;                    // 人行道外沿
-      const x = P.x - dz * off, z = P.z + dx * off;  // 行进方向右侧
+      const side = rng() < 0.5 ? 1 : -1;
+      const laneOff = 1.02 + rng() * 0.38;
+      const off = (r.w / 2 + laneOff) * side;        // 人行道两侧外沿（随机选边）
+      const x = P.x - dz * off, z = P.z + dx * off;
       if (buildingAt(x, z) || isInWater(x, z)) continue;
       if (inTunnel && inTunnel(x, z)) continue;
-      peds.push({ road: r, t, dir, x, z, heading: Math.atan2(dx, dz), speed: 1.15 + rng() * 0.85, phase: rng() * TAU, state: 'walk', timer: 0, dvx: 0, dvz: 0,
-        scale: 0.9 + rng() * 0.16, torso: PED_TORSO_COLS[Math.floor(rng() * PED_TORSO_COLS.length)], legs: PED_LEG_COLS[Math.floor(rng() * PED_LEG_COLS.length)], head: PED_HEAD_COLS[Math.floor(rng() * PED_HEAD_COLS.length)] });
+      const of = PED_OUTFITS[Math.floor(rng() * PED_OUTFITS.length)];
+      const oi = PED_OUTFITS.indexOf(of);
+      const stR = rng();
+      const initState = stR < 0.16 ? 'idle' : stR < 0.21 ? 'cross' : 'walk';
+      if (initState === 'idle') pedActivity.idleStarted++;
+      else if (initState === 'cross') pedActivity.crossStarted++;
+      peds.push({ road: r, t, dir, x, z, heading: Math.atan2(dx, dz), speed: (1.15 + rng() * 0.85) * (oi === 3 ? 0.82 : oi === 2 ? 1.1 : 1), phase: rng() * TAU,
+        state: initState, timer: 1.0 + rng() * 3.2, dvx: 0, dvz: 0,
+        side: initState === 'cross' ? -side : side, laneOff, crossT: 7 + rng() * 16,
+        crossK: initState === 'cross' ? 0.12 + rng() * 0.45 : 0, crossDur: 2.1 + rng() * 1.4, crossSide: side,
+        idleT: 2.6 + rng() * 6.5, idleDur: 2, avoidT: 0, avoidOff: 0, avoidDir: 0, avoidScan: rng() * 0.25,
+        outfit: of.name, outfitIdx: oi, accType: of.accType, acc: of.accCols[Math.floor(rng() * of.accCols.length)],
+        seed: (Math.floor(rng() * 4294967296)) >>> 0,
+        scale: 0.9 + rng() * 0.16,
+        torso: PED_TORSO_COLS[of.torsos[Math.floor(rng() * of.torsos.length)]],
+        legs: PED_LEG_COLS[of.legs[Math.floor(rng() * of.legs.length)]],
+        head: PED_HEAD_COLS[Math.floor(rng() * PED_HEAD_COLS.length)] });
     }
     const geo = new THREE.BoxGeometry(1, 1, 1);
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    pedMesh = new THREE.InstancedMesh(geo, mat, Math.max(1, peds.length * 6));
+    pedMesh = new THREE.InstancedMesh(geo, mat, Math.max(1, peds.length * 7));
     pedMesh.frustumCulled = false;
     pedMesh.castShadow = true;
     pedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const col = new THREE.Color();
     for (let i = 0; i < peds.length; i++) {
-      const p = peds[i], b = i * 6;
+      const p = peds[i], b = i * 7;
       col.setRGB(p.legs[0] / 255, p.legs[1] / 255, p.legs[2] / 255); pedMesh.setColorAt(b, col); pedMesh.setColorAt(b + 1, col);
       col.setRGB(p.torso[0] / 255, p.torso[1] / 255, p.torso[2] / 255); pedMesh.setColorAt(b + 2, col);
       col.setRGB(p.head[0] / 255, p.head[1] / 255, p.head[2] / 255); pedMesh.setColorAt(b + 3, col);
       col.setRGB(p.torso[0] * 0.82 / 255, p.torso[1] * 0.82 / 255, p.torso[2] * 0.82 / 255); pedMesh.setColorAt(b + 4, col); pedMesh.setColorAt(b + 5, col);
+      col.setRGB(p.acc[0] / 255, p.acc[1] / 255, p.acc[2] / 255); pedMesh.setColorAt(b + 6, col);
     }
     if (pedMesh.instanceColor) pedMesh.instanceColor.needsUpdate = true;
     getScene().add(pedMesh);
@@ -99,12 +131,12 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
     if (!pedMesh || !peds.length) return;
     const d = pedDummy;
     for (let i = 0; i < peds.length; i++) {
-      const p = peds[i], s = p.scale, b = i * 6;
+      const p = peds[i], s = p.scale, b = i * 7;
       const y0 = groundH(p.x, p.z);
       const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
       const rxv = -fz, rzv = fx;   // 右手方向
       if (p.state === 'down') {
-        // 被撞倒：六块躺平在地
+        // 被撞倒：六块躺平在地 + 配饰落在身旁
         d.rotation.set(1.42, p.heading, 0);
         d.position.set(p.x - fx * 0.62 * s - rxv * 0.11 * s, y0 + 0.2, p.z - fz * 0.62 * s - rzv * 0.11 * s); d.scale.set(0.19 * s, 0.80 * s, 0.26 * s); d.updateMatrix(); pedMesh.setMatrixAt(b, d.matrix);
         d.position.set(p.x - fx * 0.62 * s + rxv * 0.11 * s, y0 + 0.2, p.z - fz * 0.62 * s + rzv * 0.11 * s); d.updateMatrix(); pedMesh.setMatrixAt(b + 1, d.matrix);
@@ -112,9 +144,10 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
         d.position.set(p.x + fx * 0.7 * s, y0 + 0.22, p.z + fz * 0.7 * s); d.scale.set(0.30 * s, 0.30 * s, 0.30 * s); d.updateMatrix(); pedMesh.setMatrixAt(b + 3, d.matrix);
         d.position.set(p.x - rxv * 0.36 * s + fx * 0.05 * s, y0 + 0.2, p.z - rzv * 0.36 * s + fz * 0.05 * s); d.scale.set(0.14 * s, 0.56 * s, 0.20 * s); d.updateMatrix(); pedMesh.setMatrixAt(b + 4, d.matrix);
         d.position.set(p.x + rxv * 0.36 * s + fx * 0.05 * s, y0 + 0.2, p.z + rzv * 0.36 * s + fz * 0.05 * s); d.updateMatrix(); pedMesh.setMatrixAt(b + 5, d.matrix);
+        d.position.set(p.x - fx * 0.15 * s + rxv * 0.42 * s, y0 + 0.16, p.z - fz * 0.15 * s + rzv * 0.42 * s); d.scale.set(0.32 * s, 0.14 * s, 0.28 * s); d.updateMatrix(); pedMesh.setMatrixAt(b + 6, d.matrix);
         continue;
       }
-      const speedK = p.state === 'flee' ? 1.5 : 1;
+      const speedK = p.state === 'flee' ? 1.5 : p.state === 'walk' ? 1 : p.state === 'cross' ? 0.72 : 0.05;
       const swing = Math.sin(p.phase) * 0.52 * speedK;
       const bob = Math.abs(Math.sin(p.phase)) * 0.05 * s * speedK;
       const hipY = 0.80 * s, half = 0.40 * s;
@@ -145,16 +178,30 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
         d.scale.set(0.14 * s, 0.56 * s, 0.20 * s);
         d.updateMatrix(); pedMesh.setMatrixAt(b + 4 + k, d.matrix);
       }
+      // C7：换装配饰（挎包/工帽/双肩包/手提袋/遮阳帽）
+      let ax = p.x, ay = y0 + 1.15 * s + bob, az = p.z, asx = 0.2 * s, asy = 0.3 * s, asz = 0.14 * s;
+      if (p.accType === 0) {          // 挎包
+        ax = p.x - rxv * 0.36 * s; az = p.z - rzv * 0.36 * s; ay = y0 + 0.94 * s + bob; asx = 0.18 * s; asy = 0.28 * s; asz = 0.34 * s;
+      } else if (p.accType === 1) {   // 工帽/安全帽
+        ay = y0 + 1.72 * s + bob; asx = 0.36 * s; asy = 0.11 * s; asz = 0.36 * s;
+      } else if (p.accType === 2) {   // 双肩包
+        ax = p.x - fx * 0.24 * s; az = p.z - fz * 0.24 * s; ay = y0 + 1.12 * s + bob; asx = 0.36 * s; asy = 0.46 * s; asz = 0.2 * s;
+      } else if (p.accType === 3) {   // 手提袋（右手侧）
+        ax = p.x + rxv * 0.4 * s + fx * 0.05 * s; az = p.z + rzv * 0.4 * s + fz * 0.05 * s; ay = y0 + 0.58 * s + bob; asx = 0.22 * s; asy = 0.34 * s; asz = 0.18 * s;
+      } else {                        // 遮阳帽
+        ay = y0 + 1.70 * s + bob; asx = 0.5 * s; asy = 0.06 * s; asz = 0.5 * s;
+      }
+      d.rotation.set(0, p.heading, 0);
+      d.position.set(ax, ay, az); d.scale.set(asx, asy, asz);
+      d.updateMatrix(); pedMesh.setMatrixAt(b + 6, d.matrix);
     }
     pedMesh.instanceMatrix.needsUpdate = true;
   }
   function updatePeds(dt) {
     if (!pedMesh || !peds.length) return;
     const P = _pp;
-    let moved = false;
     for (let i = 0; i < peds.length; i++) {
       const p = peds[i];
-      moved = true;
       if (p.state === 'down') {
         p.timer -= dt;
         const nx = p.x + p.dvx * dt, nz = p.z + p.dvz * dt;
@@ -164,21 +211,83 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
         continue;
       }
       if (p.state === 'flee') { p.timer -= dt; if (p.timer <= 0) p.state = 'walk'; }
-      const sp = p.state === 'flee' ? 5.8 : p.speed;
-      p.t += sp * dt * p.dir;
-      if (p.t >= p.road._len - 3) { p.t = p.road._len - 3; p.dir = -1; }
-      else if (p.t <= 3) { p.t = 3; p.dir = 1; }
+      // C7：避让扫描（每 0.22 s 一次，检测 5 m 内车辆，向远离车辆一侧侧移 0.95 m 并加速通过）
+      p.avoidScan -= dt;
+      if (p.avoidScan <= 0) {
+        p.avoidScan = 0.22 + (i % 6) * 0.012;
+        let nrx = 0, nrz = 0, nd2 = 25, moving = false;
+        const testCar = (cx, cz, cvx, cvz) => {
+          const rx = cx - p.x, rz = cz - p.z, d2 = rx * rx + rz * rz;
+          if (d2 < nd2 && (cvx * cvx + cvz * cvz) > 0.5) { nd2 = d2; nrx = rx; nrz = rz; moving = true; }
+        };
+        for (const c of cars) { if (!c.occupied) testCar(c.x, c.z, c.kvx || 0, c.kvz || 0); }
+        for (const tr of traffic) testCar(tr.x, tr.z, tr.vx || 0, tr.vz || 0);
+        if (moving) {
+          const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+          const rightDot = nrx * (-fz) + nrz * fx;
+          p.avoidDir = rightDot > 0 ? -1 : 1;
+          p.avoidT = 0.85;
+          pedActivity.avoidEvents++;
+        }
+      }
+      if (p.avoidT > 0) p.avoidT -= dt;
+      const avTarget = p.state === 'cross' ? 0 : (p.avoidT > 0 ? p.avoidDir * 0.95 : 0);
+      p.avoidOff += (avTarget - p.avoidOff) * Math.min(1, dt * 7);
+      // 行为状态机：walk 步行 / idle 驻足 / cross 过街 / flee 逃散 / down 倒地
+      if (p.state === 'idle') {
+        p.timer -= dt;
+        p.phase += dt * 0.9;
+        if (p.timer <= 0) { p.state = 'walk'; p.idleT = 3 + prand(p) * 7; }
+      } else if (p.state === 'cross') {
+        p.crossK += dt / (p.crossDur || 2.4);
+        if (p.crossK >= 1) { p.crossK = 1; p.state = 'walk'; p.crossT = 7 + prand(p) * 16; }
+      } else if (p.state === 'walk') {
+        p.idleT -= dt; p.crossT -= dt;
+        if (p.idleT <= 0) { p.state = 'idle'; p.timer = 1.6 + prand(p) * 3.4; pedActivity.idleStarted++; }
+        else if (p.crossT <= 0 && p.t > 6 && p.t < p.road._len - 6) {
+          p.state = 'cross'; p.crossK = 0; p.crossSide = p.side; p.side = -p.side;
+          p.crossDur = 2.1 + prand(p) * 1.4; p.avoidT = 0;
+          pedActivity.crossStarted++;
+        }
+      }
+      const sp = p.state === 'flee' ? 5.8 : p.state === 'idle' ? 0 : p.state === 'cross' ? p.speed * 0.5 : p.speed * (p.avoidT > 0 ? 1.24 : 1);
+      if (p.state !== 'idle') {
+        p.t += sp * dt * p.dir;
+        if (p.t >= p.road._len - 3) { p.t = p.road._len - 3; p.dir = -1; }
+        else if (p.t <= 3) { p.t = 3; p.dir = 1; }
+      }
       roadAt(p.road, p.t, P);
       const dx = P.tx * p.dir, dz = P.tz * p.dir;
-      const off = p.road.w / 2 + 1.15;
-      p.x = P.x - dz * off; p.z = P.z + dx * off;
-      const want = Math.atan2(dx, dz);
+      let sideNow = p.side;
+      if (p.state === 'cross') {
+        const e = p.crossK * p.crossK * (3 - 2 * p.crossK);
+        sideNow = p.crossSide * (1 - 2 * e);
+      }
+      const latOff = (p.road.w / 2 + p.laneOff) * sideNow + p.avoidOff;
+      p.x = P.x - dz * latOff; p.z = P.z + dx * latOff;
+      let want;
+      if (p.state === 'cross') want = Math.atan2(-dz * p.side, dx * p.side);
+      else want = Math.atan2(dx, dz);
       let dh = want - p.heading;
       while (dh > Math.PI) dh -= TAU; while (dh < -Math.PI) dh += TAU;
-      p.heading += dh * Math.min(1, dt * 8);
-      p.phase += sp * dt * 2.1;
+      p.heading += dh * Math.min(1, dt * (p.state === 'cross' ? 5 : 8));
+      if (p.state !== 'idle') p.phase += sp * dt * 2.1;
     }
-    if (moved) writePedMatrices();
+    writePedMatrices();
+  }
+  function pedStats() {
+    const states = { walk: 0, idle: 0, cross: 0, flee: 0, down: 0, avoid: 0 }, outfits = {}, accessories = {};
+    const accNames = ['bag', 'helmet', 'backpack', 'tote', 'sunhat'];
+    for (const p of peds) {
+      states[p.state] = (states[p.state] || 0) + 1;
+      if (p.state === 'walk' && p.avoidT > 0) states.avoid++;
+      outfits[p.outfit] = (outfits[p.outfit] || 0) + 1;
+      const an = accNames[p.accType] || '?';
+      accessories[an] = (accessories[an] || 0) + 1;
+    }
+    const out = { count: peds.length, instances: peds.length * 7, states, outfits, accessories, activity: Object.assign({}, pedActivity) };
+    if (typeof window !== 'undefined') window.__zgC7Peds = out;
+    return out;
   }
   function panicPeds(x, z, radius) {
     const R = Math.max(radius * 3.4, 42);
@@ -215,5 +324,5 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
     return hits;
   }
 
-  return { peds, spawnPeds, writePedMatrices, updatePeds, panicPeds, hitPeds };
+  return { peds, spawnPeds, writePedMatrices, updatePeds, panicPeds, hitPeds, pedStats };
 }

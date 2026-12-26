@@ -33,6 +33,9 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
     const tailMat = new THREE.MeshBasicMaterial({ color: 0x8a1d16 }); tailMat.userData.role = 'tail';   // V3.8.2 C：尾灯独立材质（V3.8.1 曾与前灯共用，刹车时前灯被改成暗红）
     const stripeMat = new THREE.MeshLambertMaterial({ color: 0xffc43a }); stripeMat.userData.role = 'stripe';
     const taxiMat = new THREE.MeshLambertMaterial({ color: 0xfff2b0 }); taxiMat.userData.role = 'taxi';
+    // C7：牌照复用 head 角色（自带白亮材质，不新增材质桶），镀铬/行李架复用车身桶 bodyDark/body（不新增批次，保持 B1 车辆批次预算 ≤26）
+    const plateMat = headMat;
+    const chromeMat = bodyDark;
     const len = type.len, w = type.w, h = type.h;
     const wy = 0.44;
     const wheelGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.32, 14); wheelGeo.rotateZ(Math.PI / 2);
@@ -49,33 +52,74 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
       for (const sx of [-1, 1]) {
         g.add(box(0.34, 0.22, 0.1, headMat, sx * w * 0.32, fy + 0.55, len / 2 + 0.06));
         g.add(box(0.3, 0.3, 0.1, tailMat, sx * w * 0.36, fy + 0.72, -len / 2 - 0.04));
+        // C7：巴士侧窗立柱 / 车门缝 / 线路牌
+        g.add(box(0.06, h * 0.24, 0.16, darkMat, sx * w * 0.505, fy + h * 0.62, len * 0.08));
+        g.add(box(0.06, h * 0.24, 0.16, darkMat, sx * w * 0.505, fy + h * 0.62, -len * 0.2));
+        g.add(box(0.05, h * 0.55, 0.9, darkMat, sx * w * 0.506, fy + h * 0.42, len * 0.29));
       }
+      g.add(box(w * 0.74, 0.26, 0.08, stripeMat, 0, fy + h * 0.88, len / 2 + 0.07));   // 线路牌
+      g.add(box(w * 0.4, 0.12, 0.04, plateMat, 0, fy + 0.3, len / 2 + 0.16));
+      g.add(box(0.18, 0.12, 0.5, chromeMat, 0, 0.22, -len / 2 + 0.2));
     } else {
       const low = h * 0.34;
       const bodyY = 0.56;
       g.add(box(w, low, len, bodyMat, 0, bodyY + low / 2 - 0.05, 0));
       g.add(box(w * 0.94, 0.12, len * 0.96, bodyDark, 0, bodyY + low + 0.02, 0));
-      const cabLen = len * (type.sports ? 0.44 : 0.5);
-      const cabH = h * 0.46;
-      const cabZ = -len * 0.06;
+      const cabLen = len * (type.pickup ? 0.34 : type.sports ? 0.44 : type.suv ? 0.56 : 0.5);
+      const cabH = h * (type.suv ? 0.64 : type.pickup ? 0.52 : 0.46);
+      const cabZ = type.pickup ? len * 0.07 : type.suv ? -len * 0.04 : -len * 0.06;
       g.add(box(w * 0.84, cabH, cabLen, bodyMat, 0, bodyY + low + cabH / 2 - 0.02, cabZ));
       g.add(box(w * 0.86, cabH * 0.62, cabLen * 1.01, glassMat, 0, bodyY + low + cabH * 0.52, cabZ));
       g.add(box(w * 0.8, 0.08, cabLen * 0.84, bodyMat, 0, bodyY + low + cabH, cabZ));
-      g.add(box(w * 0.84, 0.07, 0.16, darkMat, 0, bodyY + low + cabH * 0.2, cabZ + cabLen * 0.53));
-      g.add(box(w * 0.84, 0.07, 0.16, darkMat, 0, bodyY + low + cabH * 0.2, cabZ - cabLen * 0.53));
+      // 前后风挡斜面感：车顶略窄 + 梢部压条
+      g.add(box(w * 0.78, 0.07, 0.14, darkMat, 0, bodyY + low + cabH * 0.2, cabZ + cabLen * 0.53));
+      g.add(box(w * 0.78, 0.07, 0.14, darkMat, 0, bodyY + low + cabH * 0.2, cabZ - cabLen * 0.53));
+      // 前后保险杠 + 进气格栅 + 牌照 + 排气管
       g.add(box(w * 1.02, 0.24, 0.3, darkMat, 0, 0.52, len / 2 - 0.08));
       g.add(box(w * 1.02, 0.24, 0.3, darkMat, 0, 0.52, -len / 2 + 0.08));
-      g.add(box(w * 0.46, 0.16, 0.08, darkMat, 0, bodyY + low * 0.5, len / 2 + 0.03));
+      g.add(box(w * 0.46, 0.16, 0.08, chromeMat, 0, bodyY + low * 0.5, len / 2 + 0.03));
+      g.add(box(0.46, 0.11, 0.03, plateMat, 0, 0.54, len / 2 + 0.16));
+      g.add(box(0.46, 0.11, 0.03, plateMat, 0, 0.56, -len / 2 - 0.16));
+      g.add(box(0.12, 0.09, 0.26, chromeMat, -w * 0.28, 0.28, -len / 2 + 0.12));
+      // 轮眉 + 侧裙 + 后视镜 + 天线
       for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) g.add(box(0.14, 0.36, 1.02, darkMat, sx * (w / 2 + 0.01), 0.56, sz * len * 0.31));
+        g.add(box(0.07, 0.13, len * 0.5, darkMat, sx * (w / 2 + 0.02), 0.36, 0));
         g.add(box(w * 0.2, 0.14, 0.08, headMat, sx * w * 0.33, bodyY + low * 0.66, len / 2 + 0.04));
         g.add(box(w * 0.22, 0.13, 0.08, tailMat, sx * w * 0.32, bodyY + low * 0.72, -len / 2 - 0.04));
         g.add(box(0.18, 0.12, 0.1, bodyDark, sx * (w / 2 + 0.08), bodyY + low + cabH * 0.42, cabZ + cabLen * 0.42));
+        g.add(box(0.06, 0.1, 0.5, bodyDark, sx * (w / 2 + 0.16), bodyY + low + cabH * 0.42, cabZ + cabLen * 0.42));
       }
-      if (type.taxi) g.add(box(0.72, 0.2, 0.42, taxiMat, 0, bodyY + low + cabH + 0.12, cabZ));
+      g.add(box(0.03, 0.34, 0.03, darkMat, w * 0.28, bodyY + low + cabH + 0.17, cabZ - cabLen * 0.35));
+      if (type.taxi) {
+        g.add(box(0.72, 0.2, 0.42, taxiMat, 0, bodyY + low + cabH + 0.12, cabZ));
+        g.add(box(0.62, 0.14, 0.03, plateMat, 0, bodyY + low + cabH + 0.12, cabZ + 0.22));
+        g.add(box(w * 0.86, 0.1, len * 0.58, stripeMat, 0, bodyY + low * 0.55, 0));
+      }
       if (type.sports) {
         g.add(box(w * 0.92, 0.07, 0.34, darkMat, 0, bodyY + low + 0.34, -len / 2 + 0.18));
         for (const sx of [-1, 1]) g.add(box(0.1, 0.26, 0.1, darkMat, sx * w * 0.38, bodyY + low + 0.2, -len / 2 + 0.18));
         g.add(box(w * 1.03, 0.14, len * 0.62, darkMat, 0, 0.34, 0));
+        g.add(box(w * 0.5, 0.05, 0.5, darkMat, 0, bodyY + low + 0.02, len * 0.25));   // 引擎盖散热口
+        g.add(box(w * 1.0, 0.06, 0.12, darkMat, 0, 0.34, len / 2 + 0.02));             // 前唇
+      }
+      if (type.suv) {
+        // 车顶行李架 + 后梯 + 下护板
+        for (const sx of [-1, 1]) g.add(box(0.06, 0.07, cabLen * 0.78, chromeMat, sx * w * 0.3, bodyY + low + cabH + 0.14, cabZ));
+        g.add(box(w * 0.6, 0.05, 0.05, chromeMat, 0, bodyY + low + cabH + 0.14, cabZ - cabLen * 0.38));
+        g.add(box(0.5, 0.06, 0.04, darkMat, 0, bodyY + low + cabH + 0.14, cabZ + cabLen * 0.38));
+        g.add(box(w * 0.86, 0.1, 0.3, chromeMat, 0, 0.42, len / 2 + 0.02));
+        g.add(box(0.06, cabH * 0.72, 0.06, darkMat, w * 0.2, bodyY + low + cabH * 0.45, -len / 2 + 0.18));
+        g.add(box(0.06, cabH * 0.72, 0.06, darkMat, -w * 0.2, bodyY + low + cabH * 0.45, -len / 2 + 0.18));
+      }
+      if (type.pickup) {
+        // 货斗侧板 / 尾门 / 货斗底 / 龙门架
+        const bedZ = -len * 0.22, bedLen = len * 0.42, bedY = bodyY + low + 0.16;
+        for (const sx of [-1, 1]) g.add(box(0.1, 0.48, bedLen, bodyMat, sx * (w / 2 - 0.06), bedY + 0.08, bedZ));
+        g.add(box(w * 0.94, 0.48, 0.1, bodyMat, 0, bedY + 0.08, -len / 2 + 0.04));
+        g.add(box(w * 0.84, 0.05, bedLen * 0.94, darkMat, 0, bodyY + low + 0.03, bedZ));
+        g.add(box(w * 0.8, 0.06, 0.06, darkMat, 0, bedY + 0.52, bedZ + bedLen * 0.45));
+        for (const sx of [-1, 1]) g.add(box(0.06, 0.66, 0.06, darkMat, sx * (w / 2 - 0.12), bedY + 0.36, bedZ + bedLen * 0.45));
       }
     }
     // 车轮（前轮带转向枢轴）
@@ -100,7 +144,8 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
 
   // ---- V4.0 B1：车辆批次共享材质/模板（按车型 × 材质桶建 InstancedMesh）----
   const carRoleMats = {
-    body: new THREE.MeshLambertMaterial({ color: 0xffffff }),      // 实例色 = 车身漆色
+    // C9：车身漆升级 Phong（高光/清漆感，实例色仍为漆色）；其余角色保持 Lambert 控制开销
+    body: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.30, roughness: 0.42 }),      // 实例色 = 车身漆色（C9 PBR）
     dark: new THREE.MeshLambertMaterial({ color: 0x171b20 }),      // 玻璃/保险杠/底盘
     head: new THREE.MeshBasicMaterial({ color: 0xfff0c2 }),
     tail: new THREE.MeshBasicMaterial({ color: 0xffffff }),        // 实例色 = 尾灯（默认 0x8a1d16 / 刹车 0xff3a2c）
@@ -110,7 +155,7 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
   const carTemplates = new Map();
   const carBatches = new Map();
   const allCarBatches = [];
-  let wheelBatch = null;
+  let wheelBatch = null, hubBatch = null;
   const _IDENT = new THREE.Matrix4();
 
   function roleOfMaterial(mat) {
@@ -166,6 +211,16 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
     allCarBatches.push(wheelBatch);
     return wheelBatch;
   }
+  // C7：轮毂批次（银色多辐圆盘，与车轮同槽位/同矩阵）
+  function getHubBatch() {
+    if (hubBatch) return hubBatch;
+    const hg = new THREE.CylinderGeometry(0.25, 0.25, 0.35, 10); hg.rotateZ(Math.PI / 2);
+    const hm = new THREE.MeshStandardMaterial({ color: 0x9aa2ab, metalness: 0.82, roughness: 0.34 });
+    hubBatch = createInstancedBatch({ THREE, geometry: hg, material: hm, capacity: WHEEL_BATCH_CAP, colored: false, castShadow: false, receiveShadow: false, name: 'car:hubs' });
+    getScene().add(hubBatch.mesh);
+    allCarBatches.push(hubBatch);
+    return hubBatch;
+  }
 
   function makeCarModel(type, color, noLights) {
     const g = new THREE.Group();
@@ -182,6 +237,7 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
       parts.push({ role, batch, slot });
     }
     const wb = getWheelBatch();
+    const hb = getHubBatch();
     const wheels = [], frontPivots = [], wheelSlots = [];
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       const pivot = new THREE.Group();
@@ -192,7 +248,9 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
       if (sz > 0) frontPivots.push(pivot);
       const slot = wb.alloc();
       wb.setMatrixAt(slot, _IDENT);
-      wheelSlots.push({ slot, proxy: wh });
+      const hubSlot = hb.alloc();
+      hb.setMatrixAt(hubSlot, _IDENT);
+      wheelSlots.push({ slot, hubSlot, proxy: wh });
     }
     g.userData.wheels = wheels;
     g.userData.frontPivots = frontPivots;
@@ -244,6 +302,7 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
         if (!e.lastWheels[i] || !_matClose(e.lastWheels[i], wm)) {
           e.lastWheels[i] = new Float32Array(wm);
           wheelBatch.setMatrixAt(ws.slot, ws.proxy.matrixWorld);
+          if (hubBatch && ws.hubSlot !== undefined) hubBatch.setMatrixAt(ws.hubSlot, ws.proxy.matrixWorld);
         }
       }
     };
@@ -254,6 +313,50 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
   }
   function carBatchStats() {
     return { totalBatches: allCarBatches.length, batches: allCarBatches.map((b) => b.stats()) };
+  }
+  // ---- C7：碰撞受损 —— 3 级损伤（车漆变暗+烟灰、车身微倾、≥2 级持续冒烟），只改实例色/姿态，零新增 draw call ----
+  function _damagedColor(hex, dmg) {
+    const c = new THREE.Color(hex);
+    const f = 1 - 0.16 * dmg;
+    c.r *= f; c.g *= f; c.b *= f;
+    c.r += 0.035 * dmg; c.g += 0.036 * dmg; c.b += 0.038 * dmg;
+    return c.getHex();
+  }
+  function applyCarDamage(car, vn) {
+    if (!car || !car.model || !(vn > 3.5)) return (car && car.damage) || 0;
+    const before = car.damage || 0;
+    const dmg = Math.min(3, before + (vn > 13 ? 2 : 1));
+    if (dmg === before) return dmg;
+    car.damage = dmg;
+    const e = car.model.userData && car.model.userData.carBatch;
+    const body = e && e.parts.find((p) => p.role === 'body');
+    if (body) body.batch.setColorAt(body.slot, _damagedColor(car.color !== undefined ? car.color : (car.baseColor || 0x9aa0a6), dmg));
+    car.dmgRoll = dmg >= 2 ? (dmg === 3 ? -0.032 : 0.02) : 0;
+    car.dmgPitch = dmg >= 2 ? 0.015 : 0;
+    return dmg;
+  }
+  function _damageSmoke(car, dt, x, z) {
+    if ((car.damage || 0) < 2) return;
+    car.dmgSmokeT = (car.dmgSmokeT || 0) + dt;
+    if (car.dmgSmokeT < 0.32) return;
+    car.dmgSmokeT = 0;
+    const h = car.heading || 0, y = groundH(x, z);
+    spawnPuff('smoke', x + Math.sin(h) * (car.type.len || 4.5) * 0.3, y + 1.05, z + Math.cos(h) * (car.type.len || 4.5) * 0.3, 0.65, 0.9, { op: 0.3, color: 0x6d6f76 });
+  }
+  function carStats() {
+    const types = {}, levels = [0, 0, 0, 0], damagedList = [];
+    let damaged = 0, total = 0;
+    for (const c of [...cars, ...traffic]) {
+      total++;
+      const nm = c.type ? c.type.name : '?';
+      types[nm] = (types[nm] || 0) + 1;
+      const d = c.damage || 0;
+      levels[d] = (levels[d] || 0) + 1;
+      if (d > 0) { damaged++; damagedList.push({ type: nm, d, color: c.color, x: Math.round(c.x), z: Math.round(c.z) }); }
+    }
+    const out = { parked: cars.length, traffic: traffic.length, total, types, damaged, levels, damagedList, hubBatch: !!hubBatch };
+    if (typeof window !== 'undefined') window.__zgC7Cars = out;
+    return out;
   }
 
   function spawnCars() {
@@ -283,7 +386,7 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
       model.position.set(x, groundH(x, z), z);
       model.rotation.y = heading;
       getScene().add(model);
-      cars.push({ model, type, x, z, heading, speed: 0, occupied: false, color, vx: 0, vz: 0, steer: 0, roll: 0, pitch: 0, smokeT: 0 });
+      cars.push({ model, type, x, z, heading, speed: 0, occupied: false, color, baseColor: color, damage: 0, vx: 0, vz: 0, steer: 0, roll: 0, pitch: 0, smokeT: 0 });
       placed++;
     }
     buildTraffic();
@@ -308,7 +411,7 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
       const model = makeCarModel(type, color);
       if (model.userData.lights) model.userData.lights.always = true;   // AI 车流夜间常亮前照灯
       getScene().add(model);
-      traffic.push({ model, type, road: r, total: L, t: 20 + rng() * (L - 40), dir: rng() < 0.5 ? 1 : -1, speed: 8.5 + rng() * 4.5, heading: 0, x: r.p[0], z: r.p[1] });
+      traffic.push({ model, type, road: r, total: L, t: 20 + rng() * (L - 40), dir: rng() < 0.5 ? 1 : -1, speed: 8.5 + rng() * 4.5, heading: 0, x: r.p[0], z: r.p[1], color, baseColor: color, damage: 0 });
     }
   }
   function trafficPose(tr, dist, out) {
@@ -415,9 +518,10 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
       tr.x = x; tr.z = z;
       tr.vx = dx * spd; tr.vz = dz * spd;
       tr.model.position.set(x, groundH(x, z), z);
-      tr.model.rotation.set(0, tr.heading, 0);
+      tr.model.rotation.set(tr.dmgPitch || 0, tr.heading, tr.dmgRoll || 0);
       const wheels = tr.model.userData.wheels || [];
       for (const w of wheels) w.rotation.x += spd * dt * 2.4;
+      _damageSmoke(tr, dt, x, z);
       // 绕行失败时蹭到停放车：把停放车顶开
       for (const c of cars) {
         if (c.occupied) continue;
@@ -431,6 +535,7 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
           const push = Math.min(14, vn * 0.7);
           c.kvx = (c.kvx || 0) + nx * push; c.kvz = (c.kvz || 0) + nz * push;
           c.kspin = (c.kspin || 0) + (rand(0, 1) < 0.5 ? -1 : 1) * Math.min(1.6, push * 0.12);
+          applyCarDamage(c, vn); applyCarDamage(tr, vn);
           tr.vx *= 0.6; tr.vz *= 0.6;
           sfx('thud');
           spawnPuff('dust', (x + c.x) / 2, groundH(x, z) + 0.8, (z + c.z) / 2, 1.6, 0.7, { op: 0.35 });
@@ -470,6 +575,7 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
         tr.spin = (tr.spin || 0) + (rand(0, 1) < 0.5 ? -1 : 1) * Math.min(2.4, push * 0.13);
         tr.stun = 1.8;
         car.vx -= nx * vn * 0.5; car.vz -= nz * vn * 0.5;
+        applyCarDamage(car, vn); applyCarDamage(tr, vn);
         _crashFx((car.x + tr.x) / 2, (car.z + tr.z) / 2, vn);
       }
     }
@@ -488,6 +594,7 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
         c.kvx = (c.kvx || 0) + nx * push; c.kvz = (c.kvz || 0) + nz * push;
         c.kspin = (c.kspin || 0) + (rand(0, 1) < 0.5 ? -1 : 1) * Math.min(2.4, push * 0.14);
         car.vx -= nx * vn * 0.55; car.vz -= nz * vn * 0.55;
+        applyCarDamage(car, vn); applyCarDamage(c, vn);
         _crashFx((car.x + c.x) / 2, (car.z + c.z) / 2, vn);
       }
     }
@@ -520,13 +627,16 @@ export function createVehicles({ THREE, box, DATA, cars, traffic, getPeds, getPl
       if (Math.abs(c.kspin) < 0.02) c.kspin = 0;
       c.heading += (c.kspin || 0) * dt;
       c.model.position.set(c.x, groundH(c.x, c.z), c.z);
-      c.model.rotation.set(0, c.heading, 0);
+      c.model.rotation.set(c.dmgPitch || 0, c.heading, c.dmgRoll || 0);
+      _damageSmoke(c, dt, c.x, c.z);
       // 撞到停放的其它车 / 行人 / 路灯
       const kv = Math.hypot(c.kvx || 0, c.kvz || 0);
+      if (kv > 3.5 && !c.dmgHitCd) { c.dmgHitCd = 0.4; applyCarDamage(c, kv); }
+      if (c.dmgHitCd) c.dmgHitCd = Math.max(0, c.dmgHitCd - dt);
       hitPeds(c.x, c.z, c.kvx || 0, c.kvz || 0, c.type.len, c.type.w);
       if (kv > 4) knockLamp(c.x, c.z, c.type.w * 0.5 + 0.5, c.kvx, c.kvz, kv);
     }
   }
 
-  return { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars, syncCarBatches, carBatchStats };
+  return { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars, syncCarBatches, carBatchStats, applyCarDamage, carStats };
 }

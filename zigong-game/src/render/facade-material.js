@@ -18,6 +18,14 @@ vec3 winGlow = vec3(0.0);
   float groundH = 4.6;
   float topH = max(vFTop, 6.0);
   vec3 wall = diffuseColor.rgb;
+  // C4：立面图集主题号与招牌号（顶点属性 aM = theme, signId）；图集 alpha=玻璃掩膜
+  float theme = floor(vFM.x + 0.5);
+  float signId = vFM.y;
+  // CanvasTexture flipY=true：按 canvas 行号换算 v 起点（theme 0..3 在上排 → v 0.5..1；4..7 在下排 → v 0..0.5）
+  vec2 atlasBase = vec2(mod(theme, 4.0) * 0.25, 0.5 - floor(theme * 0.25) * 0.5);
+  vec2 cellUV = vec2(clamp(fract(u * 0.25), 0.01, 0.99), clamp(fract(v / 8.0), 0.01, 0.99));
+  vec4 atW = texture2D(uFacadeAtlas, atlasBase + cellUV * vec2(0.25, 0.5));
+  float glassMaskW = 1.0 - smoothstep(0.35, 0.75, atW.a);
   // 墙面风化：大尺度色斑、竖向雨痕与近檐口压暗
   float wn = bHash(vec2(floor(u * 0.24 + seed), floor(v * 0.12)));
   float stk = bHash(vec2(floor(u * 0.42 + seed * 1.7), 5.1));
@@ -40,33 +48,56 @@ vec3 winGlow = vec3(0.0);
     float inBay = smoothstep(0.07 - sxg, 0.07 + sxg, fx) * (1.0 - smoothstep(0.93 - sxg, 0.93 + sxg, fx));
     float belowTop = 1.0 - smoothstep(4.26 - syg, 4.26 + syg, v);
     float bayMask = industrial ? 0.0 : inBay * belowTop;
-    float mAwning = bayMask * smoothstep(3.42 - syg, 3.42 + syg, v) * (1.0 - smoothstep(3.90 - syg, 3.90 + syg, v));
-    float mSign = bayMask * smoothstep(3.98 - syg, 3.98 + syg, v) * (1.0 - smoothstep(4.24 - syg, 4.24 + syg, v));
+    // C4/C9：底层招牌带加高到 0.72 m（老街商铺中文招牌可读），雨棚 0.40 m，橱窗至 3.10 m
+    float mAwning = bayMask * smoothstep(3.10 - syg, 3.10 + syg, v) * (1.0 - smoothstep(3.50 - syg, 3.50 + syg, v));
+    float mSign = bayMask * smoothstep(3.52 - syg, 3.52 + syg, v) * (1.0 - smoothstep(4.24 - syg, 4.24 + syg, v));
     float mGlass = max(bayMask - mAwning - mSign, 0.0);
     vec3 awn = r1 > 0.66 ? vec3(0.70, 0.19, 0.15) : (r1 > 0.33 ? vec3(0.13, 0.40, 0.60) : vec3(0.88, 0.66, 0.20));
     float stripe = 0.86 + 0.14 * mix(0.5, step(0.5, fract(u * 0.55)), gDetail);
     awn *= stripe;
     vec3 sc = r1 > 0.7 ? vec3(1.0, 0.52, 0.18) : (r1 > 0.4 ? vec3(0.2, 0.78, 0.92) : (r1 > 0.2 ? vec3(0.98, 0.82, 0.32) : vec3(0.95, 0.3, 0.42)));
     vec3 signCol = mix(vec3(0.13, 0.14, 0.16), sc, 0.55);
+    // C4：真实招牌图集（4×4）——signId≥0 时按开间采样；远处按屏幕足迹回退程序化色带避免闪烁
+    vec3 signFinal = signCol;
+    float signFade = 1.0 - smoothstep(0.055, 0.20, max(fwidth(fuG), fwidth(v)));
+    if (signId >= -0.5) {
+      // 商铺招牌 0..9 按开间循环轮换（同一栋楼不同开间挂不同真实招牌）；10..15 留给公交站牌/地标名牌
+      float si = mod(signId, 16.0);
+      if (signId < 9.5) si = mod(si + mod(ci * 3.0 + seed, 10.0), 10.0);
+      // flipY：图集第 r 行（canvas 顶起算）占 texture v = 0.75 - r*0.25 .. 1 - r*0.25
+      vec2 sbase = vec2(mod(si, 4.0) * 0.25, 0.75 - floor(si / 4.0) * 0.25);
+      float sgx = max(fwidth(fx), 0.002);
+      float signIn = smoothstep(0.075 - sgx, 0.075 + sgx, fx) * (1.0 - smoothstep(0.925 - sgx, 0.925 + sgx, fx));
+      vec2 suv = sbase + vec2(clamp((fx - 0.075) / 0.85, 0.0, 1.0), clamp((v - 3.52) / 0.72, 0.0, 1.0)) * vec2(0.25, 0.25);
+      vec4 stx = texture2D(uSignAtlas, suv);
+      signFinal = mix(signCol, stx.rgb, signFade * signIn);
+    }
     // 橱窗玻璃
-    float gy = clamp((v - 0.35) / 3.05, 0.0, 1.0);
+    float gy = clamp((v - 0.35) / 2.75, 0.0, 1.0);
     vec3 glass = mix(vec3(0.055, 0.075, 0.10), vec3(0.15, 0.21, 0.28), gy);
     glass += vec3(0.10, 0.13, 0.17) * (1.0 - smoothstep(0.0, 0.3, abs(fx - 0.3 - r2 * 0.3))) * 0.5;
+    // 图集 alpha 玻璃掩膜：窗洞处增强玻璃反光层次（底层 cell 坐标与图集窗洞对齐）
+    vec4 atG = texture2D(uFacadeAtlas, atlasBase + vec2(clamp(fx, 0.01, 0.99), clamp(v / groundH, 0.01, 0.99)) * vec2(0.25, 0.5));
+    float glassMaskG = 1.0 - smoothstep(0.35, 0.75, atG.a);
+    glass = mix(glass, glass * mix(vec3(1.0), atG.rgb * 1.55, 0.5), 0.55) + vec3(0.10, 0.15, 0.20) * glassMaskG * 0.35;
     float mull = (1.0 - smoothstep(0.0, 0.035, abs(fx - 0.5))) * gDetail;
     glass = mix(glass, vec3(0.12, 0.13, 0.15), mull);
     vec3 col = wall * 0.86;
+    col *= mix(vec3(1.0), atG.rgb * 1.12, 0.40);
     col = mix(col, glass, mGlass);
     col = mix(col, awn, mAwning);
-    col = mix(col, signCol, mSign);
+    col = mix(col, signFinal, mSign);
     diffuseColor.rgb = col;
     // 夜间发光：按边缘遮罩与屏幕足迹衰减，避免远处/斜视角高频闪烁
     float litShop = step(0.42, r1);
     float shelves = 0.72 + 0.28 * mix(0.5, step(0.5, fract(v * 1.6 + r1 * 7.0)), gDetail);
     vec3 shopCol = r2 > 0.72 ? vec3(0.62, 0.88, 1.0) : (r2 > 0.38 ? vec3(1.0, 0.84, 0.56) : vec3(1.0, 0.62, 0.34));
-    winGlow += shopCol * litShop * shelves * (0.55 + 0.45 * r2) * smoothstep(0.42, 0.62, v) * (1.0 - smoothstep(3.18, 3.42, v)) * mGlass;
+    winGlow += shopCol * litShop * shelves * (0.55 + 0.45 * r2) * smoothstep(0.42, 0.62, v) * (1.0 - smoothstep(2.90, 3.10, v)) * mGlass;
     float signInner = smoothstep(0.18 - sxg, 0.18 + sxg, fx) * (1.0 - smoothstep(0.82 - sxg, 0.82 + sxg, fx));
     float seg = mix(0.65, step(0.35, fract(u * 0.9 + r2)), gDetail) * signInner;
-    if (r1 > 0.2) {
+    if (signId >= 0.5 && signFade > 0.01) {
+      winGlow += signFinal * (0.55 + 0.45 * seg) * 0.95 * mSign * (0.35 + 0.65 * signFade);
+    } else if (r1 > 0.2) {
       winGlow += sc * seg * 0.95 * mSign;
     }
   } else {
@@ -77,6 +108,9 @@ vec3 winGlow = vec3(0.0);
     float row = floor(fv);
     float ry = fract(fv);
     float fx = fract(fu);
+    // C4：按开间×层格的图集采样（图集 alpha=玻璃掩膜，与窗洞参数同格对齐）
+    vec4 atS = texture2D(uFacadeAtlas, atlasBase + vec2(clamp(fx, 0.01, 0.99), clamp(ry, 0.01, 0.99)) * vec2(0.25, 0.5));
+    float glassMaskS = 1.0 - smoothstep(0.35, 0.75, atS.a);
     float du = max(fwidth(fu), 0.0008);
     float dv = max(fwidth(fv), 0.0008);
     float detailFade = 1.0 - smoothstep(0.18, 0.42, max(du, dv));
@@ -91,6 +125,8 @@ vec3 winGlow = vec3(0.0);
     float rnd = bHash(cell * 1.13 + 0.71);
     float rnd2 = bHash(cell * 2.31 + 3.1);
     if (industrial) { wall *= 0.88 + 0.12 * sin(u * 2.8); }
+    // C9：墙体材质由立面图集调制（抹灰/涂料/幕墙/红砖/木构/石材），远处仍保留基础色避免细碎噪点
+    wall *= mix(vec3(1.0), atS.rgb * 1.10, 0.55);
     float sx = max(du * 0.75, 0.004);
     float sy = max(dv * 0.75, 0.004);
     float winMask = smoothstep(gx0 - sx, gx0 + sx, fx) * (1.0 - smoothstep(gx1 - sx, gx1 + sx, fx))
@@ -105,6 +141,8 @@ vec3 winGlow = vec3(0.0);
     vec3 glassOut = mix(gcol, curtainCol * 0.62, curtain * 0.8);
     float mull = (1.0 - smoothstep(0.0, 0.028, abs(fx - 0.5))) * detailFade;
     glassOut = mix(glassOut, vec3(0.17, 0.18, 0.2), mull * 0.85);
+    // C4：图集 alpha 玻璃掩膜 → 窗格玻璃反光层次（近景细节，远处随 detailFade 衰减）
+    glassOut += vec3(0.10, 0.15, 0.21) * glassMaskS * (0.55 + 0.45 * rnd) * detailFade;
     if (style < 1.5) {
       // 阳台栏板：窗下 24% 高度做浅色栏板 + 顶部扶手线（住宅/公寓）
       float bTop = gy0 + (gy1 - gy0) * 0.24;
@@ -154,14 +192,16 @@ vec3 winGlow = vec3(0.0);
 }
 `;
 
-export function createFacadeMaterial({ THREE, getNight }) {
+export function createFacadeMaterial({ THREE, getNight, facadeAtlas, signAtlas }) {
   function makeFacadeMaterial() {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x000000 });
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uNight = { value: getNight() };
-      shader.vertexShader = 'attribute vec2 aUv;\nattribute vec4 aB;\nattribute float aTop;\nvarying vec2 vFUv;\nvarying vec4 vFB;\nvarying float vFTop;\n' + shader.vertexShader;
-      shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vFUv = aUv; vFB = aB; vFTop = aTop;');
-      shader.fragmentShader = 'uniform float uNight;\nvarying vec2 vFUv;\nvarying vec4 vFB;\nvarying float vFTop;\n' + FACADE_GLSL_HEAD + shader.fragmentShader;
+      shader.uniforms.uFacadeAtlas = { value: facadeAtlas || null };
+      shader.uniforms.uSignAtlas = { value: signAtlas || null };
+      shader.vertexShader = 'attribute vec2 aUv;\nattribute vec4 aB;\nattribute float aTop;\nattribute vec2 aM;\nvarying vec2 vFUv;\nvarying vec4 vFB;\nvarying float vFTop;\nvarying vec2 vFM;\n' + shader.vertexShader;
+      shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vFUv = aUv; vFB = aB; vFTop = aTop; vFM = aM;');
+      shader.fragmentShader = 'uniform float uNight;\nuniform sampler2D uFacadeAtlas;\nuniform sampler2D uSignAtlas;\nvarying vec2 vFUv;\nvarying vec4 vFB;\nvarying float vFTop;\nvarying vec2 vFM;\n' + FACADE_GLSL_HEAD + shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + FACADE_GLSL_BODY);
       shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += winGlow * uNight * 1.55;');
       mat.userData.shader = shader;

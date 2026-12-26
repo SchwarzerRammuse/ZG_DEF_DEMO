@@ -60,9 +60,11 @@ if (THREE.ShaderChunk && typeof THREE.ShaderChunk.lights_pars_begin === 'string'
   else console.warn('[three180] lights_pars_begin 未匹配 r128 点光衰减补丁（可能 three 升级改了 shader 文本），夜景点光/爆炸闪光观感需复核');
 }
 
-const { makeCanvas, makeFacadeTextures, makeGroundTexture, makeGreenTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture } = createTextures({ THREE, document });
+const { makeCanvas, makeFacadeTextures, makeFacadeAtlas, makeSignAtlas, ZG_SIGN_LIST, makeGroundTexture, makeGreenTexture, makeSignTexture, makeRoadTexture, makeUrbanTexture, makeGlowTexture, makeBeamTexture } = createTextures({ THREE, document });
+const facadeAtlas = makeFacadeAtlas();
+const signAtlas = makeSignAtlas();
 const { makeWaterMaterial, makeRoadMaterial } = createMaterials({ THREE, makeRoadTexture });
-const { makeFacadeMaterial } = createFacadeMaterial({ THREE, getNight: () => facadeNight });
+const { makeFacadeMaterial } = createFacadeMaterial({ THREE, getNight: () => facadeNight, facadeAtlas, signAtlas });
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -447,7 +449,7 @@ function makeSign(text, sub, w, h, bg, fg) {
 const chunkCuller = createChunkCuller(THREE);   // V4.0 B2a：非 caster 拆块的紧致 AABB 相机剔除（每帧 update）
 let landmarkLod = null;   // V4.0 B2b：自流井老街远端整体 LOD（与全量 chunk 二选一）
 let sampleHouse = null;   // V4.0 A5b：1 栋独立样板楼（默认不入 scene，?a5b=1 或 __zgCtl.sampleHouse.enable() 才显示）
-const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, getWaterMat, layerClipBias, setLayerBias, getLayerBias } = createTerrainBuild({
+const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, buildC5Structures, getWaterMat, layerClipBias, setLayerBias, getLayerBias } = createTerrainBuild({
   chunkCuller,
   THREE, TERR, DATA, getScene: () => scene, terrSample, drapeCut, BR, getQuality: () => QUALITY, hash01, clamp, waterYFor, WATER_Y,
   makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeGreenTexture, makeUrbanTexture, makeWaterMaterial,
@@ -457,7 +459,7 @@ const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildR
 
 // 行道树/路灯/车灯已迁至 world/scenery.js：createScenery({...})
 const { buildScenery, attachHeadlights, updateCarLights, getLampGlowMat, getLampMeshes, getLampPoolMat, getLampPoolMesh } = createScenery({
-  THREE, DATA, LM, TAU, terrSample, groundH, buildingAt, pointInPoly, isInWater: (...a) => isInWater(...a), BR, bridgeDeckAt, TN_SEGS, inTunnel, getQuality: () => QUALITY, getScene: () => scene, getState: () => state, getPlayer: () => player, TIME_MODES, makeCanvas, makeGlowTexture, makeBeamTexture, knockLamp, LAMPS,
+  THREE, DATA, LM, TAU, terrSample, groundH, buildingAt, pointInPoly, isInWater: (...a) => isInWater(...a), BR, bridgeDeckAt, TN_SEGS, inTunnel, getQuality: () => QUALITY, getScene: () => scene, getState: () => state, getPlayer: () => player, TIME_MODES, makeCanvas, makeGlowTexture, makeBeamTexture, signAtlas, knockLamp, LAMPS,
 });
 
 
@@ -555,14 +557,14 @@ function teleportTo(x, z, silent) {
 // 车辆/车流已迁至 actors/vehicles.js：createVehicles({...})
 const cars = [];
 const traffic = [];
-const { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars, syncCarBatches, carBatchStats } = createVehicles({
+const { makeCarModel, spawnCars, buildTraffic, trafficPose, updateTraffic, _crashFx, collidePlayerCar, updateLooseCars, syncCarBatches, carBatchStats, applyCarDamage, carStats } = createVehicles({
   THREE, box, DATA, cars, traffic, getPeds: () => peds, getPlayer: () => player, getScene: () => scene, state, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, groundH, buildingAt, clamp, rand, TAU, lerp,
   attachHeadlights, mergeStaticGroup, spawnPuff: (...a) => spawnPuff(...a), hitPeds: (...a) => hitPeds(...a), knockLamp, spawnDebrisBurst: (...a) => spawnDebrisBurst(...a), addScore: (...a) => addScore(...a), toast: (...a) => toast(...a), sfx, LAMPS,
 });
 
 
 // 行人系统已迁至 actors/peds.js：createPeds({...})
-const { peds, spawnPeds, writePedMatrices, updatePeds, panicPeds, hitPeds } = createPeds({
+const { peds, spawnPeds, writePedMatrices, updatePeds, panicPeds, hitPeds, pedStats } = createPeds({
   THREE, DATA, TAU, groundH, clamp, buildingAt, inTunnel, rand, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, getScene: () => scene, isInWater: (...a) => isInWater(...a), cars, traffic, spawnPuff: (...a) => spawnPuff(...a), addScore: (...a) => addScore(...a), sfx, collidePlayerCar,
 });
 
@@ -992,7 +994,7 @@ function applyTime() {
 const { renderBigMap, buildBigMapScreen, initMinimap, drawMinimap, updateHUD, refreshAreaName, updateHint, mapView, clickablePOIs, zoomMapAt, resetMapView } = createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer: () => player, cars, monsters, getPickups: () => pickups, TIME_MODES, state, nearestCar, getRideableDinos: () => rideableDinos, closeMap, teleportTo, getCamYaw: () => camYaw });
 
 // 逐帧更新已迁至 gameplay/update.js：createUpdate({...})
-const { getMoveInput, updatePlayer, animateDino, firePulse, fireRocket, getAimDir, getShotDir, getShotOrigin, updateCar, updateDinos, isInWater, updatePickups, updateAmbient, updateGame } = createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, getCamYaw: () => camYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups: () => pickups, rand, getRideableDinos: () => rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer: () => player, getCamera: () => camera, getClock: () => clock, getFerrisWheel: () => ferrisWheel, pointInPoly, rebuildNearby });
+const { getMoveInput, updatePlayer, animateDino, firePulse, fireRocket, getAimDir, getShotDir, getShotOrigin, updateCar, updateDinos, isInWater, updatePickups, updateAmbient, updateGame } = createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, getCamYaw: () => camYaw, clamp, collidePlayerCar, applyCarDamage, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups: () => pickups, rand, getRideableDinos: () => rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer: () => player, getCamera: () => camera, getClock: () => clock, getFerrisWheel: () => ferrisWheel, pointInPoly, rebuildNearby });
 
 // =====================================================================
 //  FLOW: START / PAUSE / MAP / LOAD
@@ -1241,6 +1243,7 @@ async function boot() {
   setLoad(28, '正在注入釜溪河与公园绿地');
   await tick();
   buildNature();
+  buildC5Structures(); // C5：山坡道路堡坎/梯坎（按 terrainHi 实时采样）
   setLoad(38, '正在计算 {n} 栋建筑'.replace('{n}', DATA.buildings.length));
   await tick();
   prepareBuildings();
@@ -1438,6 +1441,43 @@ async function boot() {
       const it = pieceInfo(px, pz, 1).find((s) => s.rid === b.rid);
       return { ok: true, rid: b.rid, live: it ? it.live : 0 };
     },
+    // V4.6 C4/C5/C6/C7/C9 合并开发探针
+    c4: () => {
+      const themes = {}, signIds = {};
+      let total = 0, withSign = 0;
+      for (const b of buildings) {
+        if (b._c4Theme === undefined) continue;
+        total++;
+        themes[b._c4Theme] = (themes[b._c4Theme] || 0) + 1;
+        if (b._c4Sign >= 0) { withSign++; signIds[b._c4Sign] = (signIds[b._c4Sign] || 0) + 1; }
+      }
+      return {
+        facadeAtlas: facadeAtlas ? Object.assign({ anisotropy: facadeAtlas.anisotropy }, facadeAtlas.userData) : null,
+        signAtlas: signAtlas ? Object.assign({ anisotropy: signAtlas.anisotropy }, signAtlas.userData) : null,
+        alphaMask: 'facadeAtlas.a < 0.35 glass / >= 0.75 wall',
+        buildings: total, themes, signBuildings: withSign, signIds,
+        signList: ZG_SIGN_LIST.map((s) => s[0]),
+      };
+    },
+    c5: () => {
+      let skirts = 0, skirtsDeep = 0, maxSkirt = 0;
+      for (const b of buildings) {
+        if (!b._pieces) continue;   // 仅模范街区件级建筑（C5 重点区）
+        const s = b._c5Skirt || 0;
+        if (s >= 0.8) skirts++;
+        if (s >= 1.5) skirtsDeep++;
+        if (s > maxSkirt) maxSkirt = s;
+      }
+      return Object.assign({}, window.__zgC5 || {}, { buildingSkirts: { count: skirts, deep: skirtsDeep, maxM: +maxSkirt.toFixed(2) }, profile: window.__zgC5Profile || null });
+    },
+    c6: () => window.__zgC6 || null,
+    c7: () => ({ cars: carStats(), peds: pedStats(), street: window.__zgC7Street || null }),
+    carDamage: (idx, vn) => {
+      const car = cars[((idx | 0) % cars.length + cars.length) % cars.length];
+      const d = applyCarDamage(car, vn || 8);
+      return { damage: d, color: car.color, roll: car.dmgRoll || 0, pitch: car.dmgPitch || 0, stats: carStats() };
+    },
+    c9: () => Object.assign({}, window.__zgC9Road || {}, { materials: { facadeAtlas: !!facadeAtlas, signAtlas: !!signAtlas, carBody: 'MeshStandard(PBR)', carHubs: 'MeshStandard(PBR)', water: 'MeshPhong+ripple', sidewalkPaving: true }, nearDetails: 'cornice/pipes/awning/balcony/AC' }),
     buildingLod: () => buildingLodStats(),
     landmarkChunk: () => window.__zgLandmarkChunkStat || null,
     landmarkLod: () => window.__zgLandmarkLodStat || null,

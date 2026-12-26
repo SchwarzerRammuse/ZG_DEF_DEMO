@@ -3,14 +3,57 @@
 import { simplifyPolyline, clipAxis, clipDiag, pushQuad } from '../core/geom.js';
 import { forEachTerrainCell } from '../core/terrain.js';
 
+  // C5：道路纵断面约束传播（输入真实高程场）：沿程中心线高程先移动平均，再按最大纵坡限幅，
+  // 回写为相对原始地形的纵向偏移（限幅 ±0.35 m，保持横向贴地共形，不破坏路口/桥头衔接）。
+  function buildProfileDelta(p, terrSample) {
+    const nv = p.length >> 1;
+    if (nv < 3) return null;
+    const cum = new Float32Array(nv), raw = new Float32Array(nv), sm = new Float32Array(nv);
+    for (let i = 0; i < nv; i++) {
+      raw[i] = terrSample(p[i * 2], p[i * 2 + 1]);
+      cum[i] = i ? cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]) : 0;
+    }
+    sm.set(raw);
+    for (let pass = 0; pass < 2; pass++) {
+      const tmp = new Float32Array(sm);
+      for (let i = 1; i < nv - 1; i++) tmp[i] = sm[i] * 0.5 + (sm[i - 1] + sm[i + 1]) * 0.25;
+      sm.set(tmp);
+    }
+    for (let i = 1; i < nv; i++) {
+      const lim = Math.max(0.10, 0.13 * (cum[i] - cum[i - 1]));
+      sm[i] = Math.max(sm[i - 1] - lim, Math.min(sm[i - 1] + lim, sm[i]));
+    }
+    for (let i = nv - 2; i >= 0; i--) {
+      const lim = Math.max(0.10, 0.13 * (cum[i + 1] - cum[i]));
+      sm[i] = Math.max(sm[i + 1] - lim, Math.min(sm[i + 1] + lim, sm[i]));
+    }
+    const delta = new Float32Array(nv);
+    let maxAbs = 0, changed = 0;
+    for (let i = 0; i < nv; i++) {
+      const d = Math.max(-0.35, Math.min(0.35, sm[i] - raw[i]));
+      delta[i] = d;
+      if (Math.abs(d) > maxAbs) maxAbs = Math.abs(d);
+      if (Math.abs(d) > 0.01) changed++;
+    }
+    return { delta, nv, maxAbs, changed };
+  }
+
 export function buildRibbonGeometry(items, yBase, useUv, drape, { THREE, TERR, CONFORM_ON, terrSample }) {
-  // items: [{p:[x,z,...], w, col:[r,g,b], y?}]；drape=true 时逐顶点贴合地形高度
+  // items: [{p:[x,z,...], w, col:[r,g,b], y?, profile?}]；drape=true 时逐顶点贴合地形高度
   const pos = [], nor = [], col = [], uv = [], idx = [];
   for (const it of items) {
     const p = simplifyPolyline(it.p, 0.12), w = it.w, y = it.y !== undefined ? it.y : yBase;
     const c = it.col;
+    const prof = it.profile && drape && TERR ? buildProfileDelta(p, terrSample) : null;
+    if (prof && typeof window !== 'undefined') {
+      const st = window.__zgC5Profile || (window.__zgC5Profile = { items: 0, vertices: 0, changedVertices: 0, maxDelta: 0 });
+      st.items++; st.vertices += prof.nv; st.changedVertices += prof.changed;
+      if (prof.maxAbs > st.maxDelta) st.maxDelta = +prof.maxAbs.toFixed(4);
+    }
+    const profAt = (vi, t) => prof ? prof.delta[vi] + (prof.delta[vi + 1] - prof.delta[vi]) * Math.max(0, Math.min(1, t)) : 0;
     let acc = 0;
     for (let i = 0; i < p.length - 2; i += 2) {
+      const vi = i >> 1;
       const x1 = p[i], z1 = p[i + 1], x2 = p[i + 2], z2 = p[i + 3];
       let dx = x2 - x1, dz = z2 - z1;
       const len = Math.hypot(dx, dz);
@@ -43,7 +86,7 @@ export function buildRibbonGeometry(items, yBase, useUv, drape, { THREE, TERR, C
               const x = X0 + u * g.dx, z = Z0 + v * g.dz;
               const t = ((x - x1) * dx + (z - z1) * dz) / len;                       // 沿路方向 0..1
               const wv = ((x - x1) * nx + (z - z1) * nz) / hw;                       // 横向 -1..1（+n 侧为 +1）
-              pos.push(x, terrSample(x, z) + y, z); nor.push(0, 1, 0); col.push(cr, cg, cb);
+              pos.push(x, terrSample(x, z) + y + profAt(vi, t), z); nor.push(0, 1, 0); col.push(cr, cg, cb);
               if (useUv) uv.push((acc + len * t) / 8, 0.5 - wv * 0.5);
             }
             for (let q = 1; q + 1 < pts.length; q++) {
@@ -54,8 +97,9 @@ export function buildRibbonGeometry(items, yBase, useUv, drape, { THREE, TERR, C
           }
         });
       } else {
-        const ay = drape ? terrSample(Ax, Az) + y : y, by = drape ? terrSample(Bx, Bz) + y : y;
-        const cy = drape ? terrSample(Cx, Cz) + y : y, ey = drape ? terrSample(Ex, Ez) + y : y;
+        const pd = prof ? (prof.delta[vi] + prof.delta[vi + 1]) * 0.5 : 0;
+        const ay = drape ? terrSample(Ax, Az) + y + pd : y, by = drape ? terrSample(Bx, Bz) + y + pd : y;
+        const cy = drape ? terrSample(Cx, Cz) + y + pd : y, ey = drape ? terrSample(Ex, Ez) + y + pd : y;
         if (useUv) {
           const base = pos.length / 3;
           pos.push(Ax, ay, Az, Bx, by, Bz, Cx, cy, Cz, Ex, ey, Ez);

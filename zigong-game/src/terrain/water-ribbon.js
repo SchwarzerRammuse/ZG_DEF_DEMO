@@ -17,9 +17,11 @@ export function buildWaterRibbon(waters, y, polys, { THREE }) {
     return false;
   };
   const pos = [], nor = [], col = [], uv = [], idx = [];
+  // C6：河心深、近岸浅的纵向色带（顶点色调制）+ 单层裁剪计数（kept/clipped）
   const c = [46, 122, 164], cr = c[0] / 255, cg = c[1] / 255, cb = c[2] / 255;
+  const edgeR = 68 / 255, edgeG = 146 / 255, edgeB = 176 / 255;
   const STEP = 8;
-  let acc = 0;
+  let acc = 0, kept = 0, clipped = 0, keptLen = 0;
   for (const it of waters) {
     const p = simplifyPolyline(it.p, 0.12), hw = it.w / 2;
     for (let i = 0; i < p.length - 2; i += 2) {
@@ -32,10 +34,14 @@ export function buildWaterRibbon(waters, y, polys, { THREE }) {
       for (let k = 0; k < nSub; k++) {
         const t0 = k / nSub, t1 = (k + 1) / nSub;
         const xa = x1 + (x2 - x1) * t0, za = z1 + (z2 - z1) * t0, xb = x1 + (x2 - x1) * t1, zb = z1 + (z2 - z1) * t1;
-        if (inPolyAny((xa + xb) / 2, (za + zb) / 2)) { acc += subL; continue; }
+        if (inPolyAny((xa + xb) / 2, (za + zb) / 2)) { acc += subL; clipped++; continue; }
         const Ax = xa + nx * hw, Az = za + nz * hw, Bx = xa - nx * hw, Bz = za - nz * hw;
         const Cx = xb - nx * hw, Cz = zb - nz * hw, Ex = xb + nx * hw, Ez = zb + nz * hw;
+        const vb = pos.length / 3;
         pushQuad(pos, nor, col, uv, idx, Ax, y, Az, Bx, y, Bz, Cx, y, Cz, Ex, y, Ez, 0, 1, 0, cr, cg, cb, acc / 8, 0, (acc + subL) / 8, 1);
+        // 近岸两列稍亮偏青绿，远岸/河心保持深蓝（每段沿程轻微色调起伏）
+        for (let q = 0; q < 4; q++) { const ki = (vb + q) * 3; col[ki] = edgeR * 0.92 + cr * 0.08; col[ki + 1] = edgeG; col[ki + 2] = edgeB; }
+        kept++; keptLen += subL;
         acc += subL;
       }
     }
@@ -46,5 +52,12 @@ export function buildWaterRibbon(waters, y, polys, { THREE }) {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   if (uv.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
+  if (typeof window !== 'undefined') {
+    window.__zgC6River = {
+      ways: waters.length, segments: kept + clipped, kept, clipped,
+      keptLenM: Math.round(keptLen), totalLenM: Math.round(acc),
+      singleLayer: clipped > 0 ? 'ribbon clipped inside polygons' : 'no overlap',
+    };
+  }
   return g;
 }

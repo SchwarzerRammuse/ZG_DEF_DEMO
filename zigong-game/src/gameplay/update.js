@@ -1,6 +1,6 @@
 import { REBUILD_HOLD_SEC } from '../core/constants.js';
 // 逐帧更新：玩家/载具/恐龙/拾取物/怪物与总调度：createUpdate({...})
-export function createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake, setCamShake, getCamYaw, clamp, collidePlayerCar, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups, rand, getRideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer, getCamera, getClock, getFerrisWheel, pointInPoly, rebuildNearby }) {
+export function createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake, setCamShake, getCamYaw, clamp, collidePlayerCar, applyCarDamage, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups, rand, getRideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer, getCamera, getClock, getFerrisWheel, pointInPoly, rebuildNearby }) {
 // =====================================================================
 //  GAME UPDATE
 // =====================================================================
@@ -215,6 +215,7 @@ function updateCar(dt) {
       sfx('boom');
       setCamShake(Math.max(getCamShake(), 0.55));
     } else if (spd > 3.5) { sfx('thud'); }
+    if (spd > 3.5 && applyCarDamage) applyCarDamage(car, spd);
     car.vx *= -0.24; car.vz *= -0.24;
   } else {
     car.x = nx; car.z = nz;
@@ -234,7 +235,14 @@ function updateCar(dt) {
   // 纵向坡度自适应：上坡抬头、下坡低头
   const slopePitch = -Math.atan2(groundH(car.x + fx * 2.2, car.z + fz * 2.2) - groundH(car.x - fx * 2.2, car.z - fz * 2.2), 4.4);
   car.model.position.set(car.x, cy, car.z);
-  car.model.rotation.set((car.pitch || 0) + slopePitch, car.heading, car.roll);
+  car.model.rotation.set((car.pitch || 0) + slopePitch + (car.dmgPitch || 0), car.heading, car.roll + (car.dmgRoll || 0));
+  if ((car.damage || 0) >= 2) {
+    car.dmgSmokeT = (car.dmgSmokeT || 0) + dt;
+    if (car.dmgSmokeT > 0.32) {
+      car.dmgSmokeT = 0;
+      spawnPuff('smoke', car.x - fx * type.len * 0.28, cy + 1.05, car.z - fz * type.len * 0.28, 0.7, 0.9, { op: 0.3, color: 0x6d6f76 });
+    }
+  }
   const ud = car.model.userData;
   const wheels = ud.wheels || [];
   for (const w of wheels) w.rotation.x += (car.speed / 0.44) * dt;
