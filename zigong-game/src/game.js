@@ -582,8 +582,9 @@ function knockLamp(x, z, r, vx, vz, spd) {
     if (dx * dx + dz * dz > r * r) continue;
     L.down = true; L.fallT = 0; L.dx = vx / l; L.dz = vz / l; L.v = spd;
     any = true;
-    spawnPuff('dust', L.x, 1.0, L.z, 2.0, 0.9, { op: 0.4 });
-    spawnDebrisBurst(L.x, 3.2, L.z, 5, [214, 204, 176], 3 + spd * 0.2);
+    const ly = L.y !== undefined ? L.y : groundH(L.x, L.z);
+    spawnPuff('dust', L.x, ly + 1.0, L.z, 2.0, 0.9, { op: 0.4 });
+    spawnDebrisBurst(L.x, ly + 3.2, L.z, 5, [214, 204, 176], 3 + spd * 0.2);
     if (getLampMeshes().halo) { getLampMeshes().halo.setY(i, -999); getLampMeshes().halo.needsUpdate = true; }
     if (getLampPoolMesh()) {
       const arr = getLampPoolMesh().instanceMatrix.array, o = i * 16;
@@ -600,6 +601,38 @@ function knockLamp(x, z, r, vx, vz, spd) {
   }
   return any;
 }
+// C8-C：爆炸/坍塌波及范围内的路灯倒伏（街具倒伏）
+function blastLamps(x, z, r, power) {
+  if (!LAMPS.length || !getLampMeshes()) return 0;
+  let n = 0;
+  for (let i = 0; i < LAMPS.length; i++) {
+    const L = LAMPS[i];
+    if (L.down) continue;
+    const dx = L.x - x, dz = L.z - z, d = Math.hypot(dx, dz);
+    if (d > r) continue;
+    const spd = clamp(power / 65, 3, 13) * (1 - 0.45 * (d / r));
+    const l = d || 1;
+    const ly = L.y !== undefined ? L.y : groundH(L.x, L.z);
+    L.down = true; L.fallT = 0; L.dx = dx / l; L.dz = dz / l; L.v = spd;
+    spawnPuff('dust', L.x, ly + 0.9, L.z, 2.2, 1.0, { op: 0.42 });
+    spawnDebrisBurst(L.x, ly + 2.8, L.z, 5, [214, 204, 176], 3 + spd * 0.2);
+    if (getLampMeshes().halo) { getLampMeshes().halo.setY(i, -999); getLampMeshes().halo.needsUpdate = true; }
+    if (getLampPoolMesh()) {
+      const arr = getLampPoolMesh().instanceMatrix.array, o = i * 16;
+      for (let k = 0; k < 16; k++) arr[o + k] = 0;
+      getLampPoolMesh().instanceMatrix.needsUpdate = true;
+    }
+    n++;
+    if (n >= 8) break;
+  }
+  if (n) {
+    state.lampsDown = (state.lampsDown || 0) + n;
+    addScore(140 * n);
+    camShake = Math.max(camShake, 0.2);
+    sfx('thud');
+  }
+  return n;
+}
 function updateLamps(dt) {
   if (!getLampMeshes() || !LAMPS.length) return;
   let any = false;
@@ -613,7 +646,7 @@ function updateLamps(dt) {
     _lAxis.set(L.dz, 0, -L.dx);
     _lq1.setFromAxisAngle(_lAxis, ang);
     _lq2.setFromAxisAngle(_lY, L.a);
-    lampDummy.position.set(L.x, 0, L.z);
+    lampDummy.position.set(L.x, L.y !== undefined ? L.y : groundH(L.x, L.z), L.z);
     lampDummy.quaternion.copy(_lq1).multiply(_lq2);
     lampDummy.scale.set(1, 1, 1);
     lampDummy.updateMatrix();
@@ -672,8 +705,8 @@ function exitCar() {
 }
 
 // 碎片/特效/投射物/怪物/拾取物已迁至 fx/effects.js：createEffects({...})
-const { initDebris, spawnDebris, spawnDebrisBurst, spawnBuildingCollapse, initFx, spawnPuff, spawnFlashLight, spawnExplosionFx, spawnFx, updateFx, spawnDust, initProjectiles, fireProjectile, updateProjectiles, explode, spawnMonster, damageMonster, updateMonsters, spawnPickups, monsters } = createEffects({
-  THREE, DATA, LM, TAU, rand, clamp, groundH, buildingAt, getScene: () => scene, getCamera: () => camera, getPlayer: () => player, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, getFacadeNight: () => facadeNight, state, getPickups: () => pickups, buildings, bGrid, CELL, effH, groundNear, lambert, cyl, makeCanvas, damageBuilding: (...a) => damageBuilding(...a), hitMarker: (...a) => hitMarker(...a), hurtPlayer: (...a) => hurtPlayer(...a), toast: (...a) => toast(...a), panicPeds, addScore: (...a) => addScore(...a), sfx,
+const { initDebris, spawnDebris, spawnDebrisBurst, spawnPieceFall, clearPieceDebris, debrisStats, spawnBuildingCollapse, initFx, spawnPuff, spawnFlashLight, spawnExplosionFx, spawnFx, updateFx, spawnDust, initProjectiles, fireProjectile, updateProjectiles, explode, spawnMonster, damageMonster, updateMonsters, spawnPickups, monsters } = createEffects({
+  THREE, DATA, LM, TAU, rand, clamp, groundH, buildingAt, getScene: () => scene, getCamera: () => camera, getPlayer: () => player, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, getFacadeNight: () => facadeNight, state, getPickups: () => pickups, buildings, bGrid, CELL, effH, groundNear, lambert, cyl, makeCanvas, damageBuilding: (...a) => damageBuilding(...a), hitMarker: (...a) => hitMarker(...a), hurtPlayer: (...a) => hurtPlayer(...a), toast: (...a) => toast(...a), panicPeds, addScore: (...a) => addScore(...a), sfx, blastLamps: (...a) => blastLamps(...a),
 });
 
 
@@ -681,7 +714,7 @@ const { initDebris, spawnDebris, spawnDebrisBurst, spawnBuildingCollapse, initFx
 const { initInput, setupTouch } = createInput({ $, clamp, sfx, setAudioMuted, state, keys, touch, canvas, helpScreen, getPlayer: () => player, getCamYaw: () => camYaw, setCamYaw: (v) => { camYaw = v; }, getCamPitch: () => camPitch, setCamPitch: (v) => { camPitch = v; }, closeMap: (...a) => closeMap(...a), openMap: (...a) => openMap(...a), pauseGame: (...a) => pauseGame(...a), resumeGame: (...a) => resumeGame(...a), resetMapView: (...a) => resetMapView(...a), zoomMapAt: (...a) => zoomMapAt(...a), cycleTime: (...a) => cycleTime(...a), interact: (...a) => interact(...a), setWeapon: (...a) => setWeapon(...a), shockwave: (...a) => shockwave(...a), toggleWave: (...a) => toggleWave(...a), toggleView: (...a) => toggleView(...a), toggleLookMode: (...a) => toggleLookMode(...a), enableFreeLook: (...a) => enableFreeLook(...a), requestLock: (...a) => requestLock(...a), syncLookClass: (...a) => syncLookClass(...a), toast: (...a) => toast(...a) });
 
 // 玩法动作已迁至 gameplay/actions.js：createActions({...})
-const { setWeapon, toggleView, cycleTime, shockwave, interact, makeRiderFigure, mountDino, dismountDino, addScore, resetCombo, damageBuilding, spawnBuildingCollapseStage, destroyBuilding, rebuildNearby, hurtPlayer, respawnPlayer, toggleWave, spawnWave, updateWave, toast, bigBannerShow, hitMarker } = createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera: () => camera, clamp, getClock: () => clock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, pieceDamage, collapseFrom, monsters, nearestCar, getPlayer: () => player, rand, getRideableDinos: () => rideableDinos, getScene: () => scene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos: () => camPos, setCamPos: (v) => { camPos = v; }, getCamClipT: () => camClipT, setCamClipT: (v) => { camClipT = v; }, getCamDist: () => camDist, setCamDist: (v) => { camDist = v; }, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; } });
+const { setWeapon, toggleView, cycleTime, shockwave, interact, makeRiderFigure, mountDino, dismountDino, addScore, resetCombo, damageBuilding, spawnBuildingCollapseStage, destroyBuilding, rebuildNearby, hurtPlayer, respawnPlayer, toggleWave, spawnWave, updateWave, toast, bigBannerShow, hitMarker } = createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera: () => camera, clamp, getClock: () => clock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, pieceDamage, collapseFrom, spawnPieceFall: (...a) => spawnPieceFall(...a), clearPieceDebris: (...a) => clearPieceDebris(...a), monsters, nearestCar, getPlayer: () => player, rand, getRideableDinos: () => rideableDinos, getScene: () => scene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos: () => camPos, setCamPos: (v) => { camPos = v; }, getCamClipT: () => camClipT, setCamClipT: (v) => { camClipT = v; }, getCamDist: () => camDist, setCamDist: (v) => { camDist = v; }, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; } });
 
 // =====================================================================
 //  CAMERA
@@ -1353,6 +1386,7 @@ async function boot() {
     buildingBatches: () => clusterStats(),   // V4.0 B1：建筑基础 tile / 隐藏建筑 / 72 m cell overlay
     // V4.5 C8：件级破坏探针（只读统计 / 楼内件分布 / 可重复脚本化拆楼）
     pieceStats: () => pieceStats(),
+    pieceFx: () => debrisStats(),   // V4.6 C8-C：落件/碎屑池统计（alive/rest/pieces/restingPieces）
     pieces: (x, z, r) => pieceInfo(
       Number.isFinite(x) ? x : (player ? player.pos.x : 0),
       Number.isFinite(z) ? z : (player ? player.pos.z : 0),
@@ -1380,10 +1414,25 @@ async function boot() {
     restorePieces: (x, z) => {
       const px = Number.isFinite(x) ? x : (player ? player.pos.x : 0);
       const pz = Number.isFinite(z) ? z : (player ? player.pos.z : 0);
-      const b = buildingAt(px, pz);
+      let b = buildingAt(px, pz);
+      if (!b) {   // 已全毁建筑 alive=false，buildingAt 不再返回：按邻近格找最近的件级楼
+        const gx = Math.floor(px / CELL), gz = Math.floor(pz / CELL);
+        let bd = 1e9;
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+          const arr = bGrid.get((gx + dx) * 100003 + gz + dz);
+          if (!arr) continue;
+          for (const bi of arr) {
+            const bb = buildings[bi];
+            if (!bb || !bb._pieces) continue;
+            const d = Math.hypot(bb.cx - px, bb.cz - pz);
+            if (d < bd && d <= bb.radius + 1.5) { bd = d; b = bb; }
+          }
+        }
+      }
       if (!b) return { ok: false, reason: 'no-building' };
       b.alive = true; b.hp = b.hpMax; b.stage = 0;
       restoreBuilding(b);
+      clearPieceDebris(px, pz, 40);
       markClusterDirty(b);
       flushDirtyClusters(8);
       const it = pieceInfo(px, pz, 1).find((s) => s.rid === b.rid);

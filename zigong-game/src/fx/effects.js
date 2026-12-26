@@ -1,7 +1,7 @@
 // V4.0 A1 模块拆分 · fx/effects：碎片、烟雾/爆炸粒子、闪电、投射物、怪物与彩灯拾取物
 // 原 game.js 的 DEBRIS_MAX / debris* / flashes / puffs / flashLights / projPool / projectiles / monsters / LANTERN_COLORS
 // 与 initDebris … spawnPickups 逐字迁出；window.__zg* 内联状态保持模块内闭包。
-export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buildingAt, getScene, getCamera, getPlayer, getCamShake, setCamShake, getFacadeNight, state, getPickups, buildings, bGrid, CELL, effH, groundNear, lambert, cyl, makeCanvas, damageBuilding, hitMarker, hurtPlayer, toast, panicPeds, addScore, sfx }) {
+export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buildingAt, getScene, getCamera, getPlayer, getCamShake, setCamShake, getFacadeNight, state, getPickups, buildings, bGrid, CELL, effH, groundNear, lambert, cyl, makeCanvas, damageBuilding, hitMarker, hurtPlayer, toast, panicPeds, addScore, sfx, blastLamps }) {
   // =====================================================================
   //  DEBRIS / FX / PROJECTILES
   // =====================================================================
@@ -17,7 +17,7 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
     debrisMesh.frustumCulled = false;
     debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     getScene().add(debrisMesh);
-    for (let i = 0; i < DEBRIS_MAX; i++) debris.push({ alive: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), rot: new THREE.Euler(), rv: new THREE.Vector3(), sx: 1, sy: 1, sz: 1, life: 0, maxLife: 1, rest: false });
+    for (let i = 0; i < DEBRIS_MAX; i++) debris.push({ alive: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), rot: new THREE.Euler(), rv: new THREE.Vector3(), sx: 1, sy: 1, sz: 1, life: 0, maxLife: 1, rest: false, delay: 0, landed: false, piece: false });
     const dummy = new THREE.Object3D(); dummy.scale.set(0, 0, 0); dummy.updateMatrix();
     for (let i = 0; i < DEBRIS_MAX; i++) debrisMesh.setMatrixAt(i, dummy.matrix);
     const c = new THREE.Color(0xffffff);
@@ -28,7 +28,7 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
     const d = debris[debrisCursor];
     const idx = debrisCursor;
     debrisCursor = (debrisCursor + 1) % DEBRIS_MAX;
-    d.alive = true; d.rest = false;
+    d.alive = true; d.rest = false; d.delay = 0; d.landed = false; d.piece = false;
     d.pos.set(x, y, z); d.vel.set(vx, vy, vz);
     d.rot.set(Math.random() * TAU, Math.random() * TAU, Math.random() * TAU);
     d.rv.set(rand(-5, 5), rand(-5, 5), rand(-5, 5));
@@ -40,12 +40,37 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
   }
   const colorTmp = new THREE.Color();
   const dummy = new THREE.Object3D();
+  // C8-C：件级落件（复用 debris 池，零新增 draw call）：延迟下落（逐层压溃时序）+ 翻滚 + 落地堆积
+  function spawnPieceFall(x, y, z, sx, sy, sz, color, opts) {
+    const o = opts || {};
+    const idx = debrisCursor, d = debris[idx];
+    debrisCursor = (debrisCursor + 1) % DEBRIS_MAX;
+    d.alive = true; d.rest = false; d.landed = false; d.piece = true;
+    d.delay = o.delay || 0;
+    d.pos.set(x, y, z);
+    d.vel.set(o.vx || 0, o.vy || 0, o.vz || 0);
+    d.rot.set(0, o.ry || 0, 0);
+    d.rv.set(o.rvx || 0, o.rvy || 0, o.rvz || 0);
+    d.sx = sx; d.sy = sy; d.sz = sz;
+    d.life = d.maxLife = o.life || rand(26, 40);
+    colorTmp.setRGB(color[0] / 255, color[1] / 255, color[2] / 255);
+    debrisMesh.setColorAt(idx, colorTmp);
+    debrisMesh.instanceColor.needsUpdate = true;
+    // 延迟期间先按原姿态立在原位（面板未消失，等轮到本层再落）
+    dummy.position.copy(d.pos); dummy.rotation.copy(d.rot); dummy.scale.set(sx, sy, sz); dummy.updateMatrix();
+    debrisMesh.setMatrixAt(idx, dummy.matrix);
+    debrisMesh.instanceMatrix.needsUpdate = true;
+    return d;
+  }
+  let lastLandThud = 0;
   function updateDebris(dt) {
-    let any = false;
+    let any = false, landDust = 0;
+    const nowMs = Date.now();
     for (let i = 0; i < DEBRIS_MAX; i++) {
       const d = debris[i];
       if (!d.alive) continue;
       any = true;
+      if (d.delay > 0) { d.delay -= dt; if (d.delay > 0) continue; }
       d.life -= dt;
       if (d.life <= 0) {
         d.alive = false; dummy.position.set(0, -999, 0); dummy.scale.set(0, 0, 0); dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); debrisMesh.setMatrixAt(i, dummy.matrix);
@@ -58,12 +83,22 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
         const half = Math.min(d.sx, d.sy, d.sz) * 0.5;
         const gy = groundH(d.pos.x, d.pos.z);
         if (d.pos.y < gy + half) {
+          const impact = -d.vel.y;
           d.pos.y = gy + half;
-          if (Math.abs(d.vel.y) < 2.2) { d.vel.set(0, 0, 0); d.rest = true; }
-          else { d.vel.y *= -0.32; d.vel.x *= 0.62; d.vel.z *= 0.62; d.rv.multiplyScalar(0.5); }
+          if (Math.abs(d.vel.y) < 2.6) {
+            d.vel.set(0, 0, 0); d.rv.set(0, 0, 0); d.rest = true;
+            if (!d.landed) {
+              d.landed = true;
+              if (d.piece && impact > 4.5 && landDust < 2) {
+                landDust++;
+                spawnPuff('dust', d.pos.x, gy + 0.5, d.pos.z, rand(2.4, 4.4), rand(0.7, 1.35), { vx: rand(-1.6, 1.6), vy: rand(0.4, 1.2), vz: rand(-1.6, 1.6), op: 0.3, s1: rand(4, 7.5), drag: 0.88 });
+              }
+              if (d.piece && impact > 6 && nowMs - lastLandThud > 150) { lastLandThud = nowMs; sfx('thud'); }
+            }
+          } else { d.vel.y *= -0.28; d.vel.x *= 0.58; d.vel.z *= 0.58; d.rv.multiplyScalar(0.55); }
         }
       }
-      const fade = clamp(d.life / 0.6, 0, 1);
+      const fade = clamp(d.life / (d.piece ? 2.4 : 0.6), 0, 1);
       dummy.position.copy(d.pos);
       dummy.rotation.copy(d.rot);
       dummy.scale.set(d.sx * fade, d.sy * fade, d.sz * fade);
@@ -71,6 +106,29 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
       debrisMesh.setMatrixAt(i, dummy.matrix);
     }
     if (any) debrisMesh.instanceMatrix.needsUpdate = true;
+  }
+  // 重建/恢复时清掉件级落件（可选范围；不传则清全部件级落件）
+  function clearPieceDebris(x, z, r) {
+    const area = Number.isFinite(x) && Number.isFinite(z) && Number.isFinite(r);
+    let any = false;
+    for (let i = 0; i < DEBRIS_MAX; i++) {
+      const d = debris[i];
+      if (!d.alive || !d.piece) continue;
+      if (area && Math.hypot(d.pos.x - x, d.pos.z - z) > r) continue;
+      d.alive = false; any = true;
+      dummy.position.set(0, -999, 0); dummy.scale.set(0, 0, 0); dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); debrisMesh.setMatrixAt(i, dummy.matrix);
+    }
+    if (any) debrisMesh.instanceMatrix.needsUpdate = true;
+  }
+  function debrisStats() {
+    let alive = 0, rest = 0, pieces = 0, restingPieces = 0;
+    for (let i = 0; i < DEBRIS_MAX; i++) {
+      const d = debris[i];
+      if (!d.alive) continue;
+      alive++; if (d.rest) rest++;
+      if (d.piece) { pieces++; if (d.rest) restingPieces++; }
+    }
+    return { alive, rest, pieces, restingPieces, max: DEBRIS_MAX };
   }
 
   function spawnDebrisBurst(x, y, z, count, color, speed) {
@@ -212,6 +270,7 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
     }
   }
   function updateFx(dt) {
+    updateDebris(dt);
     for (const f of flashes) {
       if (f.life <= 0 || !f.mesh.visible) continue;
       f.life -= dt;
@@ -372,6 +431,8 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
         damageBuilding(b, dmg * fall, new THREE.Vector3(x, y, z));
       }
     }
+    // C8-C：街具倒伏（爆炸波及范围内的路灯）
+    if (blastLamps && radius >= 4 && dmg >= 80) blastLamps(x, z, radius * 0.8, dmg);
     // monsters
     for (const m of monsters) {
       if (!m.alive) continue;
@@ -532,5 +593,5 @@ export function createEffects({ THREE, DATA, LM, TAU, rand, clamp, groundH, buil
     }
   }
 
-  return { initDebris, spawnDebris, spawnDebrisBurst, spawnBuildingCollapse, initFx, spawnPuff, spawnFlashLight, spawnExplosionFx, spawnFx, updateFx, spawnDust, initProjectiles, fireProjectile, updateProjectiles, explode, spawnMonster, damageMonster, updateMonsters, spawnPickups, monsters };
+  return { initDebris, spawnDebris, spawnDebrisBurst, spawnPieceFall, clearPieceDebris, debrisStats, spawnBuildingCollapse, initFx, spawnPuff, spawnFlashLight, spawnExplosionFx, spawnFx, updateFx, spawnDust, initProjectiles, fireProjectile, updateProjectiles, explode, spawnMonster, damageMonster, updateMonsters, spawnPickups, monsters };
 }

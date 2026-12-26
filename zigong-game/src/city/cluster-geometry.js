@@ -275,7 +275,8 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
               col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
               idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
               P.push({ m: 0, t: PIECE_WALL, l: f, i0: idx.length - 6, n: 6, on: 1,
-                x0: Math.min(ax, bx), x1: Math.max(ax, bx), y0, y1, z0: Math.min(az, bz), z1: Math.max(az, bz) });
+                x0: Math.min(ax, bx), x1: Math.max(ax, bx), y0, y1, z0: Math.min(az, bz), z1: Math.max(az, bz),
+                yaw: Math.atan2(-(bz - az), bx - ax), w: Math.hypot(bx - ax, bz - az) });
             }
           }
         }
@@ -798,22 +799,28 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
     if (L && pc.t === PIECE_WALL && pc.l < L.counts.length && L.left[pc.l] > 0) L.left[pc.l]--;
     return true;
   }
-  // 该层及以上全部件清零（逐层坍塌）：返回被拆件中心，供调用方生成碎片/尘土
+  // C8-C：被拆件描述 [cx, cy, cz, ext, l, t, dx, dy, dz, yaw, wallW]（供表现层生成落件/碎屑；单次上限 180）
+  const PIECE_DESC_CAP = 180;
+  function pieceDesc(pc) {
+    const dx = pc.x1 - pc.x0, dy = pc.y1 - pc.y0, dz = pc.z1 - pc.z0;
+    return [(pc.x0 + pc.x1) / 2, (pc.y0 + pc.y1) / 2, (pc.z0 + pc.z1) / 2, Math.max(dx, dy, dz, pc.w || 0), pc.l, pc.t, dx, dy, dz, pc.yaw || 0, pc.w || 0];
+  }
+  // 该层及以上全部件清零（逐层坍塌）：返回被拆件描述，供调用方生成落件/碎屑/尘土
   function collapseFrom(b, l0) {
     const P = b && b._pieces;
-    if (!P || !b._base) return { removed: 0, levels: 0, centers: [] };
+    if (!P || !b._base) return { removed: 0, levels: 0, centers: [], l0: 0 };
     const centers = [];
     let removed = 0, levels = 0;
     for (const pc of P) {
       if (!pc.on || pc.l < l0) continue;
-      if (removed < 48) centers.push([(pc.x0 + pc.x1) / 2, (pc.y0 + pc.y1) / 2, (pc.z0 + pc.z1) / 2, Math.max(pc.x1 - pc.x0, pc.z1 - pc.z0), pc.l, pc.t]);
+      if (centers.length < PIECE_DESC_CAP) centers.push(pieceDesc(pc));
       clearPiece(b, pc);
       removed++;
     }
     const L = b._lvl;
     if (L) for (let l = l0; l < L.counts.length; l++) { if (!L.down[l]) { L.down[l] = 1; levels++; } }
     flushBaseUpdates();
-    return { removed, levels, centers };
+    return { removed, levels, centers, l0 };
   }
   // 球形冲击：命中件包围盒 → 清零 → 支撑判定（left/counts 或 hit 阈值）→ 逐层坍塌
   function pieceDamage(b, x, y, z, r, power) {
@@ -824,12 +831,12 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
     for (const pc of P) {
       if (!pc.on) continue;
       if (!sphereHitsBox(x, y, z, r, pc.x0, pc.y0, pc.z0, pc.x1, pc.y1, pc.z1)) continue;
-      if (removed < 48) centers.push([(pc.x0 + pc.x1) / 2, (pc.y0 + pc.y1) / 2, (pc.z0 + pc.z1) / 2, Math.max(pc.x1 - pc.x0, pc.z1 - pc.z0), pc.l, pc.t]);
+      if (centers.length < PIECE_DESC_CAP) centers.push(pieceDesc(pc));
       clearPiece(b, pc);
       removed++;
       if (pc.t === PIECE_WALL && pc.l < L.hit.length) L.hit[pc.l] += power;
     }
-    if (!removed) return { removed: 0, levels: 0, collapsed: 0, centers };
+    if (!removed) return { removed: 0, levels: 0, collapsed: 0, centers, hit: [x, y, z] };
     let l0 = -1;
     for (let l = 0; l < L.counts.length; l++) {
       if (!L.counts[l] || L.down[l]) continue;
@@ -840,13 +847,13 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
     if (l0 >= 0) {
       const col = collapseFrom(b, l0);
       removed += col.removed; levels = col.levels;
-      for (const c of col.centers) if (centers.length < 48) centers.push(c);
+      for (const c of col.centers) if (centers.length < PIECE_DESC_CAP) centers.push(c);
     } else {
       flushBaseUpdates();
     }
     let live = 0;
     for (const pc of P) if (pc.on) live++;
-    return { removed, levels, collapsed: l0, centers, live };
+    return { removed, levels, collapsed: l0, centers, live, hit: [x, y, z], l0: l0 < 0 ? 0 : l0 };
   }
   function pieceStats() {
     let live = 0, walls = 0, slabs = 0, shells = 0, damaged = 0;

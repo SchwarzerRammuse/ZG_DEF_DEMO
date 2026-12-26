@@ -1,5 +1,5 @@
 // 玩法动作：武器/视角/骑乘/破坏/波及/守城挑战/提示横幅：createActions({...})
-export function createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera, clamp, getClock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, pieceDamage, collapseFrom, monsters, nearestCar, getPlayer, rand, getRideableDinos, getScene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos, setCamPos, getCamClipT, setCamClipT, getCamDist, setCamDist, getCamShake, setCamShake }) {
+export function createActions({ $, CELL, LM, TAU, THREE, TIME_MODES, applyTime, bGrid, bigBanner, box, buildClusterMesh, buildingAt, buildings, getCamera, clamp, getClock, dirtyClusters, effH, enterCar, exitCar, explode, groundH, markClusterDirty, pieceDamage, collapseFrom, spawnPieceFall, clearPieceDebris, monsters, nearestCar, getPlayer, rand, getRideableDinos, getScene, sfx, spawnBuildingCollapse, spawnDebris, spawnDust, spawnFx, spawnMonster, spawnPuff, state, teleportTo, toastWrap, getCamPos, setCamPos, getCamClipT, setCamClipT, getCamDist, setCamDist, getCamShake, setCamShake }) {
 // =====================================================================
 //  ACTIONS
 // =====================================================================
@@ -83,28 +83,117 @@ function addScore(pts, pos) {
 }
 function resetCombo() { state.combo = 1; state.hitStreak = 0; }
 
+// C8-C 表现层：件级落件（逐层时序/翻滚/落地堆积）+ 碎屑 + 多层尘土烟柱 + 材质专属音 + 镜头轻震
 function spawnPieceDebris(b, res) {
   if (!res || !res.removed) return;
-  const c = b.color;
-  const n = Math.min(20, Math.max(4, res.removed));
-  for (let i = 0; i < n; i++) {
-    const s = res.centers[i % res.centers.length];
-    if (!s) break;
+  const c = b.color, by = b._baseY || 0;
+  const floors = b._floors || 1, h = b.h || 12, fl = h / floors;
+  const levels = res.levels || 0, l0 = Number.isFinite(res.l0) ? res.l0 : 0;
+  const centers = res.centers || [];
+  const hit = res.hit || null;
+  const foot = Math.max((b.hx0 || 0) * 2, (b.hz0 || 0) * 2) || b.radius * 2;
+  const tall = h > foot * 1.19 && h > 11;   // 窄塔：倾倒感更明显（更晚、侧移更大）
+  let dirX = 0, dirZ = 0;
+  if (hit) {
+    dirX = b.cx - hit[0]; dirZ = b.cz - hit[2];
+    const dl = Math.hypot(dirX, dirZ);
+    if (dl > 0.01) { dirX /= dl; dirZ /= dl; } else { dirX = 0; dirZ = 0; }
+  } else if (levels > 0) {
+    // 无爆点（脚本指定层坍塌）：确定性方向，避免 A/B 不可复现
+    dirX = Math.cos(b.rid * 0.013); dirZ = Math.sin(b.rid * 0.013);
+  }
+  // 1) 件级落件：复用 debris 池；延迟期间保持原位，层越低越先落
+  const cap = centers.length;
+  const addFall = (px, py, pz, sx, sy, sz, col, ry, l, subDelay) => {
+    let delay = subDelay, drift = 0;
+    if (levels > 0) {
+      const dl = Math.max(0, l - l0);
+      delay += dl * (tall ? 0.105 : 0.085) + rand(0, 0.05);
+      drift = dl * (tall ? 0.8 : 0.22) + rand(0, 0.3);
+    } else {
+      delay += rand(0.0, 0.05);
+      drift = rand(0.1, 0.5);
+    }
+    const ox = px - b.cx, oz = pz - b.cz, ol = Math.hypot(ox, oz) || 1;
+    let vx = (dirX * 0.6 + (ox / ol) * 0.55) * drift + rand(-0.3, 0.3);
+    let vz = (dirZ * 0.6 + (oz / ol) * 0.55) * drift + rand(-0.3, 0.3);
+    if (levels === 0 && hit) {   // 直接命中：碎块从爆点向外飞
+      const hx = px - hit[0], hz = pz - hit[2], hl = Math.hypot(hx, hz) || 1;
+      vx += (hx / hl) * rand(1.4, 3.4); vz += (hz / hl) * rand(1.4, 3.4);
+    }
+    const vy = levels > 0 ? rand(-0.4, 0.5) : rand(0.6, 2.4);
+    const spin = levels > 0 ? rand(0.45, 1.8) : rand(1.4, 3.4);
+    spawnPieceFall(px, py, pz, sx, sy, sz, col, {
+      delay, vx, vy, vz, ry,
+      rvx: rand(-spin, spin), rvy: rand(-spin * 0.5, spin * 0.5), rvz: rand(-spin, spin),
+      life: rand(26, 40),
+    });
+  };
+  for (let i = 0; i < cap; i++) {
+    const s = centers[i];
+    const cx = s[0], cy = s[1], cz = s[2], l = s[4], t = s[5], dx = s[6], dy = s[7], dz = s[8], yaw = s[9] || 0, ww = s[10] || 0;
+    if (t === 2) {          // 屋顶壳 → 按开间切成 ≤3×3 块屋面板（避免整片巨板）
+      const nx = clamp(Math.round(dx / 5), 1, 3), nz = clamp(Math.round(dz / 5), 1, 3);
+      const rx = dx * 0.92 / nx, rz = dz * 0.92 / nz;
+      const col = [Math.round(c[0] * 0.72 + 50), Math.round(c[1] * 0.72 + 50), Math.round(c[2] * 0.72 + 50)];
+      for (let ix = 0; ix < nx; ix++) for (let iz = 0; iz < nz; iz++) {
+        const px = cx - dx * 0.46 + (ix + 0.5) * rx, pz = cz - dz * 0.46 + (iz + 0.5) * rz;
+        addFall(px, by + h - 0.1, pz, Math.max(1, rx), 0.42, Math.max(1, rz), col, 0, l, rand(0, 0.04));
+      }
+    } else if (t === 1) {   // 楼板 → 大面积按 2×2 分成板块
+      const big = dx * dz > 90;
+      const nx = big ? 2 : 1, nz = big ? 2 : 1;
+      const rx = dx / nx, rz = dz / nz;
+      for (let ix = 0; ix < nx; ix++) for (let iz = 0; iz < nz; iz++) {
+        const px = cx - dx * 0.5 + (ix + 0.5) * rx, pz = cz - dz * 0.5 + (iz + 0.5) * rz;
+        addFall(px, cy, pz, Math.max(0.8, rx), clamp(dy, 0.22, 0.45), Math.max(0.8, rz), [168, 166, 160], 0, l, rand(0, 0.03));
+      }
+    } else {                // 墙板：真实开间长 × 层高 × 0.22 m 厚，带朝向
+      let sx, sy, sz, ry = 0;
+      if (ww > 0.05) { sx = ww; sy = Math.max(0.5, dy); sz = 0.22; ry = yaw; }
+      else if (dx < 0.25 && dz >= 0.25) { sx = 0.22; sy = Math.max(0.5, dy); sz = dz; }
+      else if (dz < 0.25 && dx >= 0.25) { sx = dx; sy = Math.max(0.5, dy); sz = 0.22; }
+      else { sx = Math.max(0.3, dx); sy = Math.max(0.5, dy); sz = Math.max(0.3, dz); }
+      const col = [Math.round(c[0] * 0.92), Math.round(c[1] * 0.92), Math.round(c[2] * 0.92)];
+      addFall(cx, cy, cz, sx, sy, sz, col, ry, l, 0);
+    }
+  }
+  // 2) 小碎块（≤14，走既有 debris 池）
+  const n = Math.min(14, Math.max(4, Math.min(res.removed, 14)));
+  for (let i = 0; i < n && cap; i++) {
+    const s = centers[i % cap];
     const sz = clamp(s[3] * 0.16, 0.35, 1.4);
-    const col = s[5] === 1 ? [168, 166, 160] : c;
+    const col = s[5] === 1 || s[5] === 2 ? [168, 166, 160] : c;
     spawnDebris(s[0], s[1], s[2], rand(-3.4, 3.4), rand(0.6, 3.4), rand(-3.4, 3.4), sz * rand(0.8, 1.4), sz, sz * rand(0.8, 1.4), col, rand(2.4, 4.2));
   }
-  const s0 = res.centers[0];
-  spawnDust(s0[0], s0[1], s0[2], clamp(Math.max(3.5, res.removed * 0.9), 3.5, 11));
-  if (res.levels > 0) {
-    sfx('collapse');
-    const by = b._baseY || 0;
-    const dCam = Math.hypot(s0[0] - getCamera().position.x, s0[2] - getCamera().position.z);
-    setCamShake(Math.max(getCamShake(), clamp(1 - dCam / 160, 0, 1) * 0.55));
+  // 3) 尘土/烟
+  const s0 = centers[0];
+  if (s0) spawnDust(s0[0], Math.max(by + 0.5, s0[1]), s0[2], clamp(Math.max(3.5, Math.min(res.removed, 40) * 0.3), 3.5, 11));
+  if (levels > 0) {
+    // 逐层尘环：沿坍塌区高度分布
+    const nRing = Math.min(6, Math.max(2, levels)) + (levels >= floors ? 2 : 0);
+    for (let i = 0; i < nRing; i++) {
+      const frac = nRing > 1 ? i / (nRing - 1) : 0;
+      const y = by + clamp((l0 + frac * levels) * fl, 0.6, h);
+      const a = Math.random() * TAU, rr = b.radius * rand(0.55, 1.05);
+      spawnPuff('dust', b.cx + Math.cos(a) * rr, y, b.cz + Math.sin(a) * rr, Math.max(6, b.radius * rand(0.85, 1.3)), rand(1.6, 2.8), { vx: Math.cos(a) * rand(3, 8), vy: rand(0.2, 1.6), vz: Math.sin(a) * rand(3, 8), op: 0.38, s1: Math.max(10, b.radius * 1.9), drag: 0.92 });
+    }
+    // 楼底翻涌尘环
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * TAU + Math.random() * 0.6, rr = b.radius * rand(0.6, 1.05);
-      spawnPuff('dust', b.cx + Math.cos(a) * rr, by + rand(1.2, 3.4), b.cz + Math.sin(a) * rr, Math.max(6, b.radius * rand(0.9, 1.4)), rand(1.4, 2.6), { vx: Math.cos(a) * rand(4, 9), vy: rand(0.6, 2.0), vz: Math.sin(a) * rand(4, 9), op: 0.45, s1: Math.max(12, b.radius * 2.2), drag: 0.92 });
+      spawnPuff('dust', b.cx + Math.cos(a) * rr, by + rand(1.0, 3.2), b.cz + Math.sin(a) * rr, Math.max(6, b.radius * rand(0.9, 1.4)), rand(1.4, 2.6), { vx: Math.cos(a) * rand(4, 9), vy: rand(0.6, 2.0), vz: Math.sin(a) * rand(4, 9), op: 0.45, s1: Math.max(12, b.radius * 2.2), drag: 0.92 });
     }
+    if (levels >= 2) {   // 上升烟柱/尘云
+      spawnPuff('smoke', b.cx + rand(-1, 1), by + h * 0.55, b.cz + rand(-1, 1), Math.max(8, b.radius * 1.1), rand(2.2, 3.4), { vx: rand(-0.6, 0.6), vy: rand(1.8, 3.2), vz: rand(-0.6, 0.6), op: 0.36, s1: Math.max(16, b.radius * 2.6), color: 0x9a9186, drag: 0.96 });
+    }
+    // 材质专属坍塌声
+    const st = b.style | 0;
+    sfx(st === 2 || st === 3 ? 'collapseGlass' : st === 4 ? 'collapseMetal' : 'collapseBrick');
+    if (levels >= floors) sfx('collapse');
+    const dCam = Math.hypot(b.cx - getCamera().position.x, b.cz - getCamera().position.z);
+    setCamShake(Math.max(getCamShake(), clamp(1 - dCam / 160, 0, 1) * (levels >= floors ? 0.72 : 0.5) * (tall ? 1.15 : 1)));
+  } else if (res.removed >= 3) {
+    sfx('crumble');
   }
 }
 function damageBuilding(b, dmg, hitPos) {
@@ -192,6 +281,7 @@ function rebuildNearby(radius) {
   let n = 0;
   for (const cl of Array.from(dirtyClusters)) { buildClusterMesh(cl); dirtyClusters.delete(cl); if (++n > 60) break; }
   if (touched) {
+    if (clearPieceDebris) clearPieceDebris(getPlayer().pos.x, getPlayer().pos.z, radius + 12);
     toast(`街区已重建 · 修复 ${touched} 栋建筑`, 'mint');
     for (let i = 0; i < 6; i++) {
       const dx = getPlayer().pos.x + rand(-radius * 0.5, radius * 0.5), dz = getPlayer().pos.z + rand(-radius * 0.5, radius * 0.5);
