@@ -12577,6 +12577,12 @@ vec3 winGlow = vec3(0.0);
           if (poChanged) m.needsUpdate = true;
         }
       }
+      const scene = getScene && getScene();
+      if (scene && typeof scene.traverse === "function") {
+        scene.traverse((o) => {
+          if (o && o.userData && o.userData.zgLayer) o.renderOrder = mode === "off" ? 0 : o.userData.zgLayer;
+        });
+      }
       return true;
     }
     const CONFORM_ON = new URLSearchParams(location.search).get("conform") !== "0";

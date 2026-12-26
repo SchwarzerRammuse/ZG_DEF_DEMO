@@ -102,5 +102,5 @@ gl_Position.z -= uZgLayerClip * gl_Position.w;
 
 ### 6.4 R30 返工后最终验证
 
-- 返工后（含 B5/B6 最终代码，stamp `3b9079dab92e5ca7`）`npm run check` 全绿（42 模块 / scope 42 / schema 12,761 / components PASSED / gate hygiene 52 工具）、`npm run smoke` 8/8 PASS。
+- 返工后（含 B5/B6 最终代码，stamp `3b9079dab92e5ca7`）`npm run check` 全绿（42 模块 / scope 42 / schema 12,761 / components PASSED / gate hygiene 46 工具）、`npm run smoke` 8/8 PASS。
 - 桥面 program、`bias=off` renderOrder 与 `layers` 返回值探针均在返工代码上通过；后续 B5/B6 的默认 `flicker:v3` 10/10 PASS、`perf --q high` 60 fps、`shadow-ab --gate` 同内容 PASSED，见 `workbuddy/B5B6设计说明_并行预热与MSAA-resolve_2026-12-26.md` 与本轮进度主文件条目。

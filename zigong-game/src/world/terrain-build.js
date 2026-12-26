@@ -90,6 +90,14 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
         if (poChanged) m.needsUpdate = true;
       }
     }
+    // R31 P3-2：chunkStaticScene 后原 LAYERED 网格多数已移出场景，拆块网格复制了 zgLayer；
+    // 运行时 off/on 需同步覆盖场景内全部带 zgLayer 的网格，与 ?bias=off 构建口径一致。
+    const scene = getScene && getScene();
+    if (scene && typeof scene.traverse === 'function') {
+      scene.traverse((o) => {
+        if (o && o.userData && o.userData.zgLayer) o.renderOrder = mode === 'off' ? 0 : o.userData.zgLayer;
+      });
+    }
     return true;
   }
 
