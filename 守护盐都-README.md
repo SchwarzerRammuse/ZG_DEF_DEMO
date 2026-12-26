@@ -624,3 +624,4 @@ node tools/build-data.mjs      # 仅在改了原始数据时需要
 - **探针**：`__zgCtl.pieceStats()`（栋/件/类型/件三角面/受损栋）、`__zgCtl.pieces(x,z,r)`（某栋件数与逐层支撑）、`__zgCtl.collapseTest(x,z,{pow,r,y,level})`（可重复脚本化拆楼）、`__zgCtl.restorePieces(x,z)`；`?pieces=0` 可退回整面 quad 做同版本 A/B。
 - **门禁**：`check` PASS（43 模块）、`build:all` OK、`smoke` **9/9**（新增「件级拆楼」：`piecesRemoved>0` / `levelsLost≥1` / 重建后 `live` 复位且 `damagedBuildings=0` / 件表 ≥400 栋 2 万件）、`district-gate --gate` OK（497 / 11.33% / 均高 11.2 / ≥30 m 3 未动）、`flicker:v3` 10/10 PASS、`perf` PASSED（GTX 1050 Ti/high，4 机位 60 fps；spawn calls 不增、tris 增幅在 +8% 预算内）。实测数字只进 `workbuddy/进度主文件.md` 最近条目（A1）。
 - **已知边界**：① 街具倒伏 / 落地堆积 / 材质专属音未做；② 远景（>240 m）tile LOD 仍显示完整楼体，局部坍塌不体现（全毁仍消失）；③ 核心筒未单列件（支撑计数只计墙板，权重全 1）；④ 檐口/窗台仍由立面着色器程序化绘制；⑤ 件查询走既有 90 m `bGrid` + 楼内线性扫，未另建 4 m 件网格。
+- **证据**：`C8_构件级破坏_R43/`（拆前 / 单发中高命中塌 3 层 / 连打整栋塌完 / 重建恢复 / A/B 双图 / 差异热图 + `机位清单.json`）。复现脚本：`.workbuddy/tmp/c8_ab.mjs`（同版本 A/B + 热图）、`.workbuddy/tmp/c8_damage.mjs`（拆楼探针 + 截图）。

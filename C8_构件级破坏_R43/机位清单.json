@@ -1,0 +1,55 @@
+[
+ {
+  "file": "01_拆前.png",
+  "rid": 1900001718,
+  "floors": 5,
+  "pieces": 45,
+  "at": "-3679.7,930.5",
+  "camera": "debugOrbit 沿最长边外法线退 61.6 m，y=baseY+14.7，看向 (mx,baseY+h*0.55,mz)",
+  "q": "autostart=1&clean=1&time=1&freeze=1",
+  "probe": "无"
+ },
+ {
+  "file": "02_单发中高命中_塌3层.png",
+  "rid": 1900001718,
+  "piecesRemoved": 30,
+  "levelsLost": 3,
+  "live": "45→15",
+  "probe": "__zgCtl.collapseTest(mx-0.6nx, mz-0.6nz, {pow:110, r:4, y:baseY+h*0.55})"
+ },
+ {
+  "file": "03_连打后整栋塌完.png",
+  "rid": 1900001718,
+  "piecesRemoved": 45,
+  "levelsLost": 5,
+  "live": "15→0",
+  "probe": "沿最长边 ±40% 跨距 14 发 {pow:46, r:3.6}（首层 left 3/8=0.375 < 0.649 触发 collapseFrom(0)）"
+ },
+ {
+  "file": "04_重建恢复.png",
+  "rid": 1900001718,
+  "live": "0→45",
+  "damagedBuildings": 0,
+  "probe": "__zgCtl.restorePieces(cx, cz)（index 备份回填 + resetPieces，与 01 逐像素一致）"
+ },
+ {
+  "file": "05_AB_件级_on.png",
+  "cam": "-3650,190,1560",
+  "target": "-3650,0,860",
+  "q": "autostart=1&clean=1&time=1&nolock=1&freeze=1&pieces=1"
+ },
+ {
+  "file": "05b_AB_整面quad_off.png",
+  "cam": "-3650,190,1560",
+  "target": "-3650,0,860",
+  "q": "autostart=1&clean=1&time=1&nolock=1&freeze=1&pieces=0"
+ },
+ {
+  "file": "05_AB差异热图_俯视.png",
+  "口径": "逐像素 max(|ΔR|,|ΔG|,|ΔB|)；红 diff>32，黄 8..32",
+  "over8": "0.85%",
+  "over32": "0.59%",
+  "max": 220,
+  "归因": "楼板进入阴影 pass 改变阴影深度图（关楼板后 over8 → 0.033%）+ 细分顶点 1 ulp 导致窗格 AA 边重采样"
+ }
+]
