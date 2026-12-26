@@ -25,7 +25,7 @@
 4. **门禁只读保护**：`verify:ground` / `verify:nateng` 无 `--out` 时只读、不刷新入库 JSON；重出证据显式带 `--out`（命令见 SKILL.md）。`verify:nateng` 当前 FAIL 属既有挂账，非回归。
 5. **最小改动约束**：非必要不新增文档、不改无关文件；文档只写落点、不复制实测数字；不为压行数删决策、边界或挂账原因。
 
-## 代码地图（`zigong-game/src`，39 个 JS/MJS）
+## 代码地图（`zigong-game/src`，43 个 JS/MJS）
 
 | 目录 | 职责 |
 | --- | --- |
