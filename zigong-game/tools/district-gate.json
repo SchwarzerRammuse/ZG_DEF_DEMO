@@ -1,11 +1,11 @@
 {
-  "date": "2026-12-25T18:33:39.092Z",
-  "schema": "district-gate-v1",
-  "note": "建筑覆盖率按质心在圆内口径；与 check-stats 的 box 口径不同；离线统计与 runtime 混存仅作证据，runtime 非门禁基线",
+  "date": "2026-12-27T00:39:32.930Z",
+  "schema": "district-gate-v2",
+  "note": "建筑覆盖率按质心在圆内口径；与 check-stats 的 box 口径不同；离线统计与 runtime 混存仅作证据，runtime 非门禁基线；v2 起 terrain 走 terrainHi + Y0 基准，terrainShape 为 C5a 形态门禁",
   "avgHeightBaseline": {
     "min": 11,
     "kind": "实测高度口径下的临时下限（非 C2 长期目标）",
-    "recoveryCondition": "C2 轮廓/高度补齐后按 A7-1 目标（覆盖率≥20%、均高 15–18 m、≥30 m 5–8 栋）复评上调；avgHeight 至少恢复至 13.0 m（旧默认高度门槛），再按实测结果重定"
+    "recoveryCondition": "R36 真山城口径复评（A7-1_建筑数据复评_2026-12-26.md）：建议 C3-B 目标为区块覆盖 13.5–15.5%、均高 12.0–13.5 m、≥30 m 4–8 栋；floor 暂保持 11.0 m，R36 评审/用户确认后按实测重定"
   },
   "offline": {
     "district": {
@@ -13,17 +13,17 @@
       "name": "模范街区",
       "cx": -3650,
       "cz": 830,
-      "r": 520
+      "r": 760
     },
-    "areaKm2": 0.8495,
+    "areaKm2": 1.8146,
     "buildings": {
-      "insideByCentroid": 523,
-      "footprintKm2": 0.0981,
-      "coveragePct": 11.55,
-      "heightKnown": 523,
-      "avgHeight": 11.4,
-      "tall30": 4,
-      "hsrcOrConf": 523,
+      "insideByCentroid": 1394,
+      "footprintKm2": 0.2778,
+      "coveragePct": 15.31,
+      "heightKnown": 1394,
+      "avgHeight": 11.3,
+      "tall30": 5,
+      "hsrcOrConf": 1394,
       "top10": [
         {
           "x": -4022.4,
@@ -38,10 +38,10 @@
           "h": 87.3
         },
         {
-          "x": -3634.6,
-          "z": 385,
-          "area": 752.5,
-          "h": 45
+          "x": -2981,
+          "z": 1141,
+          "area": 36,
+          "h": 54
         },
         {
           "x": -4096,
@@ -50,40 +50,40 @@
           "h": 41.5
         },
         {
-          "x": -3981.5,
-          "z": 1160,
-          "area": 97,
-          "h": 27.9
-        },
-        {
-          "x": -4080.3,
-          "z": 773.5,
-          "area": 74.5,
-          "h": 27.7
-        },
-        {
-          "x": -3463.8,
-          "z": 786.5,
-          "area": 81.5,
-          "h": 27.1
-        },
-        {
-          "x": -3192,
-          "z": 649.3,
-          "area": 128,
-          "h": 27.1
-        },
-        {
-          "x": -4014.8,
+          "x": -4380.5,
           "z": 711,
-          "area": 375,
-          "h": 26.7
+          "area": 311,
+          "h": 35.7
         },
         {
-          "x": -3654,
-          "z": 902.5,
-          "area": 111,
-          "h": 26.5
+          "x": -4036.5,
+          "z": 1451.5,
+          "area": 403,
+          "h": 29.1
+        },
+        {
+          "x": -3038.5,
+          "z": 1170.2,
+          "area": 452,
+          "h": 28.5
+        },
+        {
+          "x": -4176.5,
+          "z": 1352,
+          "area": 353,
+          "h": 28.5
+        },
+        {
+          "x": -3915.5,
+          "z": 1397,
+          "area": 324,
+          "h": 28.4
+        },
+        {
+          "x": -3741.5,
+          "z": 1438.3,
+          "area": 372.5,
+          "h": 28.2
         }
       ]
     },
@@ -132,6 +132,15 @@
           "z": 451,
           "r": 110,
           "dist": 398.2,
+          "inside": true
+        },
+        {
+          "id": "hospital",
+          "name": "自贡市第一人民医院",
+          "x": -4200,
+          "z": 420,
+          "r": 150,
+          "dist": 686,
           "inside": true
         }
       ],
@@ -231,36 +240,61 @@
       "missingCore": []
     },
     "roads": {
-      "ways": 95,
-      "kmInside": 15.2
+      "ways": 176,
+      "kmInside": 28.9
     },
     "water": {
-      "n": 1,
-      "km2": 0.0105,
-      "pctOfDistrict": 1.23
+      "n": 2,
+      "km2": 0.4266,
+      "pctOfDistrict": 23.51
     },
     "greens": {
-      "n": 12,
-      "km2": 0.0106,
-      "pctOfDistrict": 1.25
+      "n": 8,
+      "km2": 0.0194,
+      "pctOfDistrict": 1.07
     },
     "parks": {
-      "n": 3,
-      "km2": 0.1847,
-      "pctOfDistrict": 21.75
+      "n": 4,
+      "km2": 0.1943,
+      "pctOfDistrict": 10.71
     },
     "forests": {
-      "n": 0,
-      "km2": 0,
-      "pctOfDistrict": 0
+      "n": 5,
+      "km2": 0.0991,
+      "pctOfDistrict": 5.46
     },
     "terrain": {
-      "nodes": 274,
+      "nodes": 15992,
+      "waterNodes": 1408,
       "min": 0,
-      "max": 41.1,
-      "mean": 12.5,
-      "flatUnder1Pct": 29.2,
-      "steepGE20Pct": 4.7
+      "max": 74.7,
+      "mean": 23.6,
+      "flatUnder1Pct": 7.6,
+      "steepGE20Pct": 33.1
+    },
+    "terrainShape": {
+      "y0": 288,
+      "refY0": 288,
+      "corr": 0.9791,
+      "rmseM": 3.72,
+      "northHillRelM": 74.7,
+      "northHillAt": [
+        -3536,
+        248
+      ],
+      "lowRelM": 0,
+      "lowAt": [
+        -2995,
+        809
+      ],
+      "slopeP50Pct": 15,
+      "slopeP90Pct": 36.6,
+      "flatLt5Pct": 14.6,
+      "slopeGE10Pct": 68.8,
+      "refSlopeP50Pct": 14.5,
+      "refFlatLt5Pct": 11.9,
+      "landNodes": 14584,
+      "slopeNodes": 14286
     }
   },
   "runtime": null

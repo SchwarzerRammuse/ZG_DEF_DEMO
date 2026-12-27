@@ -28,7 +28,7 @@ const v = m.validate();
 ok(v.ok, `样例模型校验通过（houses=${v.stats.houses} pieces=${v.stats.pieces} cells=${v.stats.cells} grid=${v.stats.gridSize}m）`);
 ok(v.stats.houses === 1 && v.stats.pieces === 13 && v.stats.cells > 0, '样例统计字段正确');
 ok(COMPONENT_GRID_SIZE === 4, '4 m 网格常量 = 4');
-ok(m.district === MODEL_DISTRICT && MODEL_DISTRICT.cx === -3650 && MODEL_DISTRICT.cz === 830 && MODEL_DISTRICT.r === 520, '街区边界取自 landmarks MODEL_DISTRICT 单源');
+ok(m.district === MODEL_DISTRICT && MODEL_DISTRICT.cx === -3650 && MODEL_DISTRICT.cz === 830 && MODEL_DISTRICT.r === 760, '街区边界取自 landmarks MODEL_DISTRICT 单源（R47 批准 R=760）');
 
 const s0 = m.supportCounts('sample-old-house');
 ok(s0.counts.join(',') === '3,3,4' && s0.left.join(',') === '3,3,4', '每层支撑 counts/left 初始 = 3,3,4（顶层含 1 过梁）');

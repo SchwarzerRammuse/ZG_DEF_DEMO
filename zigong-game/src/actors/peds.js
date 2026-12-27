@@ -62,7 +62,13 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
       const n = r.p.length / 2, i = (Math.floor(n / 2) * 2) | 0;
       return r._len >= 40 && Math.hypot(r.p[i] - (-9370), r.p[i + 1] - 1046) < 1600;
     });
-    const target = 420;
+    // R47：医院—十字口三主干道为抬高 0.19 m 的自建人行道，行人贴近路缘站立/行走并抬高脚底
+    const SW_ROADS = new Set(['自由路', '同兴路', '五星街']);
+    const modelHot = down.filter((r) => {
+      const n = r.p.length / 2, i = (Math.floor(n / 2) * 2) | 0;
+      return r._len >= 40 && Math.hypot(r.p[i] - (-3650), r.p[i + 1] - 830) < 780;
+    });
+    const target = 900;
     let guard = 0;
     const P = _pp;
     while (peds.length < target && guard++ < 40000) {
@@ -74,7 +80,7 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
         t = clamp(o.t + (rng() < 0.5 ? -1 : 1) * (4 + rng() * 18), 3, r._len - 3);
       } else {
         const pick = rng();
-        const pool = (down.length && pick < 0.5) ? down : (gjHot.length && pick < 0.72) ? gjHot : cands;
+        const pool = (modelHot.length && pick < 0.42) ? modelHot : (down.length && pick < 0.72) ? down : (gjHot.length && pick < 0.82) ? gjHot : cands;
         r = pool[Math.floor(rng() * pool.length)];
         if (r._len < 40) continue;
         t = 4 + rng() * (r._len - 8);
@@ -83,7 +89,8 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
       const dir = rng() < 0.5 ? 1 : -1;
       const dx = P.tx * dir, dz = P.tz * dir;
       const side = rng() < 0.5 ? 1 : -1;
-      const laneOff = 1.02 + rng() * 0.38;
+      const swRoad = SW_ROADS.has(r.n);
+      const laneOff = swRoad ? (0.32 + 0.5 + rng() * 1.55) : (1.02 + rng() * 0.38);
       const off = (r.w / 2 + laneOff) * side;        // 人行道两侧外沿（随机选边）
       const x = P.x - dz * off, z = P.z + dx * off;
       if (buildingAt(x, z) || isInWater(x, z)) continue;
@@ -94,7 +101,7 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
       const initState = stR < 0.16 ? 'idle' : stR < 0.21 ? 'cross' : 'walk';
       if (initState === 'idle') pedActivity.idleStarted++;
       else if (initState === 'cross') pedActivity.crossStarted++;
-      peds.push({ road: r, t, dir, x, z, heading: Math.atan2(dx, dz), speed: (1.15 + rng() * 0.85) * (oi === 3 ? 0.82 : oi === 2 ? 1.1 : 1), phase: rng() * TAU,
+      peds.push({ road: r, swY: swRoad ? 0.19 : 0, t, dir, x, z, heading: Math.atan2(dx, dz), speed: (1.15 + rng() * 0.85) * (oi === 3 ? 0.82 : oi === 2 ? 1.1 : 1), phase: rng() * TAU,
         state: initState, timer: 1.0 + rng() * 3.2, dvx: 0, dvz: 0,
         side: initState === 'cross' ? -side : side, laneOff, crossT: 7 + rng() * 16,
         crossK: initState === 'cross' ? 0.12 + rng() * 0.45 : 0, crossDur: 2.1 + rng() * 1.4, crossSide: side,
@@ -132,7 +139,8 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
     const d = pedDummy;
     for (let i = 0; i < peds.length; i++) {
       const p = peds[i], s = p.scale, b = i * 7;
-      const y0 = groundH(p.x, p.z);
+      let y0 = groundH(p.x, p.z);
+      if (p.swY) y0 += p.state === 'cross' ? p.swY * Math.abs(1 - 2 * p.crossK) : p.swY;
       const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
       const rxv = -fz, rzv = fx;   // 右手方向
       if (p.state === 'down') {

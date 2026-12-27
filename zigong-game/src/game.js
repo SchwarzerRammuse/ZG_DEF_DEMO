@@ -458,7 +458,7 @@ function makeSign(text, sub, w, h, bg, fg) {
 const chunkCuller = createChunkCuller(THREE);   // V4.0 B2a：非 caster 拆块的紧致 AABB 相机剔除（每帧 update）
 let landmarkLod = null;   // V4.0 B2b：自流井老街远端整体 LOD（与全量 chunk 二选一）
 let sampleHouse = null;   // V4.0 A5b：1 栋独立样板楼（默认不入 scene，?a5b=1 或 __zgCtl.sampleHouse.enable() 才显示）
-const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, buildC5Structures, getWaterMat, layerClipBias, setLayerBias, getLayerBias } = createTerrainBuild({
+const { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildHospitalRoadworks, buildBridges, buildTunnels, buildWaterRibbon, buildNature, buildC5Structures, getWaterMat, layerClipBias, setLayerBias, getLayerBias } = createTerrainBuild({
   chunkCuller,
   THREE, TERR, DATA, getScene: () => scene, terrSample, drapeCut, BR, getQuality: () => QUALITY, hash01, clamp, waterYFor, WATER_Y,
   makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeGreenTexture, makeUrbanTexture, makeWaterMaterial,
@@ -1248,6 +1248,7 @@ async function boot() {
   await tick();
   buildBridges(); // 先登记桥面段，buildRoads / buildNature 的贴地要素才能避开桥面投影
   buildRoads();
+  buildHospitalRoadworks(); // R47：医院/十字口环岛 + 主干道路缘/抬高人行道 + 院区前庭
   buildTunnels();
   setLoad(28, '正在注入釜溪河与公园绿地');
   await tick();
@@ -1369,6 +1370,7 @@ async function boot() {
   const pb = $('btnPausePost');
   if (pb && pb.parentNode) pb.parentNode.insertBefore(qb, pb.nextSibling);
   qb.addEventListener('click', () => { const ord = ['low', 'mid', 'high']; applyQuality(ord[(ord.indexOf(QUALITY) + 1) % 3], true); toast('画质档：' + ({ low: '低', mid: '中', high: '高' }[QUALITY]) + '（分辨率/阴影/后处理已切换；模型细节档位重启后生效）', ''); });
+  window.__zgScene = scene; window.__zgTHREE = THREE; window.__zgCamera = camera;
   window.__zgCtl = {
     state, keys,
     hurt: (n) => hurtPlayer(n),

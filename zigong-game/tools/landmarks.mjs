@@ -26,5 +26,5 @@ export const NOBUILD = LANDMARKS.map((l) => [l.x, l.z, l.nb]);
 // 旧接口兼容：{ id: [x, z] }
 export const LANDMARK_XY = Object.fromEntries(LANDMARKS.map((l) => [l.id, [l.x, l.z]]));
 export const ZILIUJING_ZONE = { minX: -4750, maxX: -2700, minZ: 100, maxZ: 4700 };
-// V4.0 C1 冻结：模范街区 MODEL_DISTRICT（2026-12-24 用户确认「差不多，就按这个」；与 ZILIUJING_ZONE 红圈片区不是同一概念，勿混称红圈）
-export const MODEL_DISTRICT = { id: 'model-district', name: '模范街区', cx: -3650, cz: 830, r: 520 };
+// V4.0 C1 原冻结 R=520；R47（2026-12-27 用户批准扩圈）R=760：纳入自贡市第一人民医院院区与北侧施工场地（原 520 圆心不变）
+export const MODEL_DISTRICT = { id: 'model-district', name: '模范街区', cx: -3650, cz: 830, r: 760 };

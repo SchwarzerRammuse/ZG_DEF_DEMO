@@ -5,6 +5,7 @@ import { chunkStaticMesh, chunkingEnabled } from '../render/static-chunks.js';
 import { MATERIAL_IDS, tagMaterial } from '../render/material-id.js';
 import { forEachTerrainCell } from '../core/terrain.js';
 import { MODEL_DISTRICT } from '../../tools/landmarks.mjs';
+import { SHIZIKOU, HOSPITAL_ROADS, HOSPITAL_SITE_POLY, pointInRing } from '../../tools/hospital-model.mjs';
 
 export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, terrSample, drapeCut, BR, getQuality, hash01, clamp, waterYFor, WATER_Y, makeRoadTexture, makeRoadMaterial, makeGroundTexture, makeGreenTexture, makeUrbanTexture, makeWaterMaterial, _buildRibbonGeometry, _buildConformalPolygons, _buildPolygons, _buildWaterRibbon }) {
   let waterMat = null;
@@ -332,6 +333,13 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
         w._a = a; w._b = b; w._c = c; w._d = d;
       }
     };
+    // R47：医院院区/前庭周边（清掉残影楼后露出的空档）补铺混凝土硬地，不再露亮绿草地；施工场地/前庭由自建土面/铺装覆盖
+    for (let z = 312; z < 822; z += CS) for (let x = -4300; x < -4040; x += CS) {
+      const cx = (Math.floor(x / CS) + 0.5) * CS, cz = (Math.floor(z / CS) + 0.5) * CS;
+      if (cx < -4300 || cx > -4040 || cz < 312 || cz > 822) continue;
+      if (pointInRing(cx, cz, HOSPITAL_SITE_POLY) || _cdPin(cx, cz, HOSPITAL_ROADS.pad)) continue;
+      put(cx, cz, 2);
+    }
     prep(DATA.parks); prep(DATA.water || []); // V3.8: 水域多边形是 DATA.water（DATA.waters 是河道中线）
     const insideAny = (polys, x, z) => {
       for (const w of polys || []) {
@@ -394,6 +402,12 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
         const kind = cells.get(key);
         if (!kind) continue;
         if (insideAny(DATA.water || [], cx, cz) || insideAny(DATA.parks, cx, cz)) continue;
+        // R47：陡坡（>42%）不铺城市硬地，露出山体地表，避免山坡/路堑出现整面浅灰铺装（同兴路南坡白墙感）
+        {
+          const sx = (terrSample(cx + 2, cz) - terrSample(cx - 2, cz)) / 4;
+          const sz = (terrSample(cx, cz + 2) - terrSample(cx, cz - 2)) / 4;
+          if (Math.hypot(sx, sz) > 0.42) continue;
+        }
         if (cx >= RZ.minX && cx <= RZ.maxX && cz >= RZ.minZ && cz <= RZ.maxZ) { redTiles++; redArea += subA; }
         okTiles++; okArea += subA; if (isHi) hiTiles++;
         const n = hash01(ti * CS * 0.031 + tj * CS * 0.017);
@@ -420,6 +434,8 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     window.__zgUrban = { tiles: okTiles, km2: +(okArea / 1e6).toFixed(2), cs: +(TERR.dx / SUB).toFixed(2), sub: SUB, conformal: true, hiTiles, hiGrid: TERR.hi ? { nx: TERR.hi.nx, nz: TERR.hi.nz, dx: +TERR.hi.dx.toFixed(2), dz: +TERR.hi.dz.toFixed(2) } : null, redZoneTiles: redTiles, redZoneKm2: +(redArea / 1e6).toFixed(2), redZoneAreaKm2: +rzAreaKm2.toFixed(2), zoneShare: +(redArea / 1e6 / rzAreaKm2 * 100).toFixed(1) };
   }
 
+  // R47：医院—十字口三条主干道改由 buildHospitalRoadworks 统一出「车行道+路缘+抬高人行道」，通用走向不再重复铺
+  const isHRoad = (r) => !!r && (r.n === '自由路' || r.n === '同兴路' || r.n === '五星街');
   function buildRoads() {
     const ROAD_COL = [
       [64, 70, 78],   // major
@@ -438,9 +454,15 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       const roadPieces = cdClipRoadOutsideLake(r.p);
       // 隧道段只保留路面（隧道罩自带宽高截面，不再另铺人行道）
       const inTun = r.tn && r.c <= 2 && r.w >= 6;
-      for (const rp of roadPieces) groups[r.c].push({ p: rp, w: r.w, col: ROAD_COL[r.c], y: 0.09 - r.c * 0.006, profile: r.c <= 2 && r.w >= 6 && !r.b && !r.tn });
+      // R47：医院—十字口三条主干道不做 C5 纵断面平滑（±0.35 m 会把 14 m 宽新路压到地形/铺装下方，实测 z330–410 路面被埋），
+      // 改按地形精确共形 + 0.105 m（与自建接入段/环岛同高），避免被 urban-ground(+0.04) 盖住。
+      const hRoad = isHRoad(r);
+      for (const rp of roadPieces) groups[r.c].push({ p: rp, w: r.w, col: ROAD_COL[r.c], y: hRoad ? 0.105 : 0.09 - r.c * 0.006, profile: !hRoad && r.c <= 2 && r.w >= 6 && !r.b && !r.tn });
       if (inTun) continue;
-      if (r.c <= 1 && r.w >= 6) for (const rp of roadPieces) walks.push({ p: rp, w: r.w + (r.c === 0 ? 3.4 : 2.6), col: [206, 202, 190], y: 0.052 });
+      if (r.c <= 1 && r.w >= 6) {
+        if (isHRoad(r)) continue;   // R47：由医院—十字口自建人行道（抬高 + 铺装贴图）
+        for (const rp of roadPieces) walks.push({ p: rp, w: r.w + (r.c === 0 ? 3.4 : 2.6), col: [206, 202, 190], y: 0.052 });
+      }
       else if (r.c === 2 && r.w >= 4.5) for (const rp of roadPieces) walks.push({ p: rp, w: r.w + 1.8, col: [192, 188, 176], y: 0.052 });
     }
     for (let c = 0; c < 4; c++) {
@@ -477,6 +499,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       let curbSegs = 0;
       for (const r of DATA.roads) {
         if (r.b || r.tn || r.c > 2 || r.w < 5.5 || cdParkRoad(r)) continue;
+        if (isHRoad(r)) continue;   // R47：医院—十字口三条主干道路缘由 buildHospitalRoadworks 生成
         const p = r.p, n = p.length >> 1;
         for (let i = 0; i < n - 1; i++) {
           const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
@@ -522,6 +545,266 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
   }
 
   // =====================================================================
+  //  R47：医院—十字口道路实景化（用户实拍诉求）
+  //   · 十字口环岛（自由路/同兴路/五星街，卫星 (-3985,282)）：环岛沥青环 + 绿岛+绿篱 + 3 条接入段 + 路缘/抬高人行道；
+  //   · 自贡市第一人民医院入口环岛（卫星 (-4118,421)）+ 自由路西侧接入段 + 经入口牌坊的南向引道 + 院区前庭混凝土铺装；
+  //   · 自由路/同兴路/五星街 三条主干道：连续路缘石 + 抬高人行道铺装（此前通用 walks 贴地过低、无路缘，被当“贴图”）。
+  //  全部贴地采样（terrSample），路面 0.105 m / 人行道 0.19 m / 路缘顶 0.23 m，避免与通用 ribbon 重叠。
+  // =====================================================================
+  function buildHospitalRoadworks() {
+    const flat = (pts) => { const a = []; for (const q of pts) a.push(q[0], q[1]); return a; };
+    const mkGeo = (pos, nor, uv, col, idx) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      if (uv.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      if (col.length) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      return g;
+    };
+
+    // ---------- 1) 沥青接入段（车行道级配由 makeRoadMaterial 解析标线）----------
+    const ribGrp = { 1: [], 2: [] };
+    ribGrp[1].push({ p: flat(SHIZIKOU.connectors.tongxing), w: 11, col: [70, 76, 84] });
+    ribGrp[1].push({ p: flat(SHIZIKOU.connectors.wuxing), w: 11, col: [70, 76, 84] });
+    ribGrp[1].push({ p: flat(SHIZIKOU.connectors.ziyou), w: 14, col: [70, 76, 84] });
+    ribGrp[2].push({ p: flat(HOSPITAL_ROADS.access), w: 7.4, col: [78, 84, 92] });
+    ribGrp[2].push({ p: flat(HOSPITAL_ROADS.south), w: 7.2, col: [78, 84, 92] });
+    for (const cls of [1, 2]) {
+      const g = buildRibbonGeometry(ribGrp[cls], 0.105, true, true);
+      const m = layerize(new THREE.Mesh(g, makeRoadMaterial(cls)), LAYER.road);
+      m.name = 'hospital-road-' + cls; m.frustumCulled = false; m.receiveShadow = true; getScene().add(m);
+    }
+
+    // ---------- 2) 路缘石（多段线 + 环岛岛缘；合并单 mesh）----------
+    const cpos = [], cnor = [], ccol = [], cidx = [];
+    const addQ = (a, b, c, d, nx, ny, nz, r, g, b0) => {
+      const tri = (p0, p1, p2) => {
+        const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+        const vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+        const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+        const ps = cx * nx + cy * ny + cz * nz >= 0 ? [p0, p1, p2] : [p0, p2, p1];
+        const i0 = cpos.length / 3;
+        for (const q of ps) { cpos.push(q[0], q[1], q[2]); cnor.push(nx, ny, nz); ccol.push(r, g, b0); }
+        cidx.push(i0, i0 + 1, i0 + 2);
+      };
+      tri(a, b, c); tri(a, c, d);
+    };
+    let curbCount = 0;
+    const curbPoly = (pts, hw) => {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x1, z1] = pts[i], [x2, z2] = pts[i + 1];
+        const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz); if (L < 0.5) continue;
+        const ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+        for (const sd of [-1, 1]) {
+          const o0 = sd * (hw + 0.02), o1 = sd * (hw + 0.28);
+          const ax1 = x1 + nx * o0, az1 = z1 + nz * o0, ax2 = x2 + nx * o0, az2 = z2 + nz * o0;
+          const bx1 = x1 + nx * o1, bz1 = z1 + nz * o1, bx2 = x2 + nx * o1, bz2 = z2 + nz * o1;
+          const tA1 = terrSample(ax1, az1) + 0.23, tA2 = terrSample(ax2, az2) + 0.23;
+          const tB1 = terrSample(bx1, bz1) + 0.23, tB2 = terrSample(bx2, bz2) + 0.23;
+          addQ([ax1, tA1, az1], [ax2, tA2, az2], [bx2, tB2, bz2], [bx1, tB1, bz1], 0, 1, 0, 0.82, 0.80, 0.76);
+          const gB1 = terrSample(bx1, bz1) - 0.02, gB2 = terrSample(bx2, bz2) - 0.02;
+          addQ([bx1, tB1, bz1], [bx2, tB2, bz2], [bx2, gB2, bz2], [bx1, gB1, bz1], nx * sd, 0, nz * sd, 0.68, 0.66, 0.62);
+          curbCount++;
+        }
+      }
+    };
+    const curbRing = (cx, cz, r, segs) => {
+      const cw = 0.28;
+      const P = (a, rr, yo) => { const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr; return [x, terrSample(x, z) + yo, z]; };
+      for (let i = 0; i < segs; i++) {
+        const a0 = i / segs * Math.PI * 2, a1 = (i + 1) / segs * Math.PI * 2, am = (a0 + a1) / 2;
+        addQ(P(a0, r - cw, 0.23), P(a1, r - cw, 0.23), P(a1, r, 0.23), P(a0, r, 0.23), 0, 1, 0, 0.84, 0.82, 0.77);
+        addQ(P(a0, r, 0.23), P(a1, r, 0.23), P(a1, r, -0.02), P(a0, r, -0.02), Math.cos(am), 0, Math.sin(am), 0.68, 0.66, 0.62);
+        curbCount++;
+      }
+    };
+
+    // ---------- 3) 人行道：贴地共形多边形（+0.19 m；按地形格+对角线精确裁剪，过 check-ground 共形门禁） ----------
+    // 临坎侧（落差 >0.9 m）不做悬挑铺装，改路缘外护栏；外沿以自然坡地衔接。
+    const walkPolys = [];
+    let walkQuads = 0, railingSegs = 0;
+    const addSidewalks = (pts, w, walkW = 2.3) => {
+      const inOff = w / 2 + 0.28, outOff = inOff + walkW;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x1, z1] = pts[i], [x2, z2] = pts[i + 1];
+        const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz); if (L < 0.5) continue;
+        const nx = -dz / L, nz = dx / L;
+        const y1 = terrSample(x1, z1) + 0.19, y2 = terrSample(x2, z2) + 0.19;
+        for (const sd of [-1, 1]) {
+          const ax1 = x1 + nx * sd * inOff, az1 = z1 + nz * sd * inOff, ax2 = x2 + nx * sd * inOff, az2 = z2 + nz * sd * inOff;
+          const bx1 = x1 + nx * sd * outOff, bz1 = z1 + nz * sd * outOff, bx2 = x2 + nx * sd * outOff, bz2 = z2 + nz * sd * outOff;
+          const gA = terrSample(bx1, bz1), gB = terrSample(bx2, bz2);
+          if (Math.min(y1 - gA, y2 - gB) > 0.9) {
+            const rx1 = x1 + nx * sd * (inOff + 0.06), rz1 = z1 + nz * sd * (inOff + 0.06);
+            const rx2 = x2 + nx * sd * (inOff + 0.06), rz2 = z2 + nz * sd * (inOff + 0.06);
+            addQ([rx1, y1 + 0.56, rz1], [rx2, y2 + 0.56, rz2], [rx2, y2 + 0.20, rz2], [rx1, y1 + 0.20, rz1], nx * sd, 0, nz * sd, 0.76, 0.78, 0.80);
+            railingSegs++;
+            continue;
+          }
+          // 微收 4 cm 避免相邻段共边 z-fight；三角化后由 buildConformalPolygons 精确贴地
+          walkPolys.push({ p: [ax1, az1, bx1, bz1, bx2, bz2, ax2, az2], tone: [214, 210, 198] });
+          walkQuads++;
+        }
+      }
+      curbPoly(pts, w / 2);
+    };
+    for (const r of DATA.roads) {
+      if (r.n !== '自由路' && r.n !== '同兴路' && r.n !== '五星街') continue;
+      const pts = []; for (let i = 0; i + 1 < r.p.length; i += 2) pts.push([r.p[i], r.p[i + 1]]);
+      addSidewalks(pts, r.w);
+    }
+    addSidewalks(SHIZIKOU.connectors.tongxing, 11);
+    addSidewalks(SHIZIKOU.connectors.wuxing, 11);
+    addSidewalks(SHIZIKOU.connectors.ziyou, 14);
+    addSidewalks(HOSPITAL_ROADS.access, 7.4, 2.0);
+    addSidewalks(HOSPITAL_ROADS.south, 7.2, 2.0);
+    if (walkPolys.length) {
+      const m = buildConformalPolygons(walkPolys, 0.19, (poly) => poly.tone || [214, 210, 198], new THREE.MeshLambertMaterial({ vertexColors: true, map: makeRoadTexture(3) }));
+      if (m) {
+        m.name = 'hospital-walks'; m.frustumCulled = false; m.receiveShadow = true; layerize(m, LAYER.walk); getScene().add(m);
+      }
+    }
+
+    // ---------- 4) 环岛：沥青环 + 岛缘路缘 + 绿岛/绿篱 ----------
+    const islands = [
+      { cx: SHIZIKOU.x, cz: SHIZIKOU.z, rIsland: SHIZIKOU.rIsland, rOuter: SHIZIKOU.rOuter, cls: 1, segs: 44, hedge: true },
+      { cx: HOSPITAL_ROADS.ring.x, cz: HOSPITAL_ROADS.ring.z, rIsland: HOSPITAL_ROADS.ring.rIsland, rOuter: HOSPITAL_ROADS.ring.rOuter, cls: 2, segs: 36, hedge: false },
+    ];
+    const gPos = [], gNor = [], gCol = [], gUv = [], gIdx = [];
+    const addGTri = (p0, p1, p2, nx, ny, nz, c0, c1, c2, u0, u1, u2) => {
+      const yN = (p1[2] - p0[2]) * (p2[0] - p0[0]) - (p1[0] - p0[0]) * (p2[2] - p0[2]);
+      const ps = yN >= 0 ? [p0, p1, p2] : [p0, p2, p1];
+      const cs = yN >= 0 ? [c0, c1, c2] : [c0, c2, c1];
+      const us = yN >= 0 ? [u0, u1, u2] : [u0, u2, u1];
+      const b0 = gPos.length / 3;
+      for (let k = 0; k < 3; k++) { gPos.push(ps[k][0], ps[k][1], ps[k][2]); gNor.push(nx, ny, nz); gCol.push(cs[k][0], cs[k][1], cs[k][2]); gUv.push(us[k][0], us[k][1]); }
+      gIdx.push(b0, b0 + 1, b0 + 2);
+    };
+    for (const isl of islands) {
+      // 沥青环
+      const rInA = isl.rIsland + 0.28, rOutA = isl.rOuter, rMid = (rInA + rOutA) / 2;
+      const aPos = [], aNor = [], aUv = [], aCol = [], aIdx = [];
+      const cc = isl.cls === 1 ? [70 / 255, 76 / 255, 84 / 255] : [78 / 255, 84 / 255, 92 / 255];
+      const rp = (a, r, isOut) => { const x = isl.cx + Math.cos(a) * r, z = isl.cz + Math.sin(a) * r; return [x, terrSample(x, z) + 0.108, z, (a * rMid) / 8, isOut ? 1 : 0]; };
+      for (let i = 0; i < isl.segs; i++) {
+        const a0 = i / isl.segs * Math.PI * 2, a1 = (i + 1) / isl.segs * Math.PI * 2;
+        const P = [rp(a0, rInA, false), rp(a0, rOutA, true), rp(a1, rOutA, true), rp(a1, rInA, false)];
+        const b0 = aPos.length / 3;
+        for (const q of P) { aPos.push(q[0], q[1], q[2]); aNor.push(0, 1, 0); aUv.push(q[3], q[4]); aCol.push(cc[0], cc[1], cc[2]); }
+        for (const tri of [[0, 1, 2], [0, 2, 3]]) {
+          const [i0, i1, i2] = tri, q0 = aPos.slice(b0 * 3 + i0 * 3, b0 * 3 + i0 * 3 + 3), q1 = aPos.slice(b0 * 3 + i1 * 3, b0 * 3 + i1 * 3 + 3), q2 = aPos.slice(b0 * 3 + i2 * 3, b0 * 3 + i2 * 3 + 3);
+          const yN = (q1[2] - q0[2]) * (q2[0] - q0[0]) - (q1[0] - q0[0]) * (q2[2] - q0[2]);
+          if (yN >= 0) aIdx.push(b0 + i0, b0 + i1, b0 + i2); else aIdx.push(b0 + i0, b0 + i2, b0 + i1);
+        }
+      }
+      curbRing(isl.cx, isl.cz, isl.rIsland + 0.28, isl.segs);
+      const gm = layerize(new THREE.Mesh(mkGeo(aPos, aNor, aUv, aCol, aIdx), makeRoadMaterial(isl.cls)), LAYER.road);
+      gm.name = 'roundabout-asphalt'; gm.frustumCulled = false; gm.receiveShadow = true; getScene().add(gm);
+      // 绿岛（中心草地）+ 绿篱环（十字口）
+      const rG = isl.rIsland;
+      const gp = (a, r, yo) => { const x = isl.cx + Math.cos(a) * r, z = isl.cz + Math.sin(a) * r; return [x, terrSample(x, z) + yo, z]; };
+      const gc = () => { const v = 0.72 + hash01(isl.cx + gPos.length * 0.013) * 0.28; return [0.20 * v, 0.38 * v, 0.20 * v]; };
+      for (let i = 0; i < isl.segs; i++) {
+        const a0 = i / isl.segs * Math.PI * 2, a1 = (i + 1) / isl.segs * Math.PI * 2;
+        const p0 = gp(a0, 0.02, 0.27), p1 = gp(a0, rG - 0.02, 0.25), p2 = gp(a1, rG - 0.02, 0.25), p3 = gp(a1, 0.02, 0.27);
+        const c0 = gc(), c1 = gc();
+        addGTri(p0, p1, p2, 0, 1, 0, c0, c1, c1, [p0[0] / 8, p0[2] / 8], [p1[0] / 8, p1[2] / 8], [p2[0] / 8, p2[2] / 8]);
+        addGTri(p0, p2, p3, 0, 1, 0, c0, c1, c0, [p0[0] / 8, p0[2] / 8], [p2[0] / 8, p2[2] / 8], [p3[0] / 8, p3[2] / 8]);
+      }
+      if (isl.hedge) {
+        const rh = Math.max(1.8, rG * 0.45), hw = 0.85, zTop = 0.85;
+        for (let i = 0; i < isl.segs; i++) {
+          const a0 = i / isl.segs * Math.PI * 2, a1 = (i + 1) / isl.segs * Math.PI * 2, am = (a0 + a1) / 2;
+          const hc = [0.15, 0.33, 0.17];
+          const T0 = gp(a0, rh, zTop), T1 = gp(a1, rh, zTop), T2 = gp(a1, rh + hw, zTop), T3 = gp(a0, rh + hw, zTop);
+          addGTri(T0, T1, T2, 0, 1, 0, hc, hc, hc, [0, 0], [1, 0], [1, 1]);
+          addGTri(T0, T2, T3, 0, 1, 0, hc, hc, hc, [0, 0], [1, 1], [0, 1]);
+          const B0 = gp(a0, rh + hw, 0.24), B1 = gp(a1, rh + hw, 0.24);
+          addGTri(T3, T2, B1, Math.cos(am), 0, Math.sin(am), hc, hc, [0.12, 0.27, 0.14], [0, 0], [1, 0], [1, 1]);
+          addGTri(T3, B1, B0, Math.cos(am), 0, Math.sin(am), hc, [0.12, 0.27, 0.14], [0.12, 0.27, 0.14], [0, 0], [1, 1], [0, 1]);
+        }
+      }
+    }
+    if (gIdx.length) {
+      const gm = new THREE.Mesh(mkGeo(gPos, gNor, gUv, gCol, gIdx), new THREE.MeshLambertMaterial({ vertexColors: true, map: makeGreenTexture(), side: THREE.DoubleSide }));
+      gm.name = 'roundabout-green'; gm.frustumCulled = false; gm.receiveShadow = true; getScene().add(gm);
+    }
+
+    // ---------- 6) 院区前庭混凝土铺装（贴地共形多边形）----------
+    const padMesh = buildConformalPolygons([{ p: flat(HOSPITAL_ROADS.pad) }], 0.065, () => [212, 205, 191], new THREE.MeshLambertMaterial({ vertexColors: true, map: makeUrbanTexture() }));
+    if (padMesh) {
+      padMesh.name = 'hospital-forecourt'; padMesh.frustumCulled = false; padMesh.receiveShadow = true;
+      layerize(padMesh, LAYER.pave); getScene().add(padMesh);
+    }
+
+    // ---------- 7) 斑马线 / 停车位线 / 前庭阻车桩（近景细节）----------
+    const mkPos = [], mkCol = [], mkIdx = [];
+    const emitTopQuad = (C, yo, col) => {
+      const base = mkPos.length / 3;
+      for (const [x, z] of C) { mkPos.push(x, terrSample(x, z) + yo, z); mkCol.push(col[0], col[1], col[2]); }
+      // 朝上绕序（0-2-1 / 0-3-2）
+      mkIdx.push(base, base + 2, base + 1, base, base + 3, base + 2);
+    };
+    let crosswalks = 0;
+    const crosswalk = (cx, cz, ux, uz, width) => {
+      const L = Math.hypot(ux, uz) || 1; ux /= L; uz /= L;
+      const nx = -uz, nz = ux;
+      const n = Math.max(5, Math.round(width / 0.95)), step = width / n;
+      for (let k = 0; k < n; k++) {
+        const o = -width / 2 + (k + 0.5) * step;
+        const C = [[-1.3, -0.21], [1.3, -0.21], [1.3, 0.21], [-1.3, 0.21]].map(([lu, ln]) => [cx + ux * lu + nx * (o + ln), cz + uz * lu + nz * (o + ln)]);
+        emitTopQuad(C, 0.118, [0.87, 0.87, 0.83]);
+      }
+      crosswalks++;
+    };
+    crosswalk(-4011, 267, -0.91, -0.42, 11);     // 同兴路进环岛
+    crosswalk(-3948, 289, 0.92, -0.38, 11);      // 五星街出环岛
+    crosswalk(-3989, 317, -0.28, 0.96, 14);      // 自由路南口
+    crosswalk(-4016, 446, -0.97, 0.10, 7.2);     // 医院入口路（自由路侧）
+    crosswalk(-4127, 452, -0.28, 0.96, 7.0);     // 医院入口牌坊前
+    // 院区前庭停车位标线（18 个车位，沿 z=470..488 一排）
+    let stalls = 0;
+    for (let i = 0; i < 18; i++) {
+      const x = -4180 + i * 5.0, z0 = 468, z1 = 489;
+      emitTopQuad([[x - 0.07, z0], [x + 0.07, z0], [x + 0.07, z1], [x - 0.07, z1]], 0.074, [0.86, 0.86, 0.82]);
+      stalls++;
+    }
+    if (mkIdx.length) {
+      const mg = new THREE.BufferGeometry();
+      mg.setAttribute('position', new THREE.Float32BufferAttribute(mkPos, 3));
+      mg.setAttribute('color', new THREE.Float32BufferAttribute(mkCol, 3));
+      mg.setIndex(mkIdx); mg.computeVertexNormals();
+      const mm = layerize(new THREE.Mesh(mg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), LAYER.road);
+      mm.name = 'hospital-road-markings'; mm.frustumCulled = false; mm.receiveShadow = true; getScene().add(mm);
+    }
+    // 前庭/牌坊两侧石材阻车桩（0.4 m 方柱 + 顶面，并入路缘 mesh）
+    for (const [bx, bz] of [[-4133, 463], [-4144, 469], [-4179, 446], [-4179, 486], [-4108, 443], [-4112, 419]]) {
+      const ty = terrSample(bx, bz) + 0.1, h = 0.85, w = 0.2;
+      addQ([bx - w, ty + h, bz - w], [bx + w, ty + h, bz - w], [bx + w, ty + h, bz + w], [bx - w, ty + h, bz + w], 0, 1, 0, 0.86, 0.84, 0.79);
+      addQ([bx - w, ty, bz - w], [bx + w, ty, bz - w], [bx + w, ty + h, bz - w], [bx - w, ty + h, bz - w], 0, 0, -1, 0.80, 0.78, 0.73);
+      addQ([bx - w, ty, bz + w], [bx + w, ty, bz + w], [bx + w, ty + h, bz + w], [bx - w, ty + h, bz + w], 0, 0, 1, 0.66, 0.64, 0.60);
+      addQ([bx - w, ty, bz - w], [bx - w, ty, bz + w], [bx - w, ty + h, bz + w], [bx - w, ty + h, bz - w], -1, 0, 0, 0.72, 0.70, 0.66);
+      addQ([bx + w, ty, bz - w], [bx + w, ty, bz + w], [bx + w, ty + h, bz + w], [bx + w, ty + h, bz - w], 1, 0, 0, 0.72, 0.70, 0.66);
+    }
+
+    // ---------- 5) 路缘石合并 mesh（含护栏、阻车桩；须在最后统一生成）----------
+    let curbTris = 0;
+    if (cidx.length) {
+      const cg = mkGeo(cpos, cnor, [], ccol, cidx);
+      const cm = new THREE.Mesh(cg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      cm.name = 'hospital-road-curbs'; cm.frustumCulled = false; cm.receiveShadow = true; getScene().add(cm);
+      curbTris = cidx.length / 3;
+    }
+
+    window.__zgHospitalRoads = {
+      shizikou: { cx: SHIZIKOU.x, cz: SHIZIKOU.z, rOuter: SHIZIKOU.rOuter, rIsland: SHIZIKOU.rIsland, connectors: Object.keys(SHIZIKOU.connectors).length },
+      hospitalRing: { cx: HOSPITAL_ROADS.ring.x, cz: HOSPITAL_ROADS.ring.z, rOuter: HOSPITAL_ROADS.ring.rOuter, rIsland: HOSPITAL_ROADS.ring.rIsland },
+      walks: walkQuads, railings: railingSegs, crosswalks, stalls, curbs: { segs: curbCount, tris: curbTris }, forecourt: padMesh ? padMesh.geometry.index.count / 3 : 0,
+    };
+  }
+
+  // =====================================================================
   //  C5：地面/道路/地形共形补强 —— 模范街区山坡道路的条石堡坎（切坡/填方挡墙）与临坡梯坎（台阶），
   //  全部按 terrainHi 实时采样生成、合并为单 mesh；纵断面约束传播见 terrain/surface.js buildProfileDelta。
   // =====================================================================
@@ -545,6 +828,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     const stoneA = [0.43, 0.40, 0.35], stoneB = [0.53, 0.50, 0.44], stoneCap = [0.62, 0.59, 0.52];
     for (const r of DATA.roads) {
       if (r.b || r.tn || r.c > 2 || r.w < 5.5 || cdParkRoad(r)) continue;
+      if (isHRoad(r)) continue;   // R47：医院—十字口三条主干道堡坎/梯坎让位自建人行道
       const p = r.p, n = p.length >> 1;
       const walkOut = r.w * 0.5 + (r.c === 0 ? 1.7 : r.c === 1 ? 1.3 : 0.9);
       const offIn = r.w * 0.5 + 0.24;
@@ -1171,5 +1455,5 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     return stat;
   }
 
-  return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildBridges, buildTunnels, buildWaterRibbon, buildNature, buildC5Structures, chunkStaticScene, getWaterMat: () => waterMat, layerOffset, layerClipBias, setLayerBias, getLayerBias: () => biasMode };
+  return { LAYER, LAYERED, TN_SEGS, inTunnel, buildGround, buildUrbanGround, buildRoads, buildHospitalRoadworks, buildBridges, buildTunnels, buildWaterRibbon, buildNature, buildC5Structures, chunkStaticScene, getWaterMat: () => waterMat, layerOffset, layerClipBias, setLayerBias, getLayerBias: () => biasMode };
 }

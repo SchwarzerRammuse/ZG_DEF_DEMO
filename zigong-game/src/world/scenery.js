@@ -7,6 +7,7 @@ import { createInstancedBatch } from '../render/instanced-batch.js';
 import { MATERIAL_IDS, tagMaterial } from '../render/material-id.js';
 import { TRAFFIC_COUNT } from '../core/constants.js';
 import { MODEL_DISTRICT } from '../../tools/landmarks.mjs';
+import { ROAD_TREE_EXCLUDE, HOSPITAL_ROADS } from '../../tools/hospital-model.mjs';
 export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, buildingAt, pointInPoly, isInWater, BR, bridgeDeckAt, TN_SEGS, inTunnel, getQuality, getScene, getState, getPlayer, TIME_MODES, makeCanvas, makeGlowTexture, makeBeamTexture, signAtlas, knockLamp, LAMPS }) {
   let lampGlowMat = null, lampMeshes = null, lampPoolMat = null, lampPoolMesh = null;
   let headConeGeo = null, headPoolGeo = null, headConeMat = null, headPoolMat = null;
@@ -42,6 +43,7 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
           const x = a + rng() * (b - a), z = c + rng() * (d - c);
           if (!pointInPoly(x, z, p)) continue;
           if (buildingAt(x, z) || isInWater(x, z) || nearLM(x, z, 62)) continue;
+          if (pointInPoly(x, z, HOSPITAL_ROADS.pad)) continue;
           if (BR.count && bridgeDeckAt(x, z) > terrSample(x, z) + 0.22) continue; // 桥面投影内不种树
           if (TN_SEGS.length && inTunnel(x, z)) continue; // 隧道罩内不种树
           trees.push({ x, z, s: minScale + rng() * (maxScale - minScale), rot: rng() * TAU, hue: rng() });
@@ -74,9 +76,10 @@ export function createScenery({ THREE, DATA, LM, TAU, terrSample, groundH, build
           while (d < len) {
             const t = d / len, mx = x1 + ux * d, mz = z1 + uz * d;
             for (const sg of [1, -1]) {
-              const off = r.w * 0.5 + 1.05;
+              const off = r.w * 0.5 + ((r.n === '自由路' || r.n === '同兴路' || r.n === '五星街') ? 1.75 : 1.05);
               const tx = mx + nx * sg * off, tz = mz + nz * sg * off;
               if (Math.hypot(tx - dcx, tz - dcz) > dr) continue;
+              if (ROAD_TREE_EXCLUDE.some((c) => c.pad ? pointInPoly(tx, tz, c.pad) : ((tx - c.x) ** 2 + (tz - c.z) ** 2 < c.r * c.r))) continue;
               if (buildingAt(tx, tz) || isInWater(tx, tz) || nearLM(tx, tz, 15)) continue;
               if (buildingAt(tx + nx * sg * 2.6, tz + nz * sg * 2.6)) continue;   // 树后 2.6 m 内有建筑则让位（不遮死店面/不穿墙）
               if (BR.count && bridgeDeckAt(tx, tz) > terrSample(tx, tz) + 0.22) continue;

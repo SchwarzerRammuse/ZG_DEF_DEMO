@@ -1,6 +1,6 @@
 // V4.0 C1：模范街区（MODEL_DISTRICT，勿与 ZILIUJING_ZONE 红圈片区混称）+ 街区级门禁探针
 // 用法：node tools/district-gate.mjs [--gate] [--runtime] [--out tools/district-gate.json]
-// 口径：圆心 (-3650, 830) / R=520 m（tools/landmarks.mjs MODEL_DISTRICT 冻结）；建筑按「质心在圆内」统计覆盖率（与 check-stats 的质心口径一致）。
+// 口径：圆心 (-3650, 830) / R=760 m（R47 用户批准扩圈，纳入自贡市第一人民医院；原 C1 R=520，tools/landmarks.mjs 单源）；建筑按「质心在圆内」统计覆盖率（与 check-stats 的质心口径一致）。
 // R19 P2-1：--gate 无显式 --out 时不写盘（只打印），避免门禁把入库 JSON 的 date/runtime 冲掉；只有默认离线运行或显式 --out 才落盘。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -230,11 +230,11 @@ console.log(WRITE ? `写入 ${path.relative(root, OUT)}` : '未写盘（--gate �
 
 if (GATE) {
   const fail = [];
-  if (MODEL_DISTRICT.cx !== -3650 || MODEL_DISTRICT.cz !== 830 || MODEL_DISTRICT.r !== 520) fail.push('MODEL_DISTRICT 冻结参数漂移');
+  if (MODEL_DISTRICT.cx !== -3650 || MODEL_DISTRICT.cz !== 830 || MODEL_DISTRICT.r !== 760) fail.push('MODEL_DISTRICT 参数漂移（R47 起批准 R=760）');
   if (missingCore.length) fail.push(`核心地标不在圈内: ${missingCore.join(',')}`);
   if (offline.landmarks.coreInside < MIN.coreInside) fail.push(`核心地标圈内 ${offline.landmarks.coreInside}/${MIN.coreInside}`);
   if (bIn < MIN.buildings) fail.push(`街区建筑 ${bIn} < 基线 ${MIN.buildings}`);
-  if (!(offline.areaKm2 > 0.8 && offline.areaKm2 < 0.9)) fail.push(`面积异常 ${offline.areaKm2}`);
+  if (!(offline.areaKm2 > 1.7 && offline.areaKm2 < 1.9)) fail.push(`面积异常 ${offline.areaKm2}`);
   if (!(b.coveragePct >= MIN.coveragePct)) fail.push(`覆盖率 ${b.coveragePct}% < 基线 ${MIN.coveragePct}%`);
   if (!(b.avgHeight >= MIN.avgHeight)) fail.push(`均高 ${b.avgHeight} m < 基线 ${MIN.avgHeight} m`);
   if (b.tall30 < MIN.tall30) fail.push(`≥30 m ${b.tall30} 栋 < 基线 ${MIN.tall30}`);
