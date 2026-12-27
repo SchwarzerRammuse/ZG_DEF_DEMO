@@ -1,0 +1,134 @@
+{
+ "test": {
+  "dirs": [
+   {
+    "cb": [
+     "w"
+    ],
+    "dx": 4.08,
+    "dz": 0
+   },
+   {
+    "cb": [
+     "d"
+    ],
+    "dx": 0,
+    "dz": 4.19
+   },
+   {
+    "cb": [
+     "s"
+    ],
+    "dx": -4.08,
+    "dz": 0
+   },
+   {
+    "cb": [
+     "a"
+    ],
+    "dx": 0,
+    "dz": -4.08
+   },
+   {
+    "cb": [
+     "w",
+     "d"
+    ],
+    "dx": 2.88,
+    "dz": 2.89
+   },
+   {
+    "cb": [
+     "s",
+     "d"
+    ],
+    "dx": -2.89,
+    "dz": 2.88
+   },
+   {
+    "cb": [
+     "s",
+     "a"
+    ],
+    "dx": -2.88,
+    "dz": -2.89
+   },
+   {
+    "cb": [
+     "w",
+     "a"
+    ],
+    "dx": 2.97,
+    "dz": -2.96
+   }
+  ],
+  "testCell": {
+   "x": -3725,
+   "z": 230,
+   "h": 50.3
+  },
+  "out": {
+   "x": -3725,
+   "z": 218,
+   "h": 45,
+   "ox": 0,
+   "oz": -1
+  },
+  "trials": [
+   {
+    "name": "uphill_toward_cliff",
+    "combo": [
+     "d"
+    ],
+    "from": {
+     "x": -3725,
+     "z": 218
+    },
+    "to": {
+     "x": -3725.0049184555605,
+     "z": 227.40575874452043
+    },
+    "moved": 9.41,
+    "enteredCliff": false
+   },
+   {
+    "name": "tangent_walk",
+    "combo": [
+     "w"
+    ],
+    "from": {
+     "x": -3725,
+     "z": 218
+    },
+    "to": {
+     "x": -3718.8806808167983,
+     "z": 218.0031617388017
+    },
+    "moved": 6.12,
+    "enteredCliff": false
+   }
+  ],
+  "roadSamples": {
+   "roadSamples": 9,
+   "roadCliff": 1
+  }
+ },
+ "info": {
+  "cliff": {
+   "cells": 1955,
+   "nx": 266,
+   "nz": 260
+  },
+  "peds": 960
+ },
+ "errs": [],
+ "shots": [
+  "50_cliff_test_top",
+  "51_cliff_test_side",
+  "52_cliff_north_top",
+  "53_cliff_east_top",
+  "54_cliff_west_top",
+  "55_hosp_after_rm",
+  "56_core_after_rm"
+ ]
+}

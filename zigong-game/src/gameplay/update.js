@@ -1,6 +1,6 @@
 import { REBUILD_HOLD_SEC } from '../core/constants.js';
 // 逐帧更新：玩家/载具/恐龙/拾取物/怪物与总调度：createUpdate({...})
-export function createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake, setCamShake, getCamYaw, clamp, collidePlayerCar, applyCarDamage, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups, rand, getRideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer, getCamera, getClock, getFerrisWheel, pointInPoly, rebuildNearby }) {
+export function createUpdate({ DATA, THREE, addScore, buildingAt, cliffAt, getCamShake, setCamShake, getCamYaw, clamp, collidePlayerCar, applyCarDamage, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups, rand, getRideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer, getCamera, getClock, getFerrisWheel, pointInPoly, rebuildNearby }) {
 // =====================================================================
 //  GAME UPDATE
 // =====================================================================
@@ -42,8 +42,8 @@ function updatePlayer(dt) {
       const dx = (mvx / len) * sp, dz = (mvz / len) * sp;
       const nx = d.x + dx * dt, nz = d.z + dz * dt;
       let ax = d.x, az = d.z;
-      if (!buildingAt(nx, d.z)) ax = nx;
-      if (!buildingAt(ax, nz)) az = nz;
+      if (!buildingAt(nx, d.z) && !(cliffAt && cliffAt(nx, d.z) && !cliffAt(d.x, d.z))) ax = nx;
+      if (!buildingAt(ax, nz) && !(cliffAt && cliffAt(ax, nz) && !cliffAt(ax, d.z))) az = nz;
       d.x = ax; d.z = az;
       d.heading = Math.atan2(mvx, mvz);
       d.walkT += dt * sp * 0.55;
@@ -69,8 +69,8 @@ function updatePlayer(dt) {
   if (moving) {
     const nx = getPlayer().pos.x + mvx * speed * dt, nz = getPlayer().pos.z + mvz * speed * dt;
     let ax = getPlayer().pos.x, az = getPlayer().pos.z;
-    if (!buildingAt(nx, getPlayer().pos.z)) ax = nx;
-    if (!buildingAt(ax, nz)) az = nz;
+    if (!buildingAt(nx, getPlayer().pos.z) && !(cliffAt && cliffAt(nx, getPlayer().pos.z) && !cliffAt(getPlayer().pos.x, getPlayer().pos.z))) ax = nx;
+    if (!buildingAt(ax, nz) && !(cliffAt && cliffAt(ax, nz) && !cliffAt(ax, getPlayer().pos.z))) az = nz;
     getPlayer().pos.x = ax; getPlayer().pos.z = az;
     getPlayer().heading = Math.atan2(mvx, mvz);
     getPlayer().walkT += dt * speed * 1.15;
@@ -205,18 +205,23 @@ function updateCar(dt) {
   car.vz = fz * vF + rz * vL;
   const nx = car.x + car.vx * dt, nz = car.z + car.vz * dt;
   const b = buildingAt(nx, nz);
-  if (b) {
+  const cliffHit = !b && cliffAt && cliffAt(nx, nz) && !cliffAt(car.x, car.z);
+  if (b || cliffHit) {
     const spd = Math.hypot(car.vx, car.vz);
-    if (spd > 7) {
+    if (b && spd > 7) {
       const cgy = groundH(nx, nz);
       damageBuilding(b, 30 + spd * 9, new THREE.Vector3(nx, cgy + 1.2, nz));
       spawnDebrisBurst(nx, cgy + 1.4, nz, 8, b.color, 3 + spd * 0.25);
       if (spd > 14) { spawnPuff('dust', nx, cgy + 1.6, nz, 5, 1.1, { op: 0.45 }); spawnPuff('dust', nx + rand(-2, 2), cgy + 1.2, nz + rand(-2, 2), 4, 0.9, { op: 0.4 }); }
       sfx('boom');
       setCamShake(Math.max(getCamShake(), 0.55));
-    } else if (spd > 3.5) { sfx('thud'); }
-    if (spd > 3.5 && applyCarDamage) applyCarDamage(car, spd);
-    car.vx *= -0.24; car.vz *= -0.24;
+    } else if (cliffHit && spd > 4) {
+      const cgy = groundH(car.x, car.z);
+      spawnPuff('dust', nx, cgy + 1.0, nz, 2.2, 0.8, { op: 0.35 });
+      sfx('thud'); setCamShake(Math.max(getCamShake(), 0.22));
+    } else if (!cliffHit && spd > 3.5) { sfx('thud'); }
+    if (b && spd > 3.5 && applyCarDamage) applyCarDamage(car, spd);
+    car.vx *= cliffHit ? -0.12 : -0.24; car.vz *= cliffHit ? -0.12 : -0.24;
   } else {
     car.x = nx; car.z = nz;
   }

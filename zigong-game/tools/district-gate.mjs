@@ -21,11 +21,13 @@ const OUT = path.resolve(root, arg('--out', 'tools/district-gate.json'));
 // R27 P2-1：11.0 m 是「实测高度口径下的临时下限」，不是 C2 长期目标。
 // R36（2026-12-26）真山城口径复评：旧「区块覆盖≥20%、均高 15–18 m」目标不成立（可建用地仅占圆 56.9%，20% 区块覆盖=
 // 可建用地 35.1%/缓坡 48.5%；均高 15–18 m 需抬高 70% 低层）。新目标建议见仓库根 A7-1_建筑数据复评_2026-12-26.md：
-// 区块覆盖 13.5–15.5%、均高 12.0–13.5 m、≥30 m 4–8 栋；floor 本轮保持 11.0 不改，待 R36 评审/用户确认后按实测重定。
+// 区块覆盖 13.5–15.5%、均高 12.0–13.5 m、≥30 m 4–8 栋；floor 暂保持 11.0 m，待 R36 评审/用户确认后按实测重定。
+// R50（2026-12-27）用户明确「建筑要和卫星/全景一一对上，不为了填充而填充」：清除圆内 440 栋 hsrc='infill' 程序填充后，
+// 真实基底口径实测均高约 10.8 m；按 A7-1「C3-B 区间不立门槛、floor 待用户确认按实测重定」将 temporary floor 重定为 10.5 m。
 const AVG_HEIGHT_BASELINE = {
-  min: 11.0,
-  kind: '实测高度口径下的临时下限（非 C2 长期目标）',
-  recoveryCondition: 'R36 真山城口径复评（A7-1_建筑数据复评_2026-12-26.md）：建议 C3-B 目标为区块覆盖 13.5–15.5%、均高 12.0–13.5 m、≥30 m 4–8 栋；floor 暂保持 11.0 m，R36 评审/用户确认后按实测重定',
+  min: 10.5,
+  kind: 'R50 真实基底口径临时下限（清除程序填充后实测重定，非 C2 长期目标）',
+  recoveryCondition: '用户 2026-12-27 要求建筑与卫星/全景一一对应、禁止填充；清除 R760 内全部 hsrc=infill 后按真实数据重定 floor=10.5 m；C3-B 覆盖 13.5–15.5% / 均高 12.0–13.5 m / ≥30 m 4–8 栋仍为参考目标（不立门槛），需逐栋实景补录后再评估',
 };
 const MIN = { buildings: 233, coveragePct: 5.30, avgHeight: AVG_HEIGHT_BASELINE.min, tall30: 2, roadsWays: 95, roadsKm: 15.0, terrainNodes: 270, coreInside: 5, hsrcOrConf: 233 };
 const D = JSON.parse(fs.readFileSync(path.join(root, 'data/game-data.json'), 'utf8'));

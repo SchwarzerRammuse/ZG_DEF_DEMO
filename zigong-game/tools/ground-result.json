@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-27T01:03:27.774Z",
+  "date": "2026-12-27T01:43:56.649Z",
   "layers": [
     {
       "layer": 1,
@@ -16,10 +16,10 @@
     },
     {
       "layer": 1,
-      "tris": 41135,
-      "areaKm2": 5.325,
-      "penTris": 35,
-      "penAreaPct": 0.113,
+      "tris": 40057,
+      "areaKm2": 5.258,
+      "penTris": 42,
+      "penAreaPct": 0.137,
       "deepTris": 0,
       "deepAreaPct": 0,
       "rangeMean": 0.0002,
@@ -29,15 +29,15 @@
     },
     {
       "layer": 1,
-      "tris": 33738,
-      "areaKm2": 4.881,
-      "penTris": 21,
-      "penAreaPct": 0.022,
+      "tris": 33786,
+      "areaKm2": 4.887,
+      "penTris": 25,
+      "penAreaPct": 0.036,
       "deepTris": 0,
       "deepAreaPct": 0,
       "rangeMean": 0.0002,
-      "rangeMax": 0.48,
-      "gapMin": -0.111,
+      "rangeMax": 0.454,
+      "gapMin": -0.105,
       "gapMax": 0.49
     },
     {
@@ -55,8 +55,8 @@
     },
     {
       "layer": 1,
-      "tris": 15518,
-      "areaKm2": 2.67,
+      "tris": 15515,
+      "areaKm2": 2.669,
       "penTris": 0,
       "penAreaPct": 0,
       "deepTris": 0,
@@ -68,8 +68,8 @@
     },
     {
       "layer": 1,
-      "tris": 1998,
-      "areaKm2": 0.344,
+      "tris": 1970,
+      "areaKm2": 0.339,
       "penTris": 0,
       "penAreaPct": 0,
       "deepTris": 0,
@@ -81,8 +81,8 @@
     },
     {
       "layer": 1,
-      "tris": 12302,
-      "areaKm2": 2.116,
+      "tris": 12333,
+      "areaKm2": 2.122,
       "penTris": 0,
       "penAreaPct": 0,
       "deepTris": 0,
@@ -107,8 +107,8 @@
     },
     {
       "layer": 1,
-      "tris": 13120,
-      "areaKm2": 2.257,
+      "tris": 13071,
+      "areaKm2": 2.249,
       "penTris": 0,
       "penAreaPct": 0,
       "deepTris": 0,
@@ -133,8 +133,8 @@
     },
     {
       "layer": 1,
-      "tris": 22009,
-      "areaKm2": 3.786,
+      "tris": 22058,
+      "areaKm2": 3.795,
       "penTris": 0,
       "penAreaPct": 0,
       "deepTris": 0,
@@ -159,8 +159,8 @@
     },
     {
       "layer": 1,
-      "tris": 17687,
-      "areaKm2": 3.043,
+      "tris": 17727,
+      "areaKm2": 3.05,
       "penTris": 0,
       "penAreaPct": 0,
       "deepTris": 0,
@@ -185,8 +185,8 @@
     },
     {
       "layer": 1,
-      "tris": 36115,
-      "areaKm2": 6.213,
+      "tris": 36038,
+      "areaKm2": 6.2,
       "penTris": 0,
       "penAreaPct": 0,
       "deepTris": 0,
@@ -198,8 +198,8 @@
     },
     {
       "layer": 1,
-      "tris": 36639,
-      "areaKm2": 6.303,
+      "tris": 36664,
+      "areaKm2": 6.307,
       "penTris": 0,
       "penAreaPct": 0,
       "deepTris": 0,
@@ -211,8 +211,8 @@
     },
     {
       "layer": 1,
-      "tris": 21218,
-      "areaKm2": 3.65,
+      "tris": 21270,
+      "areaKm2": 3.659,
       "penTris": 0,
       "penAreaPct": 0,
       "deepTris": 0,
@@ -588,13 +588,13 @@
     },
     {
       "layer": 3,
-      "tris": 4204,
+      "tris": 4205,
       "areaKm2": 0.019,
       "penTris": 5,
       "penAreaPct": 0.059,
       "deepTris": 0,
       "deepAreaPct": 0,
-      "rangeMean": 0.0031,
+      "rangeMean": 0.003,
       "rangeMax": 2.5,
       "gapMin": -2.31,
       "gapMax": 0.211
@@ -707,7 +707,7 @@
       "layer": 3,
       "tris": 24643,
       "areaKm2": 1.101,
-      "penTris": 1,
+      "penTris": 2,
       "penAreaPct": 0,
       "deepTris": 0,
       "deepAreaPct": 0,
@@ -919,10 +919,10 @@
       "penAreaPct": 0,
       "deepTris": 0,
       "deepAreaPct": 0,
-      "rangeMean": 0.0652,
-      "rangeMax": 0.169,
+      "rangeMean": 0.0491,
+      "rangeMax": 0.155,
       "gapMin": 0.03,
-      "gapMax": 0.277
+      "gapMax": 0.257
     },
     {
       "layer": 4,
@@ -945,7 +945,7 @@
       "penAreaPct": 31.459,
       "deepTris": 0,
       "deepAreaPct": 0,
-      "rangeMean": 0.0648,
+      "rangeMean": 0.0661,
       "rangeMax": 0.845,
       "gapMin": -0.771,
       "gapMax": 0.422
@@ -954,13 +954,13 @@
       "layer": 4,
       "tris": 11256,
       "areaKm2": 0.462,
-      "penTris": 3095,
-      "penAreaPct": 35.362,
+      "penTris": 3039,
+      "penAreaPct": 35.16,
       "deepTris": 0,
       "deepAreaPct": 0,
-      "rangeMean": 0.0478,
+      "rangeMean": 0.0476,
       "rangeMax": 0.7,
-      "gapMin": -0.266,
+      "gapMin": -0.277,
       "gapMax": 0.434
     },
     {
@@ -1084,8 +1084,8 @@
       "layer": 4,
       "tris": 16004,
       "areaKm2": 0.353,
-      "penTris": 2355,
-      "penAreaPct": 16.135,
+      "penTris": 2342,
+      "penAreaPct": 16.121,
       "deepTris": 0,
       "deepAreaPct": 0,
       "rangeMean": 0.021,
@@ -1271,9 +1271,9 @@
       "deepTris": 0,
       "deepAreaPct": 0,
       "rangeMean": 0,
-      "rangeMax": 0.071,
+      "rangeMax": 0.072,
       "gapMin": 0.079,
-      "gapMax": 0.152
+      "gapMax": 0.155
     },
     {
       "layer": 6,
@@ -1691,8 +1691,8 @@
     },
     "props": {
       "instancedMeshes": 2,
-      "instances": 12719,
-      "meanGapM": 0.119,
+      "instances": 12931,
+      "meanGapM": 0.12,
       "worstGapM": 0.32,
       "over0_5m": 0,
       "worstGapVsTerrainM": 3.75,

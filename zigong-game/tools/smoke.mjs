@@ -212,18 +212,18 @@ const cases = [
     },
   },
   {
-    // V4.5 C8：件级破坏（MODEL_DISTRICT 内 5 层楼，指定层坍塌 → 件清零 → 重建恢复）
+    // V4.5 C8：件级破坏（MODEL_DISTRICT 内真实 6 层 OSM 楼 r1382511867，指定层坍塌 → 件清零 → 重建恢复；R50 清 infill 后切点）
     name: '静态站点版 · 件级拆楼',
-    url: pathToFileURL(path.join(root, 'dist/index.html')).href + '?autostart=1&nolock=1&at=-3557.8,461',
+    url: pathToFileURL(path.join(root, 'dist/index.html')).href + '?autostart=1&nolock=1&at=-4208.9,767.8',
     waitFor: () => window.__zgBooted === true && window.__zgCtl && window.__zgCtl.state.mode === 'play',
     run: async (page) => {
       const r = await page.evaluate(() => {
         const ctl = window.__zgCtl;
-        const before = ctl.pieces(-3557.8, 461, 1)[0];
+        const before = ctl.pieces(-4208.9, 767.8, 1)[0];
         if (!before || !(before.pieces > 0)) return { err: '不是件级建筑: ' + JSON.stringify(before) };
-        const res = ctl.collapseTest(-3557.8, 461, { level: Math.max(0, before.floors - 2) });
-        const rep = ctl.restorePieces(-3557.8, 461);
-        const after = ctl.pieces(-3557.8, 461, 1)[0];
+        const res = ctl.collapseTest(-4208.9, 767.8, { level: Math.max(0, before.floors - 2) });
+        const rep = ctl.restorePieces(-4208.9, 767.8);
+        const after = ctl.pieces(-4208.9, 767.8, 1)[0];
         return { before, res, rep, after, st: ctl.pieceStats() };
       });
       if (r.err) throw new Error(r.err);

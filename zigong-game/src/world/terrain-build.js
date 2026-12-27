@@ -268,6 +268,13 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
         hp[k * 3] = x; hp[k * 3 + 1] = y; hp[k * 3 + 2] = z;
         const hN = clamp(y / 75, 0, 1), nn = hash01(x * 0.013 + z * 0.037) * 0.1 + 0.95, a = (1.0 + hN * 0.42) * nn;
         hc[k * 3] = a * (0.94 + hN * 0.04); hc[k * 3 + 1] = a * 1.02; hc[k * 3 + 2] = a * 0.86;
+        // R50：陡坡（>~26°）地表渐变为岩石色，避免崖壁仍呈草坡绿
+        const sl = Math.hypot((terrSample(x + 4, z) - terrSample(x - 4, z)) / 8, (terrSample(x, z + 4) - terrSample(x, z - 4)) / 8);
+        const rk = clamp((sl - 0.48) / 0.26, 0, 1);
+        if (rk > 0) {
+          const rn = 0.89 + hash01(x * 0.21 + z * 0.37) * 0.20;
+          hc[k * 3] = hc[k * 3] * (1 - rk) + 0.46 * rn * rk; hc[k * 3 + 1] = hc[k * 3 + 1] * (1 - rk) + 0.42 * rn * rk; hc[k * 3 + 2] = hc[k * 3 + 2] * (1 - rk) + 0.35 * rn * rk;
+        }
         hu[k * 2] = x / 76.9; hu[k * 2 + 1] = z / 76.9;
       }
       const hidx = [];
@@ -286,6 +293,69 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       hmesh.name = 'ground-terrain-hi';
       hmesh.frustumCulled = false; hmesh.receiveShadow = true;
       getScene().add(hmesh);
+
+      // ---------- R50：陡崖岩面覆盖层（坡度>0.55 的高密地形格生成岩石面，压过公园/林地/地表草色；道路/梯道/医院自建路与前庭走廊内不画）----------
+      {
+        const segs = [];
+        for (const r of DATA.roads || []) {
+          if (!r.p || r.p.length < 4) continue;
+          const rad = Math.max(2.6, (r.w || 2) / 2 + 3.0);
+          for (let i = 0; i + 3 < r.p.length; i += 2) segs.push([r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3], rad]);
+        }
+        for (const line of [HOSPITAL_ROADS.access, HOSPITAL_ROADS.south]) {
+          for (let i = 0; i + 3 < line.length; i += 2) segs.push([line[i], line[i + 1], line[i + 2], line[i + 3], 5.2]);
+        }
+        for (const wp of HOSPITAL_ROADS.walkPaths || []) {
+          for (let i = 0; i + 3 < wp.p.length; i += 2) segs.push([wp.p[i][0], wp.p[i][1], wp.p[i + 1][0], wp.p[i + 1][1], 2.6]);
+        }
+        const nearLine = (x, z) => {
+          for (let k = 0; k < segs.length; k++) {
+            const s = segs[k], dx = s[2] - s[0], dz = s[3] - s[1], pad = s[4] + 14;
+            if (x < Math.min(s[0], s[2]) - pad || x > Math.max(s[0], s[2]) + pad || z < Math.min(s[1], s[3]) - pad || z > Math.max(s[1], s[3]) + pad) continue;
+            const L2 = dx * dx + dz * dz;
+            if (L2 < 1) continue;
+            let t = ((x - s[0]) * dx + (z - s[1]) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+            if (Math.hypot(x - (s[0] + dx * t), z - (s[1] + dz * t)) < s[4]) return true;
+          }
+          return false;
+        };
+        const excluded = (x, z) => {
+          if (Math.hypot(x - SHIZIKOU.x, z - SHIZIKOU.z) < SHIZIKOU.rOuter + 4.2) return true;
+          if (Math.hypot(x - HOSPITAL_ROADS.ring.x, z - HOSPITAL_ROADS.ring.z) < HOSPITAL_ROADS.ring.rOuter + 4.2) return true;
+          if (x > -4190 && x < -4086 && z > 402 && z < 496) return true;
+          return nearLine(x, z);
+        };
+        const cpos = [], ccol = [];
+        let cells = 0;
+        const pushV = (x, z, y, r, g, b) => { cpos.push(x, y, z); ccol.push(r, g, b); };
+        const hAt = (x, z) => terrSample(x, z) + 0.14;
+        for (let j = 0; j < hh - 1; j++) for (let i = 0; i < hw - 1; i++) {
+          const xa = hi.x0 + i * hi.dx, za = hi.z0 + j * hi.dz, xb = xa + hi.dx, zb = za + hi.dz;
+          const cx = (xa + xb) / 2, cz = (za + zb) / 2;
+          const sx = (terrSample(cx + 4, cz) - terrSample(cx - 4, cz)) / 8;
+          const sz = (terrSample(cx, cz + 4) - terrSample(cx, cz - 4)) / 8;
+          if (Math.hypot(sx, sz) <= 0.55) continue;
+          if (excluded(cx, cz)) continue;
+          const hA = hAt(xa, za), hB = hAt(xa, zb), hC = hAt(xb, za), hD = hAt(xb, zb);
+          const tone = (x, z) => 0.72 + hash01(x * 0.19 + z * 0.41) * 0.42;
+          let tA = tone(xa, za), tB = tone(xa, zb), tC = tone(xb, za), tD = tone(xb, zb);
+          // 两三角与高密地形网格同剖分（a-b-c, b-d-c），略抬 0.14 m 压住下层草地/林地；深褐灰岩色（线性空间压暗，避免出现浅灰方砖）
+          pushV(xa, za, hA, 0.24 * tA, 0.215 * tA, 0.175 * tA); pushV(xa, zb, hB, 0.24 * tB, 0.215 * tB, 0.175 * tB); pushV(xb, za, hC, 0.24 * tC, 0.215 * tC, 0.175 * tC);
+          pushV(xa, zb, hB, 0.24 * tB, 0.215 * tB, 0.175 * tB); pushV(xb, zb, hD, 0.24 * tD, 0.215 * tD, 0.175 * tD); pushV(xb, za, hC, 0.24 * tC, 0.215 * tC, 0.175 * tC);
+          cells++;
+        }
+        if (cells) {
+          const cgeo = new THREE.BufferGeometry();
+          cgeo.setAttribute('position', new THREE.Float32BufferAttribute(cpos, 3));
+          cgeo.setAttribute('color', new THREE.Float32BufferAttribute(ccol, 3));
+          cgeo.computeVertexNormals();
+          const cmat = tagMaterial(new THREE.MeshLambertMaterial({ vertexColors: true }), MATERIAL_IDS.GROUND);
+          const cmesh = new THREE.Mesh(cgeo, cmat);
+          cmesh.name = 'cliff-faces';
+          cmesh.receiveShadow = true; cmesh.frustumCulled = false;
+          getScene().add(cmesh);
+        }
+      }
     }
   }
 

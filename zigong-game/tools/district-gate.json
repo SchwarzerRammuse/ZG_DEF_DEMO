@@ -1,11 +1,11 @@
 {
-  "date": "2026-12-27T01:03:18.944Z",
+  "date": "2026-12-27T01:43:47.484Z",
   "schema": "district-gate-v2",
   "note": "建筑覆盖率按质心在圆内口径；与 check-stats 的 box 口径不同；离线统计与 runtime 混存仅作证据，runtime 非门禁基线；v2 起 terrain 走 terrainHi + Y0 基准，terrainShape 为 C5a 形态门禁",
   "avgHeightBaseline": {
-    "min": 11,
-    "kind": "实测高度口径下的临时下限（非 C2 长期目标）",
-    "recoveryCondition": "R36 真山城口径复评（A7-1_建筑数据复评_2026-12-26.md）：建议 C3-B 目标为区块覆盖 13.5–15.5%、均高 12.0–13.5 m、≥30 m 4–8 栋；floor 暂保持 11.0 m，R36 评审/用户确认后按实测重定"
+    "min": 10.5,
+    "kind": "R50 真实基底口径临时下限（清除程序填充后实测重定，非 C2 长期目标）",
+    "recoveryCondition": "用户 2026-12-27 要求建筑与卫星/全景一一对应、禁止填充；清除 R760 内全部 hsrc=infill 后按真实数据重定 floor=10.5 m；C3-B 覆盖 13.5–15.5% / 均高 12.0–13.5 m / ≥30 m 4–8 栋仍为参考目标（不立门槛），需逐栋实景补录后再评估"
   },
   "offline": {
     "district": {
@@ -17,13 +17,13 @@
     },
     "areaKm2": 1.8146,
     "buildings": {
-      "insideByCentroid": 1393,
-      "footprintKm2": 0.2777,
-      "coveragePct": 15.31,
-      "heightKnown": 1393,
-      "avgHeight": 12.1,
+      "insideByCentroid": 955,
+      "footprintKm2": 0.2238,
+      "coveragePct": 12.33,
+      "heightKnown": 955,
+      "avgHeight": 10.8,
       "tall30": 5,
-      "hsrcOrConf": 1393,
+      "hsrcOrConf": 955,
       "top10": [
         {
           "x": -4022.4,
@@ -56,34 +56,34 @@
           "h": 35.7
         },
         {
-          "x": -4036.5,
-          "z": 1451.5,
-          "area": 403,
-          "h": 29.1
-        },
-        {
           "x": -3038.5,
           "z": 1170.2,
           "area": 452,
           "h": 28.5
         },
         {
-          "x": -4176.5,
-          "z": 1352,
-          "area": 353,
-          "h": 28.5
+          "x": -3759.4,
+          "z": 162.5,
+          "area": 1000,
+          "h": 27.6
         },
         {
-          "x": -3915.5,
-          "z": 1397,
-          "area": 324,
-          "h": 28.4
+          "x": -4198.8,
+          "z": 457.3,
+          "area": 603.5,
+          "h": 27.6
         },
         {
-          "x": -3741.5,
-          "z": 1438.3,
-          "area": 372.5,
-          "h": 28.2
+          "x": -4014.8,
+          "z": 711,
+          "area": 375,
+          "h": 26.7
+        },
+        {
+          "x": -2960,
+          "z": 1133,
+          "area": 30,
+          "h": 26.6
         }
       ]
     },
@@ -270,12 +270,12 @@
       "max": 74.7,
       "mean": 23.6,
       "flatUnder1Pct": 7.6,
-      "steepGE20Pct": 33.1
+      "steepGE20Pct": 33
     },
     "terrainShape": {
       "y0": 288,
       "refY0": 288,
-      "corr": 0.9791,
+      "corr": 0.9792,
       "rmseM": 3.72,
       "northHillRelM": 74.7,
       "northHillAt": [
@@ -288,9 +288,9 @@
         809
       ],
       "slopeP50Pct": 15,
-      "slopeP90Pct": 36.6,
-      "flatLt5Pct": 14.6,
-      "slopeGE10Pct": 68.9,
+      "slopeP90Pct": 36.8,
+      "flatLt5Pct": 14.7,
+      "slopeGE10Pct": 68.3,
       "refSlopeP50Pct": 14.5,
       "refFlatLt5Pct": 11.9,
       "landNodes": 14584,

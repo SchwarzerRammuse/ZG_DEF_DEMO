@@ -31,6 +31,7 @@ import { createHud } from './ui/hud.js';
 import { createActions } from './gameplay/actions.js';
 import { createUpdate } from './gameplay/update.js';
 import { createInput } from './input/controls.js';
+import { HOSPITAL_ROADS, SHIZIKOU } from '../tools/hospital-model.mjs';
 
 /* =====================================================================
    守护盐都 · ZIGONG GUARDIANS
@@ -121,6 +122,57 @@ function groundH(x, z) {
   const by = bridgeDeckAt(x, z);
   return by > ty ? by : ty;
 }
+// R50：悬崖/峭壁不可通行 —— 高密地形坡度 > CLIFF_SLOPE 且不在道路/梯道/自建医院路与前庭/步行线走廊内判为崖壁（5 m 掩码，O(1) 查询）
+const CLIFF_SLOPE = 0.58;      // ≈30°；C5a 道路最大纵坡约 58.1% 位于道路豁免带内，不会误封道路
+const CLIFF = { x0: 0, z0: 0, dx: 5, dz: 5, nx: 0, nz: 0, m: null, cells: 0 };
+function buildCliffMask() {
+  const hi = TERR && TERR.hi;
+  if (!hi) return;
+  const x0 = hi.x0, z0 = hi.z0, dx = 5, dz = 5;
+  const nx = Math.ceil((hi.nx - 1) * hi.dx / dx) + 1, nz = Math.ceil((hi.nz - 1) * hi.dz / dz) + 1;
+  const ex = new Uint8Array(nx * nz);
+  const markCircle = (x, z, r) => {
+    const i0 = Math.max(0, Math.floor((x - r - x0) / dx)), i1 = Math.min(nx - 1, Math.floor((x + r - x0) / dx));
+    const j0 = Math.max(0, Math.floor((z - r - z0) / dz)), j1 = Math.min(nz - 1, Math.floor((z + r - z0) / dz));
+    const r2 = r * r;
+    for (let j = j0; j <= j1; j++) { const cz = z0 + (j + 0.5) * dz; for (let i = i0; i <= i1; i++) { const cx = x0 + (i + 0.5) * dx; if ((cx - x) ** 2 + (cz - z) ** 2 <= r2) ex[j * nx + i] = 1; } }
+  };
+  const markSeg = (x1, z1, x2, z2, rad) => {
+    const L = Math.hypot(x2 - x1, z2 - z1), n = Math.max(1, Math.ceil(L / 3));
+    for (let k = 0; k <= n; k++) markCircle(x1 + (x2 - x1) * k / n, z1 + (z2 - z1) * k / n, rad);
+  };
+  const markLine = (p, rad) => { for (let i = 0; i + 3 < p.length; i += 2) markSeg(p[i], p[i + 1], p[i + 2], p[i + 3], rad); };
+  // 1) 既有道路/巷道/台阶走廊（至少 2.4 m 半宽），保证路与梯道不被崖壁掩码封死
+  for (const r of DATA.roads) { if (!r.p || r.p.length < 4) continue; markLine(r.p, Math.max(2.4, (r.w || 2) / 2 + 2.0)); }
+  // 2) 医院自建接入路/牌坊支路/两环岛/前庭步行线
+  markLine(HOSPITAL_ROADS.access, 4.6); markLine(HOSPITAL_ROADS.south, 4.2);
+  markCircle(SHIZIKOU.x, SHIZIKOU.z, SHIZIKOU.rOuter + 3.4);
+  markCircle(HOSPITAL_ROADS.ring.x, HOSPITAL_ROADS.ring.z, HOSPITAL_ROADS.ring.rOuter + 3.4);
+  for (const wp of HOSPITAL_ROADS.walkPaths || []) { const p = []; for (const q of wp.p) p.push(q[0], q[1]); markLine(p, 2.2); }
+  // 3) 前庭矩形内全豁免
+  {
+    const i0 = Math.max(0, Math.floor((-4188 - 2 - x0) / dx)), i1 = Math.min(nx - 1, Math.floor((-4088 + 2 - x0) / dx));
+    const j0 = Math.max(0, Math.floor((404 - 2 - z0) / dz)), j1 = Math.min(nz - 1, Math.floor((494 + 2 - z0) / dz));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) ex[j * nx + i] = 1;
+  }
+  const m = new Uint8Array(nx * nz); let cells = 0;
+  for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {
+    const k = j * nx + i; if (ex[k]) continue;
+    const cx = x0 + (i + 0.5) * dx, cz = z0 + (j + 0.5) * dz;
+    const sx = (terrSample(cx + 2.5, cz) - terrSample(cx - 2.5, cz)) / 5;
+    const sz = (terrSample(cx, cz + 2.5) - terrSample(cx, cz - 2.5)) / 5;
+    if (Math.hypot(sx, sz) > CLIFF_SLOPE) { m[k] = 1; cells++; }
+  }
+  Object.assign(CLIFF, { x0, z0, dx, dz, nx, nz, m, cells });
+}
+buildCliffMask();
+function cliffAt(x, z) {
+  const C = CLIFF; if (!C.m) return false;
+  const i = Math.floor((x - C.x0) / C.dx), j = Math.floor((z - C.z0) / C.dz);
+  if (i < 0 || j < 0 || i >= C.nx || j >= C.nz) return false;
+  return C.m[j * C.nx + i] === 1;
+}
+window.__zgCliff = { slope: CLIFF_SLOPE, at: cliffAt, info: () => ({ cells: CLIFF.cells, nx: CLIFF.nx, nz: CLIFF.nz }) };
 // 绿地/林地贴地顶点高度：落在桥面投影下方、且桥面离地不足 1.5 m（桥头引道 / 低桥）的顶点下沉 2.5 m，
 // 让三角形斜穿地形被遮挡，避免贴地绿化与桥面/引道穿插；高架桥下（净空 >1.5 m）与其余地方保持原样
 function drapeCut(x, z, base) {
@@ -1003,7 +1055,7 @@ function applyTime() {
 const { renderBigMap, buildBigMapScreen, initMinimap, drawMinimap, updateHUD, refreshAreaName, updateHint, mapView, clickablePOIs, zoomMapAt, resetMapView } = createHud({ DATA, LM, TAU, clamp, makeCanvas, $, getPlayer: () => player, cars, monsters, getPickups: () => pickups, TIME_MODES, state, nearestCar, getRideableDinos: () => rideableDinos, closeMap, teleportTo, getCamYaw: () => camYaw });
 
 // 逐帧更新已迁至 gameplay/update.js：createUpdate({...})
-const { getMoveInput, updatePlayer, animateDino, firePulse, fireRocket, getAimDir, getShotDir, getShotOrigin, updateCar, updateDinos, isInWater, updatePickups, updateAmbient, updateGame } = createUpdate({ DATA, THREE, addScore, buildingAt, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, getCamYaw: () => camYaw, clamp, collidePlayerCar, applyCarDamage, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups: () => pickups, rand, getRideableDinos: () => rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer: () => player, getCamera: () => camera, getClock: () => clock, getFerrisWheel: () => ferrisWheel, pointInPoly, rebuildNearby });
+const { getMoveInput, updatePlayer, animateDino, firePulse, fireRocket, getAimDir, getShotDir, getShotOrigin, updateCar, updateDinos, isInWater, updatePickups, updateAmbient, updateGame } = createUpdate({ DATA, THREE, addScore, buildingAt, cliffAt, getCamShake: () => camShake, setCamShake: (v) => { camShake = v; }, getCamYaw: () => camYaw, clamp, collidePlayerCar, applyCarDamage, damageBuilding, resetCombo, respawnPlayer, fireProjectile, flushDirtyClusters, getWaterMat, groundH, keys, lerp, getPickups: () => pickups, rand, getRideableDinos: () => rideableDinos, sfx, spawnDebrisBurst, spawnPuff, state, toast, touch, traffic, updateCarLights, updateFx, updateLamps, updateLooseCars, updateMonsters, updatePeds, updateProjectiles, updateTraffic, updateWave, getPlayer: () => player, getCamera: () => camera, getClock: () => clock, getFerrisWheel: () => ferrisWheel, pointInPoly, rebuildNearby });
 
 // =====================================================================
 //  FLOW: START / PAUSE / MAP / LOAD
