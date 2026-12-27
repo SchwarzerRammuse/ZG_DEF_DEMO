@@ -1,0 +1,30 @@
+﻿{
+    "ea_crs":  "EPSG:32649",
+    "ea_candidates_after_mechanical_screen":  22,
+    "ea_rejected":  17,
+    "cnbh_pixel_m":  10,
+    "cnbh_tile":  "CNBH10m_X105Y29.tif",
+    "ea_district_bbox":  2163,
+    "ea_slice_files":  {
+                           "dbf":  55314815,
+                           "shx":  4214540,
+                           "prj":  402,
+                           "cpg":  5,
+                           "shp":  76009120
+                       },
+    "cnbh_crs":  "EPSG:32648",
+    "cnbh_topleft":  [
+                         401670,
+                         3319210
+                     ],
+    "cnbh_hospital_sample_m":  21.4,
+    "cnbh_bytes":  51146949,
+    "ea_approved":  5,
+    "cnbh_size":  [
+                      19666,
+                      22201
+                  ],
+    "ea_zigong_total":  526805,
+    "ea_cnbh_note":  "selected 5 EA roofs had no valid CNBH height pixels; neighbor median 13.3m used",
+    "ea_hospital_bbox":  460
+}

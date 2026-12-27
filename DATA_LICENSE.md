@@ -36,7 +36,17 @@
    - 许可：CC BY 4.0（<https://creativecommons.org/licenses/by/4.0/>）
    - 用途与修改：读取四川包（`Sichuan.gdb.rar`）`sichuan_result` 图层，按自贡游戏范围裁剪并投影到游戏本地坐标；以相同几何规则匹配已有建筑轮廓，采用其 `Height` 作为模型估高建议值（`hsrc=cbmf`，conf 0.62）；高度限制在 4.5–125 m 并量化到 0.1 m。详见 `zigong-game/tools/extract-height-sources.py`、`zigong-game/tools/merge-height-sources.mjs`。
 
-5. **地形高程**：AWS Terrain Tiles（terrarium，Mapzen/Amazon Web Services），仅用于生成游戏地形高度场。
+5. **东亚建筑足迹（East Asian Building Footprints，R54 直接使用）**
+   - 署名：Qian Shi、Jiajun Zhu、Zhengyu Liu、Haonan Guo、Mengxi Liu、Zihong Liu、Xiaoping Liu（2023），*A first high-quality vector data of buildings in East Asian countries based on a comprehensive large-scale mapping framework*，<https://doi.org/10.5281/zenodo.8174931>
+   - 许可：CC BY 4.0（<https://creativecommons.org/licenses/by/4.0/>）
+   - 用途与修改：从 Zenodo 8174931 的 `East_Asian_buildings.zip` 仅按中央目录 + HTTP Range 取出自贡市切片 `China/Sichuan/Zigong.*`（本地 `zigong-game/data/raw_ea_zigong/`，不入库）；EPSG:32649 投影转游戏本地坐标；R54 在医院周边 bbox 命中 460 个多边形，经既有建筑/道路/公园/林地/水面/医院手工楼/施工场地排除 + Esri z18 卫星屋面复核后只纳入 5 个真实屋面（`hsrc=ea`，conf 0.50，r 段 1800000000+）；其余 17 个驳回（施工场地旧轮廓/裸土残影、树冠或卫星覆盖边缘）。详见 `zigong-game/tools/truth-buildings-r54.mjs`。
+
+6. **CNBH-10m（China 10m Building Height，R54 高度参照）**
+   - 署名：Wanben Wu（2023），Zenodo 7923866，<https://doi.org/10.5281/zenodo.7923866>
+   - 许可：CC BY 4.0（<https://creativecommons.org/licenses/by/4.0/>）
+   - 用途与修改：下载覆盖自贡的 `CNBH10m_X105Y29.tif`（本地 `zigong-game/data/raw_cnbh/`，不入库；EPSG:32648，10 m 栅格）；按 R54 候选轮廓内像素采样中位高度作参照；本轮 5 栋入选 EA 低层屋面在栅格中无有效高度像元，实际回落至邻楼中位 13.3 m，未直接作为最终高度来源。
+
+7. **地形高程**：AWS Terrain Tiles（terrarium，Mapzen/Amazon Web Services），仅用于生成游戏地形高度场。
 
 ## 如何获取对应的源数据库
 
@@ -46,4 +56,4 @@
 
 ## 已逐栋记录的来源字段
 
-`game-data.json` 的每栋建筑带 `hsrc`（`osm` / `overture` / `cmab` / `cbmf` / `infill` 等）与 `conf`（0–1 高度置信度）；双源命中时以成对 `hsrc2` / `conf2` 记录另一来源。用于区分 OSM 原始轮廓、Overture 补充轮廓、CMAB/CBMF 模型估高与程序生成填充；`meta.attribution` 同步写入本文件要求的核心署名（CMAB/CBMF 为 CC BY 4.0，其余数据库部分按 ODbL 1.0 共享）。
+`game-data.json` 的每栋建筑带 `hsrc`（`osm` / `overture` / `cmab` / `cbmf` / `cnbh` / `ea` / `infill` 等）与 `conf`（0–1 高度置信度）；双源命中时以成对 `hsrc2` / `conf2` 记录另一来源。用于区分 OSM 原始轮廓、Overture/CMAB/CBMF/东亚建筑足迹补充轮廓、模型估高与程序生成填充；`meta.attribution` 同步写入本文件要求的核心署名（CMAB/CBMF/EA/CNBH 为 CC BY 4.0，其余数据库部分按 ODbL 1.0 共享）。

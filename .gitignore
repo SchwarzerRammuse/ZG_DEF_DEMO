@@ -22,3 +22,7 @@ Thumbs.db
 zigong-game/data/*.zip
 zigong-game/data/*.rar
 zigong-game/data/*.gdb/
+
+# R54：EA 自贡切片与 CNBH-10m 瓦片原始大文件（不入库，本地保留）
+zigong-game/data/raw_ea_zigong/
+zigong-game/data/raw_cnbh/

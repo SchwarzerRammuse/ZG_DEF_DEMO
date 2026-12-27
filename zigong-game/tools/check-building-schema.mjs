@@ -11,7 +11,7 @@ const root = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2);
 const di = argv.indexOf('--data');
 const dataPath = di >= 0 ? path.resolve(process.cwd(), argv[di + 1]) : path.join(root, 'data', 'game-data.json');
-const HSRC_ALLOWED = ['osm', 'overture', 'cmab', 'cbmf', 'cnbh', 'default', 'infill', 'streetview'];   // R46：streetview=百度全景/街景逐栋定层（如 r1900000679→12.6 m）
+const HSRC_ALLOWED = ['osm', 'overture', 'cmab', 'cbmf', 'cnbh', 'ea', 'default', 'infill', 'streetview'];   // R46：streetview=百度全景/街景逐栋定层；R54：ea=东亚建筑足迹（Zenodo 8174931, CC BY 4.0）
 
 const D = JSON.parse(fs.readFileSync(dataPath, 'utf8'));
 const errors = [];
@@ -19,12 +19,13 @@ if (!D.meta || !Array.isArray(D.buildings)) errors.push('缺少 meta/buildings �
 if (D.meta && D.meta.counts && D.meta.counts.buildings !== D.buildings.length) errors.push(`meta.counts.buildings=${D.meta.counts.buildings} ≠ buildings.length=${D.buildings.length}`);
 if (D.meta && !/OpenStreetMap contributors \(ODbL 1\.0\)/.test(D.meta.attribution || '')) errors.push('meta.attribution 缺少 OpenStreetMap contributors (ODbL 1.0)');
 
-let hasOverture = false, hasOsm = false, hasCmab = false, hasCbmf = false;
+let hasOverture = false, hasOsm = false, hasCmab = false, hasCbmf = false, hasEa = false;
 const noteSrc = (s) => {
   if (s === 'overture') hasOverture = true;
   if (s === 'osm') hasOsm = true;
   if (s === 'cmab') hasCmab = true;
   if (s === 'cbmf') hasCbmf = true;
+  if (s === 'ea') hasEa = true;
 };
 const bySrc = {}, confMin = {}, confMax = {};
 const seenR = new Map();
@@ -90,6 +91,7 @@ if (hasOverture && !/Overture Maps Foundation.*ODbL 1\.0/.test(D.meta.attributio
 if (hasOsm && !/© OpenStreetMap contributors \(ODbL 1\.0\)/.test(D.meta.attribution || '')) { bad++; errors.push('meta.attribution 缺少 © OpenStreetMap contributors (ODbL 1.0) 署名'); }
 if (hasCmab && !/CMAB v2[\s\S]{0,160}?CC BY 4\.0/.test(D.meta.attribution || '')) { bad++; errors.push('meta.attribution 缺少 CMAB v2 ... CC BY 4.0 署名（数据含 hsrc/hsrc2=cmab）'); }
 if (hasCbmf && !/CBMF v2[\s\S]{0,160}?CC BY 4\.0/.test(D.meta.attribution || '')) { bad++; errors.push('meta.attribution 缺少 CBMF v2 ... CC BY 4.0 署名（数据含 hsrc/hsrc2=cbmf）'); }
+if (hasEa && !/东亚建筑足迹[\s\S]{0,180}?CC BY 4\.0/.test(D.meta.attribution || '')) { bad++; errors.push('meta.attribution 缺少 东亚建筑足迹（Shi et al. 2023, Zenodo 8174931）... CC BY 4.0 署名（数据含 hsrc=ea）'); }
 if (bad) {
   console.error(`BUILDING SCHEMA FAIL: ${bad} 处问题`);
   for (const e of errors) console.error('  - ' + e);
