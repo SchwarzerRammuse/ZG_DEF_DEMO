@@ -590,6 +590,15 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       };
       tri(a, b, c); tri(a, c, d);
     };
+    const addBox = (x, ty, z, w, h, d, r, g, b0) => {
+      const x0 = x - w / 2, x1 = x + w / 2, y0 = ty, y1 = ty + h, z0 = z - d / 2, z1 = z + d / 2;
+      addQ([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], 0, 1, 0, r, g, b0);
+      addQ([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], 0, -1, 0, r * 0.6, g * 0.6, b0 * 0.6);
+      addQ([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], 0, 0, 1, r, g, b0);
+      addQ([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], 0, 0, -1, r, g, b0);
+      addQ([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], 1, 0, 0, r, g, b0);
+      addQ([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], -1, 0, 0, r, g, b0);
+    };
     let curbCount = 0;
     const curbPoly = (pts, hw) => {
       for (let i = 0; i < pts.length - 1; i++) {
@@ -788,6 +797,33 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
       addQ([bx + w, ty, bz - w], [bx + w, ty, bz + w], [bx + w, ty + h, bz + w], [bx + w, ty + h, bz - w], 1, 0, 0, 0.72, 0.70, 0.66);
     }
 
+    // ---------- R48：接入路/前庭路灯 + 前庭花池（并入路缘/街具合并 mesh）----------
+    let lamps = 0, planters = 0;
+    {
+      const lamp = (x, z, armDx, armDz) => {
+        const ty = terrSample(x, z);
+        addBox(x, ty, z, 0.34, 0.55, 0.34, 0.30, 0.31, 0.33);
+        addBox(x, ty + 0.5, z, 0.15, 5.9, 0.15, 0.23, 0.25, 0.27);
+        const ax = Math.abs(armDx) >= Math.abs(armDz) ? 0 : 1;
+        const ad = ax ? armDz : armDx;
+        const tipX = x + armDx * 1.25, tipZ = z + armDz * 1.25;
+        if (ax) addBox(x, ty + 6.2, z + ad * 0.65, 0.12, 0.12, 1.45, 0.25, 0.27, 0.29);
+        else addBox(x + ad * 0.65, ty + 6.2, z, 1.45, 0.12, 0.12, 0.25, 0.27, 0.29);
+        addBox(tipX, ty + 6.02, tipZ, 0.62, 0.15, 0.32, 0.95, 0.90, 0.74);
+        lamps++;
+      };
+      lamp(-4018, 438.5, 0, 1); lamp(-4044, 439.5, 0, 1); lamp(-4068, 435.0, 0, 1); lamp(-4090, 425.5, 0, 1);
+      lamp(-4040, 456.2, 0, -1); lamp(-4088, 446.5, 0, -1);
+      lamp(-4185, 416, 1, 0); lamp(-4185, 452, 1, 0);
+      // 前庭花池（条石池壁 + 绿篱顶）
+      for (const [px, pz, pw, pd] of [[-4164, 410, 4.2, 1.15], [-4100, 410, 4.2, 1.15]]) {
+        const ty = terrSample(px, pz);
+        addBox(px, ty + 0.06, pz, pw, 0.52, pd, 0.70, 0.67, 0.60);
+        addBox(px, ty + 0.58, pz, pw - 0.3, 0.36, pd - 0.25, 0.20, 0.38, 0.22);
+        planters++;
+      }
+    }
+
     // ---------- 5) 路缘石合并 mesh（含护栏、阻车桩；须在最后统一生成）----------
     let curbTris = 0;
     if (cidx.length) {
@@ -800,7 +836,7 @@ export function createTerrainBuild({ chunkCuller, THREE, TERR, DATA, getScene, t
     window.__zgHospitalRoads = {
       shizikou: { cx: SHIZIKOU.x, cz: SHIZIKOU.z, rOuter: SHIZIKOU.rOuter, rIsland: SHIZIKOU.rIsland, connectors: Object.keys(SHIZIKOU.connectors).length },
       hospitalRing: { cx: HOSPITAL_ROADS.ring.x, cz: HOSPITAL_ROADS.ring.z, rOuter: HOSPITAL_ROADS.ring.rOuter, rIsland: HOSPITAL_ROADS.ring.rIsland },
-      walks: walkQuads, railings: railingSegs, crosswalks, stalls, curbs: { segs: curbCount, tris: curbTris }, forecourt: padMesh ? padMesh.geometry.index.count / 3 : 0,
+      walks: walkQuads, railings: railingSegs, crosswalks, stalls, curbs: { segs: curbCount, tris: curbTris }, forecourt: padMesh ? padMesh.geometry.index.count / 3 : 0, lamps, planters,
     };
   }
 

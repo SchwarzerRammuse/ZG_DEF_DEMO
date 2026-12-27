@@ -97,10 +97,35 @@ export function createHospital(ctx) {
         s.position.set(lxv(b.x), lyv(floorY + b.h + 5.2), lzv(b.z)); g.add(s);
       }
       if (b.id === 'N_S') {
-        // 急诊入口标识（南立面）
+        // 急诊入口标识（南立面）+ R48 入口雨棚与雨棚柱
         const sp = signPlane('急  诊', '24小时急诊中心 · 胸痛中心', 8.4, 2.1, 'rgba(190,28,24,.97)', '#ffffff');
         sp.position.set(0, lyv(floorY + 4.1), b.d / 2 + 0.24); pg.add(sp);
+        const cano = box(11.0, 0.30, 2.6, trimM, 0, lyv(floorY + 3.55), b.d / 2 + 1.35); cano.castShadow = true; pg.add(cano);
+        pg.add(box(11.0, 0.12, 0.18, lambert(0x9e3028), 0, lyv(floorY + 3.38), b.d / 2 + 2.62));
+        for (const sx of [-4.8, 4.8]) pg.add(box(0.34, 3.4, 0.34, trimD, sx, lyv(floorY + 1.7), b.d / 2 + 2.25));
       }
+    }
+
+    // ---------- R48：门诊连廊（N_C ↔ N_S 二层封闭玻璃连廊；架空于两楼之间，带立柱）----------
+    {
+      const gyA = terrSample(-4154, 376.5), gyB = terrSample(-4132, 376.5), gyM = Math.max(gyA, gyB, terrSample(-4143, 376.5));
+      const yb = gyM + 5.2;
+      const link = new THREE.Group(); link.position.set(lxv(-4143), 0, lzv(376.5));
+      const slab = box(24, 0.42, 3.9, trimM, 0, lyv(yb), 0); slab.castShadow = true; link.add(slab);
+      link.add(box(24, 2.45, 0.16, glassM2, 0, lyv(yb + 1.45), 1.82));
+      link.add(box(24, 2.45, 0.16, glassM, 0, lyv(yb + 1.45), -1.82));
+      const roofL = box(24, 0.36, 4.15, trimD, 0, lyv(yb + 2.85), 0); roofL.castShadow = true; link.add(roofL);
+      for (let i = 0; i <= 6; i++) {
+        const mx = -12 + i * 4;
+        for (const zs of [-1, 1]) link.add(box(0.30, 2.55, 0.24, trimM, mx, lyv(yb + 1.45), zs * 1.85));
+      }
+      for (const sx of [-7.4, 7.4]) {
+        const wx = -4143 + sx, gy = terrSample(wx, 376.5), hC = Math.max(0.4, yb - gy + 0.4);
+        for (const zs of [-1.35, 1.35]) {
+          const col = box(0.55, hC, 0.55, trimM, sx, lyv(yb - hC / 2 + 0.2), zs); col.castShadow = true; link.add(col);
+        }
+      }
+      g.add(link);
     }
 
     // ---------- 院区入口门楼（东南侧，接自由路/同兴路院内环路） ----------

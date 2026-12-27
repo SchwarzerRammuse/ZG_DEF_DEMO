@@ -1,6 +1,7 @@
 // V4.0 A1 模块拆分 · actors/peds：低模行人 InstancedMesh、沿路游走 AI、恐慌/碰撞反应
 // 原 game.js 的 peds / pedMesh / pedDummy / _pp / PED_*_COLS 与 roadCum / roadAt / spawnPeds / writePedMatrices /
 // updatePeds / panicPeds / hitPeds 逐字迁出；window.__zgPeds 探针仍由模块内 spawnPeds 暴露。
+import { HOSPITAL_ROADS } from '../../tools/hospital-model.mjs';
 export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTunnel, rand, getCamShake, setCamShake, getScene, isInWater, cars, traffic, spawnPuff, addScore, sfx, collidePlayerCar }) {
   // =====================================================================
   //  V2.7 PEDESTRIANS：沿人行道游走的低模行人（InstancedMesh 合批）
@@ -68,7 +69,14 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
       const n = r.p.length / 2, i = (Math.floor(n / 2) * 2) | 0;
       return r._len >= 40 && Math.hypot(r.p[i] - (-3650), r.p[i + 1] - 830) < 780;
     });
-    const target = 900;
+    // R48：医院接入路/前庭步行线（自建道路不在 DATA.roads，这里合成只给行人用的伪道路对象）
+    const horRoads = (HOSPITAL_ROADS.walkPaths || []).map((wp) => {
+      const p = []; for (const q of wp.p) p.push(q[0], q[1]);
+      const r = { p, w: 0, n: '', _walkY: wp.y || 0, _hor: true };
+      roadCum(r);
+      return r;
+    });
+    const target = 960;
     let guard = 0;
     const P = _pp;
     while (peds.length < target && guard++ < 40000) {
@@ -80,30 +88,35 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
         t = clamp(o.t + (rng() < 0.5 ? -1 : 1) * (4 + rng() * 18), 3, r._len - 3);
       } else {
         const pick = rng();
-        const pool = (modelHot.length && pick < 0.42) ? modelHot : (down.length && pick < 0.72) ? down : (gjHot.length && pick < 0.82) ? gjHot : cands;
-        r = pool[Math.floor(rng() * pool.length)];
-        if (r._len < 40) continue;
+        if (horRoads.length && pick < 0.09) {
+          r = horRoads[Math.floor(rng() * horRoads.length)];
+        } else {
+          const pool = (modelHot.length && pick < 0.50) ? modelHot : (down.length && pick < 0.78) ? down : (gjHot.length && pick < 0.88) ? gjHot : cands;
+          r = pool[Math.floor(rng() * pool.length)];
+          if (r._len < 40) continue;
+        }
         t = 4 + rng() * (r._len - 8);
       }
       roadAt(r, t, P);
       const dir = rng() < 0.5 ? 1 : -1;
       const dx = P.tx * dir, dz = P.tz * dir;
-      const side = rng() < 0.5 ? 1 : -1;
+      const hor = !!r._hor;
+      const side = hor ? 1 : (rng() < 0.5 ? 1 : -1);
       const swRoad = SW_ROADS.has(r.n);
-      const laneOff = swRoad ? (0.32 + 0.5 + rng() * 1.55) : (1.02 + rng() * 0.38);
-      const off = (r.w / 2 + laneOff) * side;        // 人行道两侧外沿（随机选边）
+      const laneOff = hor ? (rng() * 0.3 - 0.15) : swRoad ? (0.32 + 0.5 + rng() * 1.55) : (1.02 + rng() * 0.38);
+      const off = hor ? laneOff : (r.w / 2 + laneOff) * side;        // 人行道两侧外沿（随机选边）
       const x = P.x - dz * off, z = P.z + dx * off;
       if (buildingAt(x, z) || isInWater(x, z)) continue;
       if (inTunnel && inTunnel(x, z)) continue;
       const of = PED_OUTFITS[Math.floor(rng() * PED_OUTFITS.length)];
       const oi = PED_OUTFITS.indexOf(of);
       const stR = rng();
-      const initState = stR < 0.16 ? 'idle' : stR < 0.21 ? 'cross' : 'walk';
+      const initState = hor ? (stR < 0.22 ? 'idle' : 'walk') : (stR < 0.16 ? 'idle' : stR < 0.21 ? 'cross' : 'walk');
       if (initState === 'idle') pedActivity.idleStarted++;
       else if (initState === 'cross') pedActivity.crossStarted++;
-      peds.push({ road: r, swY: swRoad ? 0.19 : 0, t, dir, x, z, heading: Math.atan2(dx, dz), speed: (1.15 + rng() * 0.85) * (oi === 3 ? 0.82 : oi === 2 ? 1.1 : 1), phase: rng() * TAU,
+      peds.push({ road: r, swY: hor ? (r._walkY || 0) : (swRoad ? 0.19 : 0), t, dir, x, z, heading: Math.atan2(dx, dz), speed: (1.15 + rng() * 0.85) * (oi === 3 ? 0.82 : oi === 2 ? 1.1 : 1), phase: rng() * TAU,
         state: initState, timer: 1.0 + rng() * 3.2, dvx: 0, dvz: 0,
-        side: initState === 'cross' ? -side : side, laneOff, crossT: 7 + rng() * 16,
+        side: initState === 'cross' ? -side : side, laneOff, crossT: hor ? 1e9 : 7 + rng() * 16,
         crossK: initState === 'cross' ? 0.12 + rng() * 0.45 : 0, crossDur: 2.1 + rng() * 1.4, crossSide: side,
         idleT: 2.6 + rng() * 6.5, idleDur: 2, avoidT: 0, avoidOff: 0, avoidDir: 0, avoidScan: rng() * 0.25,
         outfit: of.name, outfitIdx: oi, accType: of.accType, acc: of.accCols[Math.floor(rng() * of.accCols.length)],
@@ -252,7 +265,7 @@ export function createPeds({ THREE, DATA, TAU, groundH, clamp, buildingAt, inTun
       } else if (p.state === 'walk') {
         p.idleT -= dt; p.crossT -= dt;
         if (p.idleT <= 0) { p.state = 'idle'; p.timer = 1.6 + prand(p) * 3.4; pedActivity.idleStarted++; }
-        else if (p.crossT <= 0 && p.t > 6 && p.t < p.road._len - 6) {
+        else if (p.crossT <= 0 && !p.road._hor && !p.road._nohor && p.t > 6 && p.t < p.road._len - 6) {
           p.state = 'cross'; p.crossK = 0; p.crossSide = p.side; p.side = -p.side;
           p.crossDur = 2.1 + prand(p) * 1.4; p.avoidT = 0;
           pedActivity.crossStarted++;

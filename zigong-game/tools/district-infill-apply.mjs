@@ -1,7 +1,7 @@
 // R47：扩圈后临街加密（确定性、幂等；r=910000000 段，重跑先清除旧批次）
 // 对象：MODEL_DISTRICT R=760 内 中华路/解放路/自由路/滨江路/五星街/同兴路 临街空档；
 // 约束：距任意车行道边 ≥ 3.8 m（人行道/退界）、不压医院/施工场地/前庭/环岛、不压公园/绿地/林地/水面/地标、
-//       不叠既有建筑与新楼、基底 5 点高差 ≤ 3.5 m（避免陡坡悬空）；层数 2–4 层（8.4–13.6 m）临街商住混合。
+//       不叠既有建筑与新楼、基底 5 点高差 ≤ 3.5 m（避免陡坡悬空）；R48 起层数 5–9 层（16.2–28.2 m）临街商住/住宅楼，拉齐街区均高目标。
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -118,8 +118,8 @@ for (const roadName of TARGET_ROADS) {
           if (corners.some(([x, z]) => !clearOfRoads(x, z, 3.2)) || !clearOfRoads(cx, cz, 3.8)) continue;
           const ys = [terrY(cx, cz), ...corners.map(([x, z]) => terrY(x, z))];
           if (Math.max(...ys) - Math.min(...ys) > 3.5) continue;
-          const floors = 2 + Math.floor(hash01(mx * 0.31 + mz * 0.71 + sd * 3.1) * 2.999);
-          const h = [8.4, 10.8, 13.2][floors - 2];
+          const floors = 5 + Math.floor(hash01(mx * 0.31 + mz * 0.71 + sd * 3.1) * 4.999);
+          const h = 13.2 + (floors - 4) * 3.0;
           const t = (roadName === '自由路' || roadName === '中华路' || roadName === '解放路') && hash01(mx + mz * 0.7) > 0.45 ? 2 : 0;
           const b = { p: flat, h, t, n: '', r: rid++, hsrc: 'infill', conf: 0.25 };
           D.buildings.push(b); putB(bb); totalAdded++;

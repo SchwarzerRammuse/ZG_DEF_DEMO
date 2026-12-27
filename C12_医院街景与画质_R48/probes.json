@@ -1,0 +1,555 @@
+{
+ "info": {
+  "roads": {
+   "shizikou": {
+    "cx": -3985,
+    "cz": 282,
+    "rOuter": 17,
+    "rIsland": 7.6,
+    "connectors": 3
+   },
+   "hospitalRing": {
+    "cx": -4120,
+    "cz": 432,
+    "rOuter": 11.5,
+    "rIsland": 4.8
+   },
+   "walks": 215,
+   "railings": 15,
+   "crosswalks": 5,
+   "stalls": 18,
+   "curbs": {
+    "segs": 310,
+    "tris": 1762
+   },
+   "forecourt": 511,
+   "lamps": 8,
+   "planters": 2
+  },
+  "trees": {
+   "total": 10119,
+   "street": 2519,
+   "canopyBlobs": 3,
+   "whiteTrunk": 2519,
+   "cap": 7600
+  },
+  "c5": {
+   "retaining": {
+    "walls": 83,
+    "tris": 332,
+    "maxBankM": 5.26,
+    "sample": {
+     "bank": [
+      -3273.3,
+      7.4,
+      997.7
+     ],
+     "road": [
+      -3270,
+      6.7,
+      1002.5
+     ],
+     "heightM": 2.22,
+     "top": 2.27,
+     "bot": 0.52,
+     "yo": 0.8,
+     "yc": 0.8
+    }
+   },
+   "steps": {
+    "flights": 1,
+    "treads": 4,
+    "sideFlights": 36,
+    "sideTreads": 203,
+    "tris": 828,
+    "sample": {
+     "steps": [
+      -3170.6,
+      29.1,
+      466.2
+     ],
+     "road": [
+      -3164.5,
+      29.2,
+      465
+     ]
+    }
+   },
+   "roadGradeMaxPct": 58.1,
+   "terrain": "terrainHi"
+  },
+  "c9": {
+   "curbs": {
+    "segs": 402,
+    "tris": 3216
+   },
+   "walks": {
+    "items": 4240,
+    "textured": true
+   },
+   "materials": {
+    "facadeAtlas": true,
+    "signAtlas": true,
+    "carBody": "MeshStandard(PBR)",
+    "carHubs": "MeshStandard(PBR)",
+    "water": "MeshPhong+ripple",
+    "sidewalkPaving": true
+   },
+   "nearDetails": "cornice/pipes/awning/balcony/AC"
+  },
+  "hospital": {
+   "mode": "per-house-plinth-stilt",
+   "houses": 10,
+   "plinthHouses": 10,
+   "stiltHouses": 0,
+   "footprintSamples": 31408,
+   "sampleGrid": [
+    21,
+    29
+   ],
+   "sampleStepM": [
+    0.5,
+    0.5
+   ],
+   "sampleSource": "terrSample(terrainHi)",
+   "reliefMinM": 1.66,
+   "reliefMeanM": 7.06,
+   "reliefP95M": 11.63,
+   "reliefMaxM": 11.63,
+   "plinthHMinM": 2.39,
+   "plinthHMaxM": 12.36,
+   "worstGapM": 0,
+   "maxPenetrationM": 0,
+   "maxFloatM": 0,
+   "coveredPct": 100,
+   "auditSource": "builder 0.5 m grid（check-ground 独立 0.4 m 重采样复核）",
+   "siteM2": 25472,
+   "sitePolyPts": 13,
+   "siteDirtVerts": 6368
+  },
+  "peds": 960,
+  "traffic": 18,
+  "cars": 74,
+  "urban": {
+   "tiles": 155951,
+   "km2": 50.98,
+   "cs": 18.35,
+   "sub": 3,
+   "conformal": true,
+   "hiTiles": 10973,
+   "hiGrid": {
+    "nx": 133,
+    "nz": 130,
+    "dx": 10.01,
+    "dz": 10.03
+   },
+   "redZoneTiles": 24916,
+   "redZoneKm2": 5.9,
+   "redZoneAreaKm2": 9.43,
+   "zoneShare": 62.6
+  },
+  "plinth": [
+   {
+    "id": "hospital",
+    "rawW": 248,
+    "rawD": 388.8,
+    "cap": 180,
+    "w": 248,
+    "d": 360,
+    "bboxOutlier": true,
+    "terrMin": 0,
+    "terrMax": 0,
+    "top": 0,
+    "bottom": 0,
+    "hgt": 0,
+    "plinth": false,
+    "manual": false,
+    "placeY": 27.6,
+    "fullRange": null,
+    "offenders": [
+     {
+      "name": "hospital-site-dirt",
+      "type": "Mesh",
+      "instanced": false,
+      "mat": "MeshLambertMaterial",
+      "ext": 212,
+      "cx": 72,
+      "cz": 182,
+      "pos": [
+       0,
+       0,
+       0
+      ],
+      "parent": "landmark-hospital"
+     },
+     {
+      "name": "",
+      "type": "Mesh",
+      "instanced": false,
+      "mat": "MeshLambertMaterial",
+      "ext": 36.5,
+      "cx": 98.2,
+      "cz": 240.7,
+      "pos": [
+       15,
+       64.5,
+       0
+      ],
+      "parent": "Group"
+     },
+     {
+      "name": "",
+      "type": "Mesh",
+      "instanced": false,
+      "mat": "MeshLambertMaterial",
+      "ext": 22.5,
+      "cx": 78,
+      "cz": 164,
+      "pos": [
+       0,
+       18.8,
+       0
+      ],
+      "parent": "Group"
+     },
+     {
+      "name": "",
+      "type": "Mesh",
+      "instanced": false,
+      "mat": "MeshLambertMaterial",
+      "ext": 21.2,
+      "cx": 78,
+      "cz": 164,
+      "pos": [
+       0,
+       17,
+       0
+      ],
+      "parent": "Group"
+     },
+     {
+      "name": "",
+      "type": "Mesh",
+      "instanced": false,
+      "mat": "MeshLambertMaterial",
+      "ext": 12.2,
+      "cx": 72.2,
+      "cz": 222.1,
+      "pos": [
+       -17,
+       64.3,
+       0
+      ],
+      "parent": "Group"
+     },
+     {
+      "name": "",
+      "type": "Mesh",
+      "instanced": false,
+      "mat": "MeshLambertMaterial",
+      "ext": 5,
+      "cx": 86,
+      "cz": 232,
+      "pos": [
+       0,
+       6.7,
+       0
+      ],
+      "parent": "Group"
+     },
+     {
+      "name": "",
+      "type": "Mesh",
+      "instanced": false,
+      "mat": "MeshLambertMaterial",
+      "ext": 3.5,
+      "cx": 143.7,
+      "cz": 111.4,
+      "pos": [
+       143.7,
+       12.2,
+       111.4
+      ],
+      "parent": "landmark-hospital"
+     },
+     {
+      "name": "",
+      "type": "Mesh",
+      "instanced": false,
+      "mat": "MeshLambertMaterial",
+      "ext": 3.5,
+      "cx": 143.8,
+      "cz": 114.7,
+      "pos": [
+       143.8,
+       11.7,
+       114.7
+      ],
+      "parent": "landmark-hospital"
+     },
+     {
+      "name": "",
+      "type": "Mesh",
+      "instanced": false,
+      "mat": "MeshLambertMaterial",
+      "ext": 3.5,
+      "cx": 144,
+      "cz": 118.1,
+      "pos": [
+       144,
+       11.2,
+       118.1
+      ],
+      "parent": "landmark-hospital"
+     },
+     {
+      "name": "",
+      "type": "Mesh",
+      "instanced": false,
+      "mat": "MeshLambertMaterial",
+      "ext": 3.5,
+      "cx": 144.1,
+      "cz": 121.5,
+      "pos": [
+       144.1,
+       10.7,
+       121.5
+      ],
+      "parent": "landmark-hospital"
+     }
+    ],
+    "selfBase": {
+     "mode": "per-house-plinth-stilt",
+     "houses": 10,
+     "plinthHouses": 10,
+     "stiltHouses": 0,
+     "footprintSamples": 31408,
+     "sampleGrid": [
+      21,
+      29
+     ],
+     "sampleStepM": [
+      0.5,
+      0.5
+     ],
+     "sampleSource": "terrSample(terrainHi)",
+     "reliefMinM": 1.66,
+     "reliefMeanM": 7.06,
+     "reliefP95M": 11.63,
+     "reliefMaxM": 11.63,
+     "plinthHMinM": 2.39,
+     "plinthHMaxM": 12.36,
+     "worstGapM": 0,
+     "maxPenetrationM": 0,
+     "maxFloatM": 0,
+     "coveredPct": 100,
+     "auditSource": "builder 0.5 m grid（check-ground 独立 0.4 m 重采样复核）",
+     "siteM2": 25472,
+     "sitePolyPts": 13,
+     "siteDirtVerts": 6368
+    }
+   }
+  ]
+ },
+ "errs": [],
+ "shots": [
+  {
+   "name": "41_hosp_roads_top",
+   "cam": {
+    "x": -4118,
+    "y": 221.78899996896433,
+    "z": 430,
+    "tx": -4118,
+    "ty": 41.78899996896433,
+    "tz": 430
+   }
+  },
+  {
+   "name": "42_shizikou_top",
+   "cam": {
+    "x": -3982,
+    "y": 188.83443760631567,
+    "z": 285,
+    "tx": -3982,
+    "ty": 38.834437606315674,
+    "tz": 285
+   }
+  },
+  {
+   "name": "43_hosp_ring_top",
+   "cam": {
+    "x": -4118,
+    "y": 96.86668076516244,
+    "z": 425,
+    "tx": -4118,
+    "ty": 41.86668076516245,
+    "tz": 425
+   }
+  },
+  {
+   "name": "44_hosp_entry",
+   "cam": {
+    "x": -4038,
+    "y": 43.79624571096441,
+    "z": 446,
+    "tx": -4118,
+    "ty": 43.79897083108027,
+    "tz": 431
+   }
+  },
+  {
+   "name": "45_hosp_gate_walk",
+   "cam": {
+    "x": -4126,
+    "y": 44.40156946284906,
+    "z": 450,
+    "tx": -4138,
+    "ty": 45.25928427272132,
+    "tz": 466
+   }
+  },
+  {
+   "name": "46_shizikou_from_s",
+   "cam": {
+    "x": -3990,
+    "y": 55.80231693435718,
+    "z": 352,
+    "tx": -3985,
+    "ty": 40.094462456518336,
+    "tz": 282
+   }
+  },
+  {
+   "name": "47_shizikou_from_w",
+   "cam": {
+    "x": -4062,
+    "y": 38.54977912466863,
+    "z": 257,
+    "tx": -3982,
+    "ty": 40.22447782296855,
+    "tz": 283
+   }
+  },
+  {
+   "name": "48_free_sidewalk",
+   "cam": {
+    "x": -3998,
+    "y": 38.16517911769,
+    "z": 530,
+    "tx": -3989,
+    "ty": 36.499559893972716,
+    "tz": 470
+   }
+  },
+  {
+   "name": "49_tongxing_top",
+   "cam": {
+    "x": -4040,
+    "y": 109.08769879634553,
+    "z": 265,
+    "tx": -4040,
+    "ty": 39.08769879634553,
+    "tz": 265
+   }
+  },
+  {
+   "name": "51_wuxing_street",
+   "cam": {
+    "x": -3900,
+    "y": 48.874089417703985,
+    "z": 260,
+    "tx": -3985,
+    "ty": 40.094462456518336,
+    "tz": 282
+   }
+  },
+  {
+   "name": "52_free_top",
+   "cam": {
+    "x": -3990,
+    "y": 156.71594247641627,
+    "z": 500,
+    "tx": -3990,
+    "ty": 36.71594247641628,
+    "tz": 500
+   }
+  },
+  {
+   "name": "53_z362_top",
+   "cam": {
+    "x": -3990,
+    "y": 124.03999874636085,
+    "z": 360,
+    "tx": -3990,
+    "ty": 54.03999874636085,
+    "tz": 360
+   }
+  },
+  {
+   "name": "54_z362_high",
+   "cam": {
+    "x": -3993,
+    "y": 67.21212757028762,
+    "z": 372,
+    "tx": -3990,
+    "ty": 40.685139251275146,
+    "tz": 286
+   }
+  },
+  {
+   "name": "55_hosp_forecourt",
+   "cam": {
+    "x": -4132,
+    "y": 46.48924627573166,
+    "z": 484,
+    "tx": -4138,
+    "ty": 45.45928427272132,
+    "tz": 466
+   }
+  },
+  {
+   "name": "56_hosp_link",
+   "cam": {
+    "x": -4128,
+    "y": 47.44160796798262,
+    "z": 464,
+    "tx": -4145,
+    "ty": 46.933841715655326,
+    "tz": 378
+   }
+  },
+  {
+   "name": "57_hosp_top36",
+   "cam": {
+    "x": -4140,
+    "y": 159.26631495886605,
+    "z": 412,
+    "tx": -4140,
+    "ty": 39.266314958866054,
+    "tz": 412
+   }
+  },
+  {
+   "name": "58_free_tall",
+   "cam": {
+    "x": -3994,
+    "y": 34.72956565050745,
+    "z": 560,
+    "tx": -3988,
+    "ty": 39.169587215431456,
+    "tz": 470
+   }
+  },
+  {
+   "name": "59_forecourt_peds",
+   "cam": {
+    "x": -4096,
+    "y": 45.14888390391229,
+    "z": 486,
+    "tx": -4138,
+    "ty": 43.620560253795894,
+    "tz": 462
+   }
+  }
+ ]
+}

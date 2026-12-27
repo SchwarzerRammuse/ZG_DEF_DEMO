@@ -286,14 +286,18 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
         let nx = dz / len, nz = -dx / len;
         const mx = (x1 + x2) / 2 - b.cx, mz = (z1 + z2) / 2 - b.cz;
         if (nx * mx + nz * mz < 0) { nx = -nx; nz = -nz; }
+        // R48：招牌/立面沿墙 u 方向按外法线右手侧统一，消除不同楼栋绕序导致的招牌文字左右镜像
+        // 站墙外看向墙内，视线 (-nx,-nz)，右手方向 (nz,-nx)；墙段切线与外法线满足 t·r<0 时翻转 u
+        const flipU = (dx * nz - dz * nx) < 0;
         if (!P) {
           const base = pos.length / 3;
           pos.push(x1, 0, z1, x2, 0, z2, x2, h, z2, x1, h, z1);
           nor.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
-          const u0 = acc / 8, u1 = (acc + len) / 8;
+          const u0 = (flipU ? acc + len : acc) / 8, u1 = (flipU ? acc : acc + len) / 8;
           uv.push(u0, 0, u1, 0, u1, h / 6.4, u0, h / 6.4);
           // 程序化立面参数：aUv = 沿墙米数 / 高度米数；aB = seed, style, floorH, bayW
-          fUv.push(acc, 0, acc + len, 0, acc + len, h, acc, h);
+          const fa = flipU ? acc + len : acc, fb = flipU ? acc : acc + len;
+          fUv.push(fa, 0, fb, 0, fb, h, fa, h);
           for (let k = 0; k < 4; k++) {
             fB.push(b.seed, b.style, b.floorH, b.bayW);
             fTop.push(h);
@@ -313,8 +317,9 @@ export function createClusterGeometry({ THREE, buildings, effH, terrSample, clam
               pos.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az);
               nor.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
               const ua = acc + len * t0, ub = acc + len * t1;
-              uv.push(ua / 8, y0 / 6.4, ub / 8, y0 / 6.4, ub / 8, y1 / 6.4, ua / 8, y1 / 6.4);
-              fUv.push(ua, y0, ub, y0, ub, y1, ua, y1);
+              const fa = flipU ? acc + len - len * t0 : ua, fb = flipU ? acc + len - len * t1 : ub;
+              uv.push(fa / 8, y0 / 6.4, fb / 8, y0 / 6.4, fb / 8, y1 / 6.4, fa / 8, y1 / 6.4);
+              fUv.push(fa, y0, fb, y0, fb, y1, fa, y1);
               for (let q = 0; q < 4; q++) {
                 fB.push(b.seed, b.style, b.floorH, b.bayW);
                 fTop.push(h);
